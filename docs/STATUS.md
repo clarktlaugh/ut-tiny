@@ -22,7 +22,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P38 proximity mines behavior (#83): PR open, `packet/38-mines`.
 - P37 Scoped Super Shock Rifle (#82): PR open, `packet/37-shock-scoped`.
 - P40 Redeemer behavior (#85): PR open, `packet/40-redeemer`. Alt-fire guidance has inertia (70°/s yaw, 50°/s pitch clamps); the shooter takes the usual halved self-splash, so a 100 hp shooter dies within ~10 m of the center.
-- P42 M4 pickups and announcer (#87): PR open, `packet/42-m4-pickups`. Redeemer return emits map-wide `redeemerAvailable`; ammo pickups only for assault, mines, rocket, sniper.
+- P42 M4 pickups and announcer (#87): PR open, `packet/42-m4-pickups`. Per-weapon pickup data and placement tests; `redeemerAvailable` comes from P40, mapped to its sound here; ammo pickups only for assault, mines, rocket, sniper.
 
 ## Known issues
 

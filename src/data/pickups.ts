@@ -15,13 +15,11 @@
  *   Infinite-ammo weapons (teleporter, both shock rifles) have none, and the
  *   Redeemer has none either: its one shot comes only from the weapon pickup,
  *   so the 60 s respawn without weapon stay is the only way to get another.
- * - `PICKUP_RESPAWN_ANNOUNCEMENTS`: a map-wide announcer line emitted when that
- *   weapon's pickup returns (Redeemer: `redeemerAvailable`).
  *
  * `PICKUP_FX` is the presentation side: the keys the renderer and audio use
  * when they see `pickupTaken` / `pickupRespawned` events. The sim never reads it.
  */
-import type { AnnouncerLine, PickupDef, PickupType, WeaponId } from '../sim/types';
+import type { PickupDef, PickupType, WeaponId } from '../sim/types';
 
 /** Health vials and packs, shields, UDamage, ammo and weapons (§6 table). */
 export const PICKUPS: Readonly<Record<PickupType, PickupDef>> = Object.freeze({
@@ -42,10 +40,6 @@ export const AMMO_PICKUP_WEAPONS: readonly WeaponId[] = Object.freeze([
   'rocket',
   'sniper',
 ]);
-
-/** Announcer line played to everyone when a weapon pickup of this kind returns (§5). */
-export const PICKUP_RESPAWN_ANNOUNCEMENTS: Readonly<Partial<Record<WeaponId, AnnouncerLine>>> =
-  Object.freeze({ redeemer: 'redeemerAvailable' });
 
 /**
  * Pickup trigger: a vertical cylinder around `PickupPlacement.position`. A pawn
