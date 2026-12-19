@@ -33,6 +33,23 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'bot-deathmatch',
+    title: 'Bot deathmatch',
+    milestone: 'M3',
+    status: 'signoff',
+    packet: 'P33',
+    updated: '2026-12-19',
+    whatToCheck:
+      'A full 1v3 deathmatch against bots in the laundry room, from the menu to the end-of-match scoreboard.',
+    checklist: [
+      'Menus on the phone: Play starts a match right away; Match setup changes bots, skill and limits; Settings opens and closes.',
+      'Bots feel like opponents: they roam for weapons, hunt you down, strafe and dodge, and lead their rockets.',
+      'The match runs to the frag limit (8 by default, 7 minutes) or the time limit, with countdown, frags, clock and announcer lines on the HUD.',
+      'The scoreboard shows everyone ranked by frags with the winner highlighted; Rematch and Menu both work.',
+      'Touch play: stick, look, fire, alt, jump and weapon arrows; tap fire to respawn after a death; Menu at the top quits.',
+    ],
+  },
+  {
     slug: 'combat-sandbox',
     title: 'Combat sandbox',
     milestone: 'M2',
