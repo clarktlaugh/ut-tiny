@@ -26,6 +26,13 @@
  * (the Redeemer) and every weapon when the rule is off disappear and return
  * after `WeaponDef.respawnSeconds ?? PICKUPS.weapon.respawnSeconds`.
  *
+ * Ammo placements must name a weapon in `AMMO_PICKUP_WEAPONS` (finite ammo,
+ * not the Redeemer); anything else is a map bug and throws.
+ *
+ * Announcer: the map-wide `redeemerAvailable` line is not emitted here. The
+ * world derives it from this system's `pickupRespawned` events
+ * (`redeemerAnnouncements` in `weapons/redeemer.ts`).
+ *
  * FX hooks: a take emits `pickupTaken`, a return emits `pickupRespawned`; the
  * renderer and audio key their effects off those events and `PICKUP_FX`. The
  * update result also lists what each take granted (`PickupTake`) for HUD
@@ -47,7 +54,7 @@
  * and on every `death` event `pickups.onPawnDied(victim)` (dead pawns seen by
  * `update` are also cleared, so a missed call cannot leak weapon stay).
  */
-import { PICKUPS, PICKUP_TRIGGER } from '../data/pickups';
+import { AMMO_PICKUP_WEAPONS, PICKUPS, PICKUP_TRIGGER } from '../data/pickups';
 import { addAmmo, giveWeapon, owns, type InventoryState, type WeaponTable } from './inventory';
 import { PAWN_CAPSULE } from './physics/physicsWorld';
 import {
@@ -150,7 +157,13 @@ export class PickupSystem {
     this.defs = options.pickups ?? PICKUPS;
     options.map.pickups.forEach((placement, placementIndex) => {
       if (placement.type === 'udamage' && !options.rules.udamageEnabled) return;
-      if (placement.type === 'weapon' || placement.type === 'ammo') requireWeapon(placement);
+      if (placement.type === 'weapon') requireWeapon(placement);
+      if (placement.type === 'ammo') {
+        const weapon = requireWeapon(placement);
+        if (!AMMO_PICKUP_WEAPONS.includes(weapon) || options.weapons[weapon].ammo === null) {
+          throw new Error(`${weapon} has no ammo pickup`);
+        }
+      }
       const state: PickupState = {
         id: options.allocateId(),
         kind: 'pickup',

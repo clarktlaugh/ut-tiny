@@ -24,6 +24,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P43 M4 view models (#88): PR open, `packet/43-m4-viewmodels`. Refined sniper, scoped shock, mines, translocator and Redeemer models; scope-in raise, disc-in-hand / disc-out poses; world meshes for pickups, mine, disc and warhead (`worldModels.ts`), not yet used by `entityViews.ts`.
 - P40 Redeemer behavior (#85): PR open, `packet/40-redeemer`. Alt-fire guidance has inertia (70°/s yaw, 50°/s pitch clamps); the shooter takes the usual halved self-splash, so a 100 hp shooter dies within ~10 m of the center.
 - P39 translocator behavior (#84): PR open, `packet/39-translocator`. Real disc module replaces the placeholder; `discPlaceholder.ts` is now an alias kept only for the `src/sim/world.ts` export.
+- P42 M4 pickups and announcer (#87): PR open, `packet/42-m4-pickups`. Per-weapon pickup data and placement tests; `redeemerAvailable` comes from P40, mapped to its sound here; ammo pickups only for assault, mines, rocket, sniper.
 
 ## Known issues
 
