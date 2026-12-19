@@ -16,6 +16,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 ## In flight
 
 - P33 bot deathmatch demo (#56): PR open, `packet/33-bot-deathmatch`.
+- P36 Sniper Rifle behavior and zoom (#81): PR open, `packet/36-sniper`.
 - Next to start: P25 docs refresh (#27).
 
 ## Known issues
