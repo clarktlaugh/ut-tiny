@@ -1,6 +1,9 @@
 /**
  * P21 acceptance: three bots roam LAUNDRY_ROOM for 60 s, visit at least six
  * distinct pickups between them, and none is stuck for more than 5 s.
+ *
+ * P35 encounter rate: in 1v1 Novice duels the bots find each other at least
+ * once per 20 s of searching (time both are alive and neither sees the other).
  */
 import { describe, expect, it } from 'vitest';
 import { LAUNDRY_ROOM } from '../../maps/laundry-room';
@@ -13,9 +16,11 @@ import {
   type PawnState,
   type Vec3,
 } from '../../sim/types';
+import { DEATHMATCH_RULES, DeathmatchRules } from '../../sim/rules';
 import { createWorld } from '../../sim/world';
 import { worldOptions } from '../../sim/world/testing';
 import { BotController } from './botController';
+import { CombatBotController } from './combat/controller';
 import { worldSenses } from './senses';
 
 /** A bot that moves less than this within any 5 s stretch alive counts as stuck, m. */
@@ -114,4 +119,81 @@ describe('bot smoke run (laundry room)', () => {
     expect(distinct.size).toBeGreaterThanOrEqual(6);
     world.dispose();
   }, 180_000);
+});
+
+/** A new contact needs this long with neither bot seeing the other first, s. */
+const CONTACT_GAP = 3;
+
+interface EncounterStats {
+  /** Seconds both bots were alive and neither saw the other. */
+  searching: number;
+  contacts: number;
+  frags: number;
+}
+
+/** One 4-minute Novice-vs-Novice duel on the laundry room, counting contacts. */
+async function encounterDuel(nav: NavMesh, seed: number): Promise<EncounterStats> {
+  const rules = { ...DEATHMATCH_RULES, fragLimit: 10, timeLimit: 240 };
+  const world = await createWorld(worldOptions({ seed, rules }), {
+    rules: new DeathmatchRules(rules, { countdown: 0 }),
+  });
+  try {
+    const senses = worldSenses(world);
+    const bots = [0, 1].map((n) => {
+      const pawnId = world.addPlayer(`bot:${n}`, { name: `Bot ${n}`, isBot: true, skill: 0 });
+      return new CombatBotController({
+        pawnId,
+        nav,
+        senses,
+        skill: 0,
+        seed: seed * 31 + n * 7 + 1,
+        map: LAUNDRY_ROOM,
+      });
+    });
+    let state = world.getState();
+    let searching = 0;
+    let contacts = 0;
+    let lastSeen = -Infinity;
+    for (let tick = 1; tick <= rules.timeLimit * TICK_RATE; tick++) {
+      // Let the worker answer the runner now and then; a duel is seconds of CPU.
+      if (tick % (10 * TICK_RATE) === 0) await new Promise((resolve) => setTimeout(resolve, 0));
+      const inputs = new Map<PawnId, InputCommand>();
+      for (const bot of bots) inputs.set(bot.pawnId, bot.produce(tick, state));
+      const events = world.step(inputs);
+      state = world.getState();
+      for (const bot of bots) bot.observe(events, state);
+      if (state.match.phase === 'ended') break;
+      const seen = bots.some((b) => b.perception.all().some((m) => m.visible));
+      const alive = state.entities.filter((e) => e.kind === 'pawn' && e.alive).length;
+      if (seen) {
+        if (tick - lastSeen > CONTACT_GAP * TICK_RATE) contacts++;
+        lastSeen = tick;
+      } else if (alive === 2) {
+        searching++;
+      }
+    }
+    const frags = state.match.scores.reduce((sum, s) => sum + s.frags, 0);
+    return { searching: searching / TICK_RATE, contacts, frags };
+  } finally {
+    world.dispose();
+  }
+}
+
+describe('bot encounter rate (laundry room, P35)', () => {
+  it('Novice duels find each other at least once per 20 s of searching', async () => {
+    const nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
+    let searching = 0;
+    let contacts = 0;
+    for (let seed = 1; seed <= 10; seed++) {
+      const r = await encounterDuel(nav, seed);
+      console.log(
+        `duel ${seed}: ${r.contacts} contacts, ${r.searching.toFixed(0)} s searching, ${r.frags} frags`,
+      );
+      searching += r.searching;
+      contacts += r.contacts;
+    }
+    const perContact = searching / Math.max(1, contacts);
+    console.log(`${perContact.toFixed(1)} s searching per contact over ${contacts} contacts`);
+    expect(perContact).toBeLessThanOrEqual(20);
+  }, 600_000);
 });

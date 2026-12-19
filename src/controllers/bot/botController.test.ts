@@ -1,7 +1,8 @@
 /**
  * Controller-level behavior that the smoke run does not pin down: the
- * respawn press, command sanity, hearing through `observe`, and that a bot
- * fires at a visible enemy in front of it.
+ * respawn press, command sanity, hearing through `observe`, that a bot
+ * fires at a visible enemy in front of it, the view sweep while walking, and
+ * getting off dead-end ledges (P35).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LAUNDRY_ROOM } from '../../maps/laundry-room';
@@ -16,7 +17,8 @@ import {
 import type { MoverState } from '../../sim/movement';
 import { createWorld, type SimWorld } from '../../sim/world';
 import { worldOptions } from '../../sim/world/testing';
-import { BotController, dodgeButton } from './botController';
+import { BotController, SWEEP_AMPLITUDE, dodgeButton, yawToward } from './botController';
+import { feetOf } from './pathFollower';
 import { worldSenses } from './senses';
 
 describe('bot controller', () => {
@@ -122,6 +124,96 @@ describe('bot controller', () => {
     expect(shots).toBeGreaterThan(0);
   });
 });
+
+describe('bot controller roaming alone (P35)', () => {
+  let nav: NavMesh;
+  beforeAll(() => {
+    nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
+  });
+
+  /** A lone Novice bot teleported to `start`, run for `seconds`. */
+  async function lone(
+    start: { x: number; y: number; z: number },
+    seconds: number,
+    each: (bot: BotController, self: PawnState, cmd: InputCommand) => boolean | void,
+  ): Promise<{ bot: BotController; self: PawnState }> {
+    const world = await createWorld(worldOptions({ seed: 7 }));
+    try {
+      const pawnId = world.addPlayer('bot:0', { name: 'Bot', isBot: true, skill: 0 });
+      const bot = new BotController({
+        pawnId,
+        nav,
+        senses: worldSenses(world),
+        skill: 0,
+        seed: 11,
+        map: LAUNDRY_ROOM,
+      });
+      let state = world.getState();
+      // Spawn first (the bot presses Fire), then move it.
+      for (let tick = state.tick + 1; !(world.getEntity(pawnId) as PawnState).alive; tick++) {
+        world.step(new Map([[pawnId, bot.produce(tick, state)]]));
+        state = world.getState();
+      }
+      const slots = (world as unknown as { slots: Map<PawnId, { mover: MoverState | null }> })
+        .slots;
+      world.mover.teleport(pawnId, slots.get(pawnId)!.mover!, start, 0);
+      state = world.getState();
+      const from = state.tick;
+      for (let tick = from + 1; tick <= from + seconds * TICK_RATE; tick++) {
+        const cmd = bot.produce(tick, state);
+        const events = world.step(new Map([[pawnId, cmd]]));
+        state = world.getState();
+        bot.observe(events, state);
+        if (each(bot, world.getEntity(pawnId) as PawnState, cmd) === true) break;
+      }
+      return { bot, self: world.getEntity(pawnId) as PawnState };
+    } finally {
+      world.dispose();
+    }
+  }
+
+  it('sweeps its view to both sides of the way it walks', async () => {
+    let left = 0;
+    let right = 0;
+    let walked = 0;
+    await lone({ x: 0, y: 0.9, z: 10 }, 8, (_bot, self, cmd) => {
+      const speed = Math.hypot(self.velocity.x, self.velocity.z);
+      if (!self.grounded || speed < 5) return;
+      walked++;
+      const heading = yawToward(v0, { x: self.velocity.x, y: 0, z: self.velocity.z })!;
+      const off = Math.atan2(Math.sin(cmd.yaw - heading), Math.cos(cmd.yaw - heading));
+      left = Math.max(left, off);
+      right = Math.min(right, off);
+    });
+    expect(walked).toBeGreaterThan(2 * TICK_RATE);
+    expect(left).toBeGreaterThan(SWEEP_AMPLITUDE * 0.6);
+    expect(right).toBeLessThan(-SWEEP_AMPLITUDE * 0.6);
+  }, 60_000);
+
+  it.each([
+    ['the shelf', { x: 14, y: 72.95, z: -45 }],
+    ['the hose ribs', { x: 56, y: 50.95, z: -47 }],
+  ])(
+    'gets down from %s to somewhere it can roam the room from',
+    async (_name, start) => {
+      const drain = { x: 0, y: 0, z: 0 };
+      let back = -1;
+      const { self } = await lone(start, 40, (bot, me) => {
+        if (!me.alive || !me.grounded) return;
+        if (bot.follower.canReach(feetOf(me), drain, 0)) {
+          back = me.position.y;
+          return true;
+        }
+      });
+      expect(self.alive).toBe(true);
+      expect(back).toBeGreaterThan(0);
+      expect(back).toBeLessThan(start.y - 5);
+    },
+    120_000,
+  );
+});
+
+const v0 = { x: 0, y: 0, z: 0 };
 
 describe('dodgeButton', () => {
   it('picks the dodge bit closest to the direction relative to yaw', () => {

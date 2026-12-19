@@ -9,8 +9,15 @@ import {
   type Vec3,
   type WorldState,
 } from '../../sim/types';
-import { chooseGoal, pickupValue, ratePickups, scoreGoals, type GoalContext } from './goals';
-import type { EnemyMemory } from './perception';
+import {
+  HUNT_SECONDS,
+  chooseGoal,
+  pickupValue,
+  ratePickups,
+  scoreGoals,
+  type GoalContext,
+} from './goals';
+import type { EnemyHint, EnemyMemory } from './perception';
 import { skillProfile } from './skill';
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
@@ -223,5 +230,45 @@ describe('goal selection', () => {
       null,
     );
     expect(g?.kind).not.toBe('attack');
+  });
+
+  const hintAt = (ageSeconds: number, extra: Partial<EnemyHint> = {}): EnemyHint => ({
+    pawn: 2,
+    position: v(-40, 0.9, 0),
+    velocity: v(0, 0, 0),
+    tick: 600 - Math.round(ageSeconds * TICK_RATE),
+    source: 'sight',
+    searched: false,
+    ...extra,
+  });
+
+  it('hunts a hint after the memory faded, harder right after a sighting', () => {
+    const enemy = pawn(2, v(-40, 0.9, 0));
+    const vial = pickup(3, 'healthVial', v(5, 1, 0));
+    const hunt = (h: EnemyHint): number | undefined =>
+      scoreGoals(ctx(me, [enemy, vial], { hint: h })).find((g) => g.kind === 'hunt')?.score;
+    const fresh = hunt(hintAt(1));
+    const old = hunt(hintAt(8));
+    expect(chooseGoal(ctx(me, [enemy, vial], { hint: hintAt(1) }), null)?.kind).toBe('hunt');
+    expect(fresh).toBeGreaterThan(old!);
+    expect(hunt(hintAt(8, { source: 'sound' }))).toBeCloseTo(old!, 5);
+    expect(hunt(hintAt(1, { source: 'sound' }))).toBeLessThan(fresh!);
+    expect(hunt(hintAt(HUNT_SECONDS + 1))).toBeUndefined();
+    expect(hunt(hintAt(1, { searched: true }))).toBeUndefined();
+    const goal = chooseGoal(ctx(me, [enemy, vial], { hint: hintAt(1) }), null);
+    expect(goal?.enemy).toBe(2);
+    expect(goal?.position).toEqual(v(-40, 0.9, 0));
+  });
+
+  it('roams toward pickups near a fresh hint', () => {
+    const toward = pickup(3, 'healthVial', v(-30, 1, 0));
+    const away = pickup(4, 'healthVial', v(20, 1, 0));
+    const roam = (h: EnemyHint | null) =>
+      scoreGoals(ctx({ ...me, shield: 150 }, [toward, away], { hint: h })).find(
+        (g) => g.kind === 'roam',
+      )?.pickup;
+    expect(roam(null)).toBe(4);
+    expect(roam(hintAt(20, { searched: true }))).toBe(3);
+    expect(roam(hintAt(40))).toBe(4);
   });
 });
