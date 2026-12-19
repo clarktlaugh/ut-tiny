@@ -11,11 +11,11 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - M1: P6 physics, P7 character controller, P8 player controller, P9 laundry grey box, P10 scene view, P11 jump pads and volumes, P31 laundry walkabout demo (PR #73).
 - M2: P12 damage, P13 weapon framework, P14 core weapons, P15 view model, P16 FX, P17 audio, P18 pickups, P19 HUD.
 - M3 so far: P20 navmesh, P21 bot controller, P22 bot combat, P23 deathmatch rules, P24 menus.
-- Demo track: P26 demo hub, P27 touch controls, P28 preview smoke, P29 World v1, P30 client shell, P34 preview smoke fix; clock-guard test cleanup.
+- Demo track: P26 demo hub, P27 touch controls, P28 preview smoke, P29 World v1, P30 client shell, P32 combat sandbox demo (PR #77), P34 preview smoke fix; clock-guard test cleanup.
 
 ## In flight
 
-- Next to start: P32 combat sandbox demo (#55); then P33 bot deathmatch demo (#56) and P25 docs refresh (#27).
+- Next to start: P33 bot deathmatch demo (#56) and P25 docs refresh (#27).
 
 ## Known issues
 
