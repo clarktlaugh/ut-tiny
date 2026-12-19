@@ -16,7 +16,7 @@ Three.js, Rapier, Vitest), hosted on Netlify.
 ## Rules learned the hard way
 
 - Netlify's checks are not CI. A PR is green only when the GitHub Actions jobs
-  `check` and `owned-paths` have run and passed on its head commit and it has no
+  `check`, `owned-paths`, `smoke` and `preview-smoke` have run and passed on its head commit and it has no
   merge conflict. GitHub skips CI on a conflicted PR.
 - Merge `origin/main` into your branch right before pushing.
 - When your PR merges, close its issue if it is still open (auto-merge does not).
@@ -41,6 +41,15 @@ Three.js, Rapier, Vitest), hosted on Netlify.
 - `docs/AUTOMATION.md`: dispatcher, worker and digest procedures.
 
 Do not edit `DESIGN.md` or `BACKLOG.md` unless your packet says so.
+
+## Code map (after M3)
+
+- `src/sim/`: deterministic `World` (`world/simWorld.ts` registers weapon modules), movement,
+  physics, damage, weapons (`weapons/`, data in `src/data/`), pickups, rules. Contracts in `src/sim/types.ts`.
+- `src/controllers/`: `player/`, `touch/`, `bot/` (goals, perception, `combat/`).
+- `src/client/`: reusable client shell (session, scene, view model, audio, view target).
+- `src/render/`, `src/audio/`: scene, view model, FX, HUD, sound. `src/nav/`: navmesh. `src/app/`: menus, settings, match flow.
+- `src/demos/` and `demos/*.html`: hub demos, listed in `src/demos/registry.ts`. Every demo ships in the production build.
 
 ## Run, test, build
 
