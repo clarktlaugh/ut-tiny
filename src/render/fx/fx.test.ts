@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Mesh, MeshStandardMaterial, PerspectiveCamera, BoxGeometry } from 'three';
 import type {
   EntityState,
+  MineState,
   PawnState,
   ProjectileState,
   SimEvent,
@@ -14,7 +15,9 @@ import { ATLAS_CELLS, ATLAS_PX, Frame, buildAtlasPixels, cellAlpha, frameUv } fr
 import { BeamPool } from './beams';
 import { DECAL_FADE, DecalPool } from './decals';
 import { FX_GRAVITY, ParticleLayer } from './particles';
-import { FxSystem, DEFAULT_CAPACITIES } from './fxSystem';
+import { FxSystem, DEFAULT_CAPACITIES, SCREEN_FLASH_HOLD } from './fxSystem';
+import { FIZZLE_MAX_RADIUS, MINE_LIGHT_FX } from './effects';
+import { FIZZLE_RADIUS } from '../../sim/weapons/core/projectile';
 import { GibPool } from './gibs';
 import { RingPool, SlotPool } from './pool';
 import { flatFloorProbe, raycastProbe } from './surface';
@@ -165,10 +168,69 @@ function burst(tick: number): SimEvent[] {
   ];
 }
 
+/** The M4 arsenal's events (P44): sniper tracer, mine blast, disc disruption, fizzle. */
+function m4Burst(tick: number): SimEvent[] {
+  return [
+    {
+      type: 'shotFired',
+      tick,
+      pawn: 1,
+      weapon: 'sniper',
+      mode: 'primary',
+      origin: { x: 0, y: 1.6, z: 0 },
+      direction: FWD,
+    },
+    {
+      type: 'hitscan',
+      tick,
+      pawn: 1,
+      weapon: 'sniper',
+      from: { x: 0, y: 1.6, z: 0 },
+      to: { x: 4, y: 1.7, z: -6 },
+      hitPawn: 2,
+      headshot: true,
+    },
+    {
+      type: 'explosion',
+      tick,
+      position: { x: -3, y: 0.2, z: -8 },
+      radius: 5,
+      damageType: 'mine',
+      instigator: 1,
+    },
+    { type: 'discDisrupted', tick, disc: 11, byPawn: 2 },
+    { type: 'projectileDestroyed', tick, id: 12, byPawn: 1 },
+    {
+      type: 'explosion',
+      tick,
+      position: { x: 6, y: 3, z: -12 },
+      radius: FIZZLE_RADIUS,
+      damageType: 'redeemer',
+      instigator: 1,
+    },
+  ];
+}
+
+function mine(id: number, armed: boolean, position: Vec3 = { x: -3, y: 0.2, z: -8 }): MineState {
+  return { id, kind: 'mine', owner: 1, position, armed };
+}
+
+function disc(id: number): ProjectileState {
+  return {
+    ...rocket(id, { x: 2, y: 0.3, z: -4 }),
+    projectileType: 'disc',
+    velocity: { x: 0, y: 0, z: 0 },
+    landed: true,
+  };
+}
+
 const burstState = (tick: number): WorldState =>
   state(tick, [
     pawn(1),
     pawn(2, { position: { x: 4, y: 0.9, z: -6 } }),
+    // Mines blink on and off every 30 ticks so arm flashes keep coming.
+    mine(10, Math.floor(tick / 30) % 2 === 1),
+    disc(11),
     {
       id: 9,
       kind: 'pickup',
@@ -515,14 +577,14 @@ describe('FxSystem', () => {
     const sizes = buffers.map((b) => b.byteLength);
     // Warm up: three bursts and a second of updates.
     for (let tick = 0; tick < 60; tick++) {
-      fx.handleEvents(tick % 20 === 0 ? burst(tick) : [], burstState(tick));
+      fx.handleEvents(tick % 20 === 0 ? [...burst(tick), ...m4Burst(tick)] : [], burstState(tick));
       fx.update(TICK_DT, camera, burstState(tick));
     }
     const warm = fx.stats();
     const cap = fx.capacities;
     // Hammer it: far more than any pool can hold.
     for (let tick = 60; tick < 360; tick++) {
-      fx.handleEvents(tick % 3 === 0 ? burst(tick) : [], burstState(tick));
+      fx.handleEvents(tick % 3 === 0 ? [...burst(tick), ...m4Burst(tick)] : [], burstState(tick));
       fx.update(TICK_DT, camera, burstState(tick));
       const s = fx.stats();
       expect(s.light).toBeLessThanOrEqual(cap.light);
@@ -551,6 +613,85 @@ describe('FxSystem', () => {
     });
     [0, 1, 2, 3].forEach((i) => expect(fx.flashes.root.children[i]).toBe(lights[i]));
     expect(fx.light.mesh.geometry.instanceCount).toBe(hot.light);
+    fx.dispose();
+  });
+
+  it('a shot-down warhead fizzles: small, no screen flash, unlike the nuke', () => {
+    expect(FIZZLE_MAX_RADIUS).toBe(FIZZLE_RADIUS);
+    const fx = new FxSystem({ seed: 3 });
+    fx.update(0, { x: 6, y: 3, z: -10 }); // 2 m from the fizzle
+    fx.handleEvents(m4Burst(0).slice(4));
+    const fizzled = fx.stats();
+    expect(fx.screenFlash.intensity).toBe(0);
+    expect(fizzled.light).toBeGreaterThan(20);
+    expect(fizzled.light).toBeLessThan(80);
+    fx.clear();
+    fx.handleEvents([{ ...(m4Burst(0)[5] as SimEvent & { type: 'explosion' }), radius: 50 }]);
+    expect(fx.screenFlash.intensity).toBe(1);
+    expect(fx.stats().light).toBeGreaterThan(fizzled.light * 2);
+    fx.dispose();
+  });
+
+  it('the Redeemer whites out the screen for 1.5 s: full, held, then fading', () => {
+    const fx = new FxSystem({ seed: 3 });
+    const nuke: SimEvent = {
+      type: 'explosion',
+      tick: 0,
+      position: { x: 0, y: 5, z: 0 },
+      radius: 50,
+      damageType: 'redeemer',
+      instigator: 1,
+    };
+    fx.update(0, { x: 0, y: 2, z: 45 }); // inside the radius
+    fx.handleEvents([nuke]);
+    expect(fx.screenFlash.intensity).toBe(1);
+    fx.update(1.5 * SCREEN_FLASH_HOLD * 0.9, { x: 0, y: 2, z: 45 });
+    expect(fx.screenFlash.intensity).toBe(1);
+    fx.update(0.6, { x: 0, y: 2, z: 45 });
+    expect(fx.screenFlash.intensity).toBeGreaterThan(0);
+    expect(fx.screenFlash.intensity).toBeLessThan(1);
+    fx.update(0.7, { x: 0, y: 2, z: 45 });
+    expect(fx.screenFlash.intensity).toBe(0);
+    // Two radii away there is nothing to see.
+    fx.update(0, { x: 0, y: 5, z: 101 });
+    fx.handleEvents([nuke]);
+    expect(fx.screenFlash.intensity).toBe(0);
+    fx.dispose();
+  });
+
+  it('mines flash when they arm and blink while armed, and forget removed mines', () => {
+    const fx = new FxSystem({ seed: 3 });
+    fx.update(TICK_DT, camera, state(0, [mine(4, false)]));
+    expect(fx.stats().light).toBe(0); // unarmed: dark
+    fx.update(TICK_DT, camera, state(1, [mine(4, true)]));
+    const armed = fx.stats();
+    expect(armed.light).toBeGreaterThan(0);
+    expect(armed.flashes).toBe(1);
+    // Blinks: one every blinkPeriod while armed.
+    fx.clear();
+    fx.update(TICK_DT, camera, state(1, [mine(4, true)])); // clear() forgot it: no flash on re-sight
+    expect(fx.stats().light).toBe(0);
+    let blinks = 0;
+    const ticks = Math.round((MINE_LIGHT_FX.blinkPeriod * 3) / TICK_DT);
+    for (let t = 0; t < ticks; t++) {
+      const before = fx.light.pool.spawned;
+      fx.update(TICK_DT, camera, state(2 + t, [mine(4, true)]));
+      if (fx.light.pool.spawned > before) blinks++;
+    }
+    expect(blinks).toBe(3);
+    fx.handleEvents([{ type: 'entityDestroyed', tick: 99, id: 4, kind: 'mine' }]);
+    fx.update(TICK_DT, camera, state(99, []));
+    fx.dispose();
+  });
+
+  it('sniper leaves a tracer and a lingering vapor line; disc disruption sparks', () => {
+    const fx = new FxSystem({ seed: 3 });
+    fx.handleEvents(m4Burst(0).slice(0, 2));
+    expect(fx.beams.size).toBe(2);
+    fx.clear();
+    fx.handleEvents([m4Burst(0)[3]!], state(0, [disc(11)]));
+    expect(fx.stats().light).toBeGreaterThan(5);
+    expect(fx.stats().flashes).toBe(1);
     fx.dispose();
   });
 
@@ -594,6 +735,13 @@ describe('demo timeline', () => {
       'weapon:rocket',
       'weapon:shock',
       'weapon:redeemer',
+      'weapon:sniper',
+      'weapon:mines',
+      'weapon:teleporter',
+      'discDisrupted',
+      'projectileDestroyed',
+      'announcer',
+      'explosion:mine',
       'explosion:rocket',
       'explosion:grenade',
       'explosion:redeemer',

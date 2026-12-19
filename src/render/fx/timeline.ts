@@ -8,6 +8,7 @@
 import type {
   CameraDef,
   EntityState,
+  MineState,
   PawnState,
   PickupState,
   ProjectileState,
@@ -19,12 +20,13 @@ import type {
 } from '../../sim/types';
 import { TICK_DT } from '../../sim/types';
 import { Rng } from '../../sim/rng';
+import { FIZZLE_MAX_RADIUS } from './effects';
 import { lookAtPose } from '../scene/debugCamera';
 import { PAWN_EYE_HEIGHT, PAWN_HEIGHT } from '../scene/entityViews';
 import { FX_GRAVITY } from './particles';
 
 /** Ticks before the script repeats. */
-export const LOOP_TICKS = 900;
+export const LOOP_TICKS = 1380;
 
 const CENTER_Y = PAWN_HEIGHT / 2;
 const EYE_DY = PAWN_EYE_HEIGHT - PAWN_HEIGHT / 2;
@@ -43,6 +45,7 @@ const scale = (a: Vec3, k: number): Vec3 => ({ x: a.x * k, y: a.y * k, z: a.z * 
 const length = (a: Vec3): number => Math.hypot(a.x, a.y, a.z);
 const normalize = (a: Vec3): Vec3 => scale(a, 1 / (length(a) || 1));
 const lerp = (a: Vec3, b: Vec3, t: number): Vec3 => add(a, scale(sub(b, a), t));
+const FWD0: Vec3 = { x: 0, y: 0, z: -1 };
 
 /** A straight shot: spawns at `fire`, travels `from → to` at `speed`, explodes on arrival. */
 interface Flight {
@@ -88,6 +91,16 @@ const SALVO_TARGETS: Vec3[] = [
   { x: 3, y: 0.3, z: 19 },
 ];
 const NUKE_TARGET: Vec3 = { x: 0, y: 20, z: -5 };
+
+// M4 weapons (P44), after A has teleported to A_AFTER_TELEPORT.
+const HEAD_DY = PAWN_HEIGHT * 0.42;
+const SNIPER_MISS: Vec3 = { x: -14, y: 10, z: -26 };
+const MINE_ID = 40;
+const MINE_REST: Vec3 = { x: -36, y: 0.2, z: 10 };
+const DISC_ID = 41;
+const DISC_REST: Vec3 = { x: -10, y: 0.3, z: 8 };
+const WARHEAD_ID = 42;
+const WARHEAD_SPEED = 20;
 
 export const FLIGHTS: readonly Flight[] = [
   flight({
@@ -165,6 +178,18 @@ export const MOMENTS = {
   jumpPad: 760,
   pickup: 780,
   respawn: 420,
+  sniperMiss: 800,
+  sniperHeadshot: 830,
+  mineThrow: 860,
+  mineLand: 880,
+  mineArm: 940,
+  mineBlast: 1020,
+  discThrow: 1050,
+  discLand: 1075,
+  discDisrupt: 1110,
+  discRecall: 1150,
+  warheadFire: 1170,
+  warheadShotDown: 1260,
 } as const;
 
 /** Cameras framing each moment, added to the sketch's own. */
@@ -178,6 +203,10 @@ export const FX_CAMERAS: readonly CameraDef[] = [
     pose: lookAtPose(add(GRENADE.to, { x: 8, y: 4, z: 10 }), add(GRENADE.to, { x: 0, y: 1, z: 0 })),
   },
   { name: 'fx-nuke', pose: lookAtPose({ x: 42, y: 32, z: 48 }, { x: 0, y: 14, z: -5 }) },
+  { name: 'fx-sniper', pose: lookAtPose({ x: -52, y: 6, z: 6 }, { x: -35, y: 2.5, z: 25 }) },
+  { name: 'fx-mine', pose: lookAtPose({ x: -26, y: 4, z: 1 }, { x: -36, y: 0.5, z: 10 }) },
+  { name: 'fx-disc', pose: lookAtPose({ x: -4, y: 2.5, z: 13 }, { x: -10, y: 0.5, z: 8 }) },
+  { name: 'fx-fizzle', pose: lookAtPose({ x: -8, y: 9, z: 40 }, { x: 0, y: 3, z: 17 }) },
 ];
 
 /** The screenshot set: camera name and the tick to freeze at. */
@@ -190,7 +219,28 @@ export const FX_SHOTS: readonly { camera: string; tick: number }[] = [
   { camera: 'fx-grenade', tick: MOMENTS.grenadeHit + 5 },
   { camera: 'fx-nuke', tick: MOMENTS.nukeHit + 12 },
   { camera: 'overview', tick: MOMENTS.nukeHit + 40 },
+  { camera: 'fx-sniper', tick: MOMENTS.sniperHeadshot + 4 },
+  { camera: 'fx-mine', tick: MOMENTS.mineArm + 6 },
+  { camera: 'fx-mine', tick: MOMENTS.mineBlast + 5 },
+  { camera: 'fx-disc', tick: MOMENTS.discDisrupt + 4 },
+  { camera: 'fx-fizzle', tick: MOMENTS.warheadShotDown + 5 },
 ];
+
+const A_EYE_LATE = eye(A_AFTER_TELEPORT);
+const B_EYE = eye(B_POS);
+const C_HEAD: Vec3 = { x: C_RESPAWN.x, y: C_RESPAWN.y + HEAD_DY, z: C_RESPAWN.z };
+const WARHEAD_DIR = normalize(sub(A_EYE_LATE, B_EYE));
+
+/** Where the second, shot-down Redeemer is at a tick of its flight. */
+function warheadPosition(tick: number): Vec3 {
+  return add(B_EYE, scale(WARHEAD_DIR, (tick - MOMENTS.warheadFire) * TICK_DT * WARHEAD_SPEED));
+}
+const WARHEAD_DEATH = warheadPosition(MOMENTS.warheadShotDown);
+
+/** Straight line `from → to` between two ticks, at rest afterwards. */
+function tween(from: Vec3, to: Vec3, start: number, end: number, tick: number): Vec3 {
+  return lerp(from, to, Math.min(1, Math.max(0, (tick - start) / (end - start))));
+}
 
 function pawn(id: number, playerId: string, position: Vec3, yaw: number, alive = true): PawnState {
   return {
@@ -268,7 +318,8 @@ export function stateAt(absoluteTick: number): WorldState {
     yawToward(A_POS, { x: -14, y: 0, z: -26 }),
   );
   const b = pawn(2, 'bot:1', B_POS, yawToward(B_POS, ROCKET_TARGET));
-  const cAlive = tick < MOMENTS.shockKill || tick >= MOMENTS.respawn;
+  const cAlive =
+    (tick < MOMENTS.shockKill || tick >= MOMENTS.respawn) && tick < MOMENTS.sniperHeadshot;
   const c = pawn(
     3,
     'bot:2',
@@ -288,6 +339,49 @@ export function stateAt(absoluteTick: number): WorldState {
   };
   const entities: EntityState[] = [a, b, c, shield];
   for (const f of FLIGHTS) if (tick >= f.fire && tick < f.land) entities.push(projectile(f, tick));
+  if (tick >= MOMENTS.mineThrow && tick < MOMENTS.mineBlast) {
+    const mine: MineState = {
+      id: MINE_ID,
+      kind: 'mine',
+      owner: 1,
+      position: tween(A_EYE_LATE, MINE_REST, MOMENTS.mineThrow, MOMENTS.mineLand, tick),
+      armed: tick >= MOMENTS.mineArm,
+    };
+    entities.push(mine);
+  }
+  if (tick >= MOMENTS.discThrow && tick < MOMENTS.discRecall) {
+    entities.push({
+      id: DISC_ID,
+      kind: 'projectile',
+      projectileType: 'disc',
+      owner: 1,
+      position: tween(A_EYE_LATE, DISC_REST, MOMENTS.discThrow, MOMENTS.discLand, tick),
+      velocity:
+        tick < MOMENTS.discLand ? scale(normalize(sub(DISC_REST, A_EYE_LATE)), 28) : scale(FWD0, 0),
+      orientation: { x: 0, y: 0, z: 0, w: 1 },
+      health: 0,
+      guided: false,
+      landed: tick >= MOMENTS.discLand,
+      disrupted: tick >= MOMENTS.discDisrupt,
+      detonateAt: 0,
+    });
+  }
+  if (tick >= MOMENTS.warheadFire && tick < MOMENTS.warheadShotDown) {
+    entities.push({
+      id: WARHEAD_ID,
+      kind: 'projectile',
+      projectileType: 'redeemer',
+      owner: 2,
+      position: warheadPosition(tick),
+      velocity: scale(WARHEAD_DIR, WARHEAD_SPEED),
+      orientation: { x: 0, y: 0, z: 0, w: 1 },
+      health: 50,
+      guided: false,
+      landed: false,
+      disrupted: false,
+      detonateAt: 0,
+    });
+  }
   return {
     tick: absoluteTick,
     time: absoluteTick * TICK_DT,
@@ -445,5 +539,125 @@ export function eventsAt(absoluteTick: number): SimEvent[] {
   if (tick === MOMENTS.pickup) {
     events.push({ type: 'pickupTaken', tick, pawn: 1, pickup: 20, pickupType: 'shieldPack' });
   }
+  m4Events(tick, events);
   return events;
+}
+
+/** A shot: `shotFired` plus its `hitscan` trace. */
+function hitscanShot(
+  events: SimEvent[],
+  tick: number,
+  pawn: number,
+  weapon: WeaponId,
+  from: Vec3,
+  to: Vec3,
+  hitPawn: number,
+  headshot: boolean,
+): Vec3 {
+  const direction = normalize(sub(to, from));
+  events.push(
+    { type: 'shotFired', tick, pawn, weapon, mode: 'primary', origin: from, direction },
+    { type: 'hitscan', tick, pawn, weapon, from, to, hitPawn, headshot },
+  );
+  return direction;
+}
+
+/** The M4 arsenal (P44): sniper miss and headshot, a mine, a disrupted disc, a fizzled warhead. */
+function m4Events(tick: number, events: SimEvent[]): void {
+  if (tick === MOMENTS.sniperMiss) {
+    hitscanShot(events, tick, 1, 'sniper', A_EYE_LATE, SNIPER_MISS, 0, false);
+  }
+  if (tick === MOMENTS.sniperHeadshot) {
+    const dir = hitscanShot(events, tick, 1, 'sniper', A_EYE_LATE, C_HEAD, 3, true);
+    events.push(
+      {
+        type: 'damage',
+        tick,
+        target: 3,
+        instigator: 1,
+        amount: 140,
+        damageType: 'sniper',
+        momentum: scale(dir, 3),
+      },
+      { type: 'death', tick, victim: 3, killer: 1, damageType: 'sniper', weapon: 'sniper' },
+      { type: 'announcer', tick, line: 'headshot', toPawn: 1 },
+    );
+  }
+  if (tick === MOMENTS.mineThrow) {
+    events.push(
+      {
+        type: 'shotFired',
+        tick,
+        pawn: 1,
+        weapon: 'mines',
+        mode: 'primary',
+        origin: A_EYE_LATE,
+        direction: normalize(sub(MINE_REST, A_EYE_LATE)),
+      },
+      { type: 'entitySpawned', tick, id: MINE_ID, kind: 'mine' },
+    );
+  }
+  if (tick === MOMENTS.mineBlast) {
+    events.push(
+      {
+        type: 'explosion',
+        tick,
+        position: MINE_REST,
+        radius: 5,
+        damageType: 'mine',
+        instigator: 1,
+      },
+      { type: 'entityDestroyed', tick, id: MINE_ID, kind: 'mine' },
+    );
+  }
+  if (tick === MOMENTS.discThrow) {
+    events.push(
+      {
+        type: 'shotFired',
+        tick,
+        pawn: 1,
+        weapon: 'teleporter',
+        mode: 'primary',
+        origin: A_EYE_LATE,
+        direction: normalize(sub(DISC_REST, A_EYE_LATE)),
+      },
+      { type: 'entitySpawned', tick, id: DISC_ID, kind: 'projectile' },
+    );
+  }
+  if (tick === MOMENTS.discDisrupt) {
+    hitscanShot(events, tick, 2, 'assault', B_EYE, DISC_REST, 0, false);
+    events.push({ type: 'discDisrupted', tick, disc: DISC_ID, byPawn: 2 });
+  }
+  if (tick === MOMENTS.discRecall) {
+    events.push({ type: 'entityDestroyed', tick, id: DISC_ID, kind: 'projectile' });
+  }
+  if (tick === MOMENTS.warheadFire) {
+    events.push(
+      {
+        type: 'shotFired',
+        tick,
+        pawn: 2,
+        weapon: 'redeemer',
+        mode: 'primary',
+        origin: B_EYE,
+        direction: WARHEAD_DIR,
+      },
+      { type: 'entitySpawned', tick, id: WARHEAD_ID, kind: 'projectile' },
+    );
+  }
+  if (tick === MOMENTS.warheadShotDown) {
+    hitscanShot(events, tick, 1, 'shock', A_EYE_LATE, WARHEAD_DEATH, 0, false);
+    events.push(
+      { type: 'projectileDestroyed', tick, id: WARHEAD_ID, byPawn: 1 },
+      {
+        type: 'explosion',
+        tick,
+        position: WARHEAD_DEATH,
+        radius: FIZZLE_MAX_RADIUS,
+        damageType: 'redeemer',
+        instigator: 1,
+      },
+      { type: 'entityDestroyed', tick, id: WARHEAD_ID, kind: 'projectile' },
+    );
+  }
 }

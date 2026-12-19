@@ -14,6 +14,12 @@
  *   to the local pawn.
  * - Playback-rate jitter is derived from the event, not `Math.random()`, so a
  *   given event always sounds the same (and tests are stable).
+ * - M4 (P44): a shot-down Redeemer's 4 m splash fizzles instead of roaring; a
+ *   local headshot with a weapon in `HEADSHOT_ANNOUNCED` plays the "headshot"
+ *   announcer (unless the sim already sent that line this batch); a telefrag
+ *   adds its crunch; the guiding pawn hears the warhead's roar and a warning
+ *   tone when its body is hit (§5.1). State-driven sounds (mine arming, scope,
+ *   disc recall) are in `stateSounds.ts`.
  */
 import {
   NO_ENTITY,
@@ -44,6 +50,8 @@ export interface CueContext {
   localPawn: PawnId;
   /** Current (or last known) position of an entity, if any. */
   positionOf(id: EntityId): Vec3 | undefined;
+  /** True while `pawn` guides a warhead (§5.1). Absent: nobody is guiding. */
+  isGuiding?(pawn: PawnId): boolean;
 }
 
 /** Weapon fire sounds per mode (§5). */
@@ -54,9 +62,10 @@ export const FIRE_SOUNDS: Readonly<
   assault: { primary: 'assaultFire', alt: 'assaultGrenade' },
   mines: { primary: 'mineDeploy', alt: 'mineDeploy' },
   rocket: { primary: 'rocketFire', alt: 'rocketFire' },
-  sniper: { primary: 'sniperFire', alt: 'sniperFire' },
+  // Scope alts are `action` modes with no `shotFired`; `stateSounds.ts` plays zoomIn/zoomOut.
+  sniper: { primary: 'sniperFire', alt: 'zoomIn' },
   shock: { primary: 'shockFire', alt: 'shockAlt' },
-  shockScoped: { primary: 'shockFire', alt: 'shockFire' },
+  shockScoped: { primary: 'shockScopedFire', alt: 'zoomIn' },
   redeemer: { primary: 'redeemerFire', alt: 'redeemerFire' },
 };
 
@@ -73,6 +82,16 @@ export const EXPLOSION_SOUNDS: Readonly<Partial<Record<DamageType, EffectSoundId
   shock: 'shockCombo',
   redeemer: 'redeemerBlast',
 };
+
+/**
+ * Redeemer splashes up to this radius are a shot-down warhead's fizzle. Mirrors
+ * the sim's `FIZZLE_RADIUS` (m4Sounds.test.ts checks they agree) without
+ * importing the sim's projectile module, which would pull in the physics engine.
+ */
+export const FIZZLE_MAX_RADIUS = 4;
+
+/** Weapons whose headshots the announcer calls out for the shooter (§5: sniper). */
+export const HEADSHOT_ANNOUNCED: ReadonlySet<WeaponId> = new Set<WeaponId>(['sniper']);
 
 export const PICKUP_SOUNDS: Readonly<Record<PickupType, EffectSoundId>> = {
   weapon: 'pickupWeapon',
@@ -97,7 +116,21 @@ export const EXPLOSION_FULL_RADIUS = 6;
 export function cuesForEvents(events: readonly SimEvent[], ctx: CueContext): SoundCue[] {
   const out: SoundCue[] = [];
   let confirmed = false;
+  // The sim may announce headshots itself one day; never call it out twice.
+  let headshotAnnounced = events.some((e) => e.type === 'announcer' && e.line === 'headshot');
   for (const e of events) {
+    if (
+      e.type === 'hitscan' &&
+      e.headshot &&
+      !headshotAnnounced &&
+      e.hitPawn !== NO_ENTITY &&
+      ctx.localPawn !== NO_ENTITY &&
+      e.pawn === ctx.localPawn &&
+      HEADSHOT_ANNOUNCED.has(e.weapon)
+    ) {
+      headshotAnnounced = true;
+      out.push(cue(announcerSoundId('headshot'), 'announcer', undefined, 1, e));
+    }
     if (
       e.type === 'damage' &&
       !confirmed &&
@@ -137,13 +170,19 @@ export function cuesForEvent(e: SimEvent, ctx: CueContext, out: SoundCue[] = [])
       break;
     }
     case 'explosion': {
-      const sound = EXPLOSION_SOUNDS[e.damageType] ?? 'explosion';
+      const fizzle = e.damageType === 'redeemer' && e.radius <= FIZZLE_MAX_RADIUS;
+      const sound = fizzle ? 'redeemerFizzle' : (EXPLOSION_SOUNDS[e.damageType] ?? 'explosion');
       const volume = Math.min(1, Math.max(0.4, e.radius / EXPLOSION_FULL_RADIUS));
       world(sound, e.position, volume);
       break;
     }
     case 'damage':
-      if (e.amount > 0) byPawn('hurt', e.target);
+      if (e.amount > 0) {
+        byPawn('hurt', e.target);
+        if (isLocal(e.target) && ctx.isGuiding?.(e.target)) {
+          out.push(cue('guideWarning', 'ui', undefined, 1, e));
+        }
+      }
       break;
     case 'death':
       byPawn('death', e.victim);
@@ -186,6 +225,7 @@ export function cuesForEvent(e: SimEvent, ctx: CueContext, out: SoundCue[] = [])
         world('teleportOut', e.from);
         world('teleportIn', e.to);
       }
+      if (e.telefragged !== NO_ENTITY) byPawn('telefrag', e.pawn, e.to);
       break;
     case 'projectileDestroyed':
       world('projectileShotDown', ctx.positionOf(e.id));
@@ -198,9 +238,12 @@ export function cuesForEvent(e: SimEvent, ctx: CueContext, out: SoundCue[] = [])
         out.push(cue(announcerSoundId(e.line), 'announcer', undefined, 1, e));
       }
       break;
+    case 'guidanceStarted':
+      // §5.1: the listener rides the warhead, so the guide hears the roar up close.
+      if (isLocal(e.pawn)) out.push(cue('redeemerFlight', 'local', undefined, 1, e));
+      break;
     case 'entitySpawned':
     case 'entityDestroyed':
-    case 'guidanceStarted':
     case 'guidanceEnded':
     case 'score':
     case 'matchPhase':
@@ -216,8 +259,24 @@ function cue(
   volume: number,
   e: SimEvent,
 ): SoundCue {
+  const who = 'pawn' in e ? e.pawn : 'target' in e ? e.target : 'victim' in e ? e.victim : 0;
+  return seededCue(sound, bus, position, volume, e.tick, who);
+}
+
+/**
+ * Build a cue whose rate jitter is derived from `tick` and `who` (a pawn or
+ * entity id), so the same moment always sounds the same.
+ */
+export function seededCue(
+  sound: SoundId,
+  bus: Bus,
+  position: Readonly<Vec3> | undefined,
+  volume: number,
+  tick: number,
+  who: number,
+): SoundCue {
   const jitter = soundDef(sound).rateJitter;
-  const rate = jitter > 0 ? 1 + jitter * (hash01(e, sound) * 2 - 1) : 1;
+  const rate = jitter > 0 ? 1 + jitter * (hashSeed(tick, who, sound) * 2 - 1) : 1;
   const c: SoundCue = { sound, bus, volume, rate };
   if (position) c.position = { x: position.x, y: position.y, z: position.z };
   return c;
@@ -225,8 +284,12 @@ function cue(
 
 /** Stable 0..1 value from an event and a sound id. */
 export function hash01(e: SimEvent, sound: string): number {
-  let h = Math.imul(e.tick + 1, 0x9e3779b1);
   const who = 'pawn' in e ? e.pawn : 'target' in e ? e.target : 'victim' in e ? e.victim : 0;
+  return hashSeed(e.tick, who, sound);
+}
+
+function hashSeed(tick: number, who: number, sound: string): number {
+  let h = Math.imul(tick + 1, 0x9e3779b1);
   h = Math.imul(h ^ (who + 0x7f4a7c15), 0x85ebca6b);
   for (let i = 0; i < sound.length; i++) h = Math.imul(h ^ sound.charCodeAt(i), 16777619);
   h ^= h >>> 13;

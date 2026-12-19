@@ -26,6 +26,8 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P39 translocator behavior (#84): PR open, `packet/39-translocator`. Real disc module replaces the placeholder; `discPlaceholder.ts` is now an alias kept only for the `src/sim/world.ts` export.
 - P42 M4 pickups and announcer (#87): PR open, `packet/42-m4-pickups`. Per-weapon pickup data and placement tests; `redeemerAvailable` comes from P40, mapped to its sound here; ammo pickups only for assault, mines, rocket, sniper.
 
+- P44 FX and audio for the M4 weapons (#89): PR open, `packet/44-m4-fx-audio`. Sniper vapor line, mine arm light/blink and green blast, red disrupted-disc glow, fizzle for shot-down warheads (no whiteout), 1.5 s nuke whiteout; sounds for scoped shock, zoom in/out, mine arm beep, telefrag, warhead roar, guide warning tone, fizzle, longer nuke roar and a "headshot" announcer (local sniper headshots). FX demo timeline extended (1380 ticks).
+
 ## Known issues
 
 - None recorded.
