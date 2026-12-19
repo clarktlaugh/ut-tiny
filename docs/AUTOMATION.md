@@ -68,8 +68,8 @@ Rules for every role:
 4. **Plan ahead.** If no OPEN issue is labeled `ready` and no OPEN issue is
    labeled `planning`, create the planning issue described under Planner (labels
    `packet`, `ready`, `priority`, `planning`, `tier:fable`, `signoff:auto`).
-5. **Capacity.** At most **4** issues `in-progress`, at most **2** of them
-   `tier:fable`.
+5. **Capacity.** At most **2** issues `in-progress`, at most **1** of them
+   `tier:fable` (lowered to stay within the owner's usage limits).
 6. **Eligible.** OPEN, labeled `ready`, not `blocked`, and every issue in its
    "Depends on" line is CLOSED (or it says "none"). Order: `priority` first, then
    `planning`, then lowest packet number.
