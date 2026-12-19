@@ -99,6 +99,22 @@ const BLOODLESS: ReadonlySet<DamageType> = new Set<DamageType>([
 /** Impact speed above which landing kicks up dust (§4: fall damage starts at 20 m/s). */
 const DUST_LANDING_SPEED = 9;
 
+/**
+ * Screen flash shape (§5: Redeemer, 1.5 s): observers within one blast radius
+ * get a full whiteout, fading to nothing at `SCREEN_FLASH_REACH` radii; the
+ * flash holds its peak for the first `SCREEN_FLASH_HOLD` of its life, then
+ * eases out.
+ */
+export const SCREEN_FLASH_REACH = 2;
+export const SCREEN_FLASH_HOLD = 0.2;
+
+interface MineLight {
+  armed: boolean;
+  /** Seconds since the last blink. */
+  phase: number;
+  seen: boolean;
+}
+
 interface Trail {
   last: Vec3;
   carry: number;
@@ -126,6 +142,7 @@ export class FxSystem {
   private readonly observer: Vec3 = { x: 0, y: 0, z: 0 };
   private readonly entities = new Map<EntityId, EntityState>();
   private readonly trails = new Map<EntityId, Trail>();
+  private readonly mines = new Map<EntityId, MineLight>();
   private readonly scratch: Vec3 = { x: 0, y: 0, z: 0 };
   private disposed = false;
 
@@ -199,6 +216,11 @@ export class FxSystem {
           break;
         }
         case 'explosion': {
+          // A shot-down warhead explodes as a 4 m Redeemer splash: a fizzle, not a nuke.
+          if (e.damageType === 'redeemer' && e.radius <= recipes.FIZZLE_MAX_RADIUS) {
+            recipes.fizzle(this, e.position, e.radius);
+            break;
+          }
           const fx = recipes.explosion(this, e.position, e.radius, e.damageType);
           if (fx?.screenFlash) this.startScreenFlash(e.position, e.radius, fx.screenFlash);
           break;
@@ -236,8 +258,14 @@ export class FxSystem {
           if (pickup) recipes.sparkle(this, pickup.position, pickupColor(e.pickupType));
           break;
         }
+        case 'discDisrupted': {
+          const disc = this.entities.get(e.disc);
+          if (disc) recipes.discDisrupted(this, disc.position);
+          break;
+        }
         case 'entityDestroyed':
           this.trails.delete(e.id);
+          this.mines.delete(e.id);
           break;
         default:
           break;
@@ -255,7 +283,10 @@ export class FxSystem {
     this.observer.x = eye.x;
     this.observer.y = eye.y;
     this.observer.z = eye.z;
-    if (state) this.emitTrails(state);
+    if (state) {
+      this.emitTrails(state);
+      this.mineLights(dt, state);
+    }
     this.light.update(dt);
     this.matter.update(dt);
     this.beams.update(dt, this.observer);
@@ -268,7 +299,8 @@ export class FxSystem {
         this.flashLife = 0;
         this.screenFlash.intensity = 0;
       } else {
-        const k = 1 - this.flashAge / this.flashLife;
+        const hold = this.flashLife * SCREEN_FLASH_HOLD;
+        const k = this.flashAge <= hold ? 1 : 1 - (this.flashAge - hold) / (this.flashLife - hold);
         this.screenFlash.intensity = this.flashPeak * k * k;
       }
     }
@@ -283,6 +315,7 @@ export class FxSystem {
     this.decals.clear();
     this.gibs.clear();
     this.trails.clear();
+    this.mines.clear();
     this.flashLife = 0;
     this.screenFlash.intensity = 0;
   }
@@ -336,13 +369,49 @@ export class FxSystem {
       this.observer.y - center.y,
       this.observer.z - center.z,
     );
-    const peak = Math.min(1, Math.max(0, 1.3 - d / (radius * 1.6)));
+    // Full whiteout inside the blast radius, fading to nothing at SCREEN_FLASH_REACH radii.
+    const peak = Math.min(
+      1,
+      Math.max(0, (SCREEN_FLASH_REACH - d / radius) / (SCREEN_FLASH_REACH - 1)),
+    );
     if (peak <= 0) return;
     this.flashPeak = Math.max(peak, this.flashLife > 0 ? this.screenFlash.intensity : 0);
     this.flashAge = 0;
     this.flashLife = life;
     this.screenFlash.intensity = this.flashPeak;
     this.screenFlash.color = 0xfff4dc;
+  }
+
+  /** Arm flash when a mine arms, then a blinking status light while it stays armed. */
+  private mineLights(dt: number, state: Readonly<WorldState>): void {
+    for (const m of this.mines.values()) m.seen = false;
+    const period = recipes.MINE_LIGHT_FX.blinkPeriod;
+    for (const e of state.entities) {
+      if (e.kind !== 'mine') continue;
+      let m = this.mines.get(e.id);
+      if (!m) {
+        // First sight: no arm flash for a mine that was already armed (joining mid-match).
+        m = { armed: e.armed, phase: 0, seen: true };
+        this.mines.set(e.id, m);
+      }
+      m.seen = true;
+      if (!e.armed) {
+        m.armed = false;
+        continue;
+      }
+      if (!m.armed) {
+        m.armed = true;
+        m.phase = 0;
+        recipes.mineArmed(this, e.position);
+        continue;
+      }
+      m.phase += dt;
+      if (m.phase >= period) {
+        m.phase %= period;
+        recipes.mineBlink(this, e.position);
+      }
+    }
+    for (const [id, m] of this.mines) if (!m.seen) this.mines.delete(id);
   }
 
   private emitTrails(state: Readonly<WorldState>): void {
@@ -356,7 +425,8 @@ export class FxSystem {
         continue;
       }
       t.seen = true;
-      t.carry = recipes.trail(this, e.projectileType, t.last, e.position, t.carry);
+      const glow = e.disrupted ? recipes.TELEPORT_FX.disruptColor : undefined;
+      t.carry = recipes.trail(this, e.projectileType, t.last, e.position, t.carry, glow);
       t.last.x = e.position.x;
       t.last.y = e.position.y;
       t.last.z = e.position.z;

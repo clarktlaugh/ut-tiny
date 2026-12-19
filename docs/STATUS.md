@@ -27,6 +27,8 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P42 M4 pickups and announcer (#87): PR open, `packet/42-m4-pickups`. Per-weapon pickup data and placement tests; `redeemerAvailable` comes from P40, mapped to its sound here; ammo pickups only for assault, mines, rocket, sniper.
 - P45 HUD for the M4 weapons (#90): PR open, `packet/45-m4-hud`. Scope mask behind the HUD, mine count, disc state, teleport recharge (timed from the `teleport` event, since the sim exposes no cooldown), Redeemer ready/guiding; demo `?case=` adds shockScoped, mines, redeemer, guiding.
 
+- P44 FX and audio for the M4 weapons (#89): PR open, `packet/44-m4-fx-audio`. Sniper vapor line, mine arm light/blink and green blast, red disrupted-disc glow, fizzle for shot-down warheads (no whiteout), 1.5 s nuke whiteout; sounds for scoped shock, zoom in/out, mine arm beep, telefrag, warhead roar, guide warning tone, fizzle, longer nuke roar and a "headshot" announcer (local sniper headshots). FX demo timeline extended (1380 ticks).
+
 ## Known issues
 
 - None recorded.
