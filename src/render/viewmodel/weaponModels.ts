@@ -33,7 +33,16 @@ export interface WeaponPart {
   /** Rotation about X in radians (tilt a magazine, a scope mount...). */
   tiltX?: number;
   material: PartMaterial;
+  /**
+   * Optional tag for parts the view model shows or hides by state (the
+   * translocator's `disc` while it is in hand, its `link` light while the disc
+   * is out). Untagged parts are always visible.
+   */
+  tag?: PartTag;
 }
+
+/** Tags the view model toggles; see `WeaponModel.setTag`. */
+export type PartTag = 'disc' | 'link' | 'lens' | 'payload';
 
 export interface WeaponModelDef {
   parts: readonly WeaponPart[];
@@ -50,18 +59,51 @@ const box = (
   at: WeaponPart['at'],
   material: PartMaterial,
   tiltX?: number,
-): WeaponPart => ({ shape: 'box', size, at, material, ...(tiltX ? { tiltX } : {}) });
+  tag?: PartTag,
+): WeaponPart => ({
+  shape: 'box',
+  size,
+  at,
+  material,
+  ...(tiltX ? { tiltX } : {}),
+  ...(tag ? { tag } : {}),
+});
 
 const cyl = (
   diameter: number,
   length: number,
   at: WeaponPart['at'],
   material: PartMaterial,
-): WeaponPart => ({ shape: 'cyl', size: [diameter, 0, length], at, material });
+  tag?: PartTag,
+): WeaponPart => ({
+  shape: 'cyl',
+  size: [diameter, 0, length],
+  at,
+  material,
+  ...(tag ? { tag } : {}),
+});
+
+/** A vertical disc (cylinder axis along Y): diameter × thickness. */
+const disc = (
+  diameter: number,
+  thickness: number,
+  at: WeaponPart['at'],
+  material: PartMaterial,
+  tag?: PartTag,
+): WeaponPart => ({
+  shape: 'cyl',
+  size: [diameter, 0, thickness],
+  at,
+  material,
+  tiltX: Math.PI / 2,
+  ...(tag ? { tag } : {}),
+});
 
 /** Placeholder model per weapon (§5 slot order). */
 export const WEAPON_MODELS: Readonly<Record<WeaponId, WeaponModelDef>> = {
-  // Slot 1: translocator launcher with the disc riding on top.
+  // Slot 1: translocator launcher. The disc sits in a cradle on top while it
+  // is in hand (tag `disc`); once thrown, a link light
+  // glows in the empty cradle instead (tag `link`).
   teleporter: {
     bodyColor: 0x3d6fb6,
     accentColor: 0x7fd4ff,
@@ -70,8 +112,11 @@ export const WEAPON_MODELS: Readonly<Record<WeaponId, WeaponModelDef>> = {
       box([0.06, 0.07, 0.26], [0, 0, -0.1], 'body'),
       box([0.035, 0.1, 0.045], [0, -0.07, 0.01], 'dark', 0.25),
       cyl(0.03, 0.08, [0, 0.03, -0.25], 'metal'),
-      cyl(0.11, 0.022, [0, 0.055, -0.13], 'accent'),
-      box([0.02, 0.012, 0.05], [0, 0.072, -0.13], 'glow'),
+      box([0.075, 0.012, 0.13], [0, 0.041, -0.13], 'dark'),
+      box([0.012, 0.03, 0.02], [0, 0.055, -0.205], 'metal'),
+      disc(0.12, 0.022, [0, 0.06, -0.13], 'accent', 'disc'),
+      disc(0.05, 0.026, [0, 0.06, -0.13], 'glow', 'disc'),
+      box([0.03, 0.01, 0.08], [0, 0.052, -0.13], 'glow', undefined, 'link'),
     ],
   },
   // Slot 2: assault rifle with an under-barrel grenade tube.
@@ -89,17 +134,22 @@ export const WEAPON_MODELS: Readonly<Record<WeaponId, WeaponModelDef>> = {
       box([0.02, 0.025, 0.08], [0, 0.055, -0.08], 'accent'),
     ],
   },
-  // Slot 3: mine layer, a stubby launcher under a round hopper.
+  // Slot 3: mine layer, a stubby launcher under a round hopper with the next
+  // mine showing in the window (tag `payload`) and a pump grip underneath.
   mines: {
     bodyColor: 0x8a5a2b,
     accentColor: 0xff4a3d,
-    muzzle: [0, 0, -0.32],
+    muzzle: [0, 0, -0.33],
     parts: [
       box([0.08, 0.08, 0.24], [0, 0, -0.1], 'body'),
-      cyl(0.07, 0.08, [0, 0, -0.26], 'dark'),
-      cyl(0.09, 0.09, [0, 0.07, -0.09], 'metal'),
+      cyl(0.075, 0.08, [0, 0, -0.26], 'dark'),
+      cyl(0.055, 0.012, [0, 0, -0.302], 'metal'),
+      cyl(0.1, 0.09, [0, 0.075, -0.09], 'metal'),
+      box([0.104, 0.03, 0.04], [0, 0.075, -0.09], 'dark'),
+      disc(0.06, 0.02, [0, 0.126, -0.09], 'dark', 'payload'),
+      box([0.02, 0.012, 0.02], [0, 0.14, -0.09], 'glow', undefined, 'payload'),
       box([0.035, 0.1, 0.045], [0, -0.075, 0.01], 'dark', 0.25),
-      box([0.03, 0.015, 0.03], [0, 0.12, -0.09], 'glow'),
+      box([0.05, 0.04, 0.09], [0, -0.055, -0.17], 'dark'),
     ],
   },
   // Slot 4: rocket launcher, three-tube cluster on a heavy body.
@@ -116,19 +166,26 @@ export const WEAPON_MODELS: Readonly<Record<WeaponId, WeaponModelDef>> = {
       box([0.11, 0.02, 0.12], [0, 0.06, -0.06], 'accent'),
     ],
   },
-  // Slot 5: sniper rifle, long thin barrel and a scope.
+  // Slot 5: sniper rifle. Long barrel with a muzzle brake, a bolt handle, and a
+  // big scope whose front lens glows (tag `lens`). The scope axis is at y = 0.07;
+  // `SCOPE_POSES` brings it to the screen center when zooming in.
   sniper: {
     bodyColor: 0x4a3b2a,
     accentColor: 0x9fb7c9,
     muzzle: [0, 0.015, -0.66],
     parts: [
-      box([0.05, 0.07, 0.36], [0, 0, -0.08], 'body'),
-      cyl(0.018, 0.36, [0, 0.015, -0.44], 'metal'),
-      cyl(0.04, 0.2, [0, 0.07, -0.12], 'dark'),
-      box([0.015, 0.03, 0.02], [0, 0.04, -0.06], 'dark'),
-      box([0.015, 0.03, 0.02], [0, 0.04, -0.18], 'dark'),
-      box([0.035, 0.1, 0.045], [0, -0.07, 0.02], 'dark', 0.3),
-      cyl(0.036, 0.004, [0, 0.07, -0.222], 'accent'),
+      box([0.05, 0.07, 0.3], [0, 0, -0.08], 'body'),
+      box([0.042, 0.075, 0.1], [0, -0.012, 0.05], 'body'),
+      cyl(0.018, 0.38, [0, 0.015, -0.42], 'metal'),
+      cyl(0.03, 0.05, [0, 0.015, -0.625], 'dark'),
+      cyl(0.04, 0.16, [0, 0.07, -0.11], 'dark'),
+      cyl(0.052, 0.04, [0, 0.07, -0.21], 'dark'),
+      cyl(0.048, 0.03, [0, 0.07, -0.015], 'dark'),
+      box([0.015, 0.03, 0.02], [0, 0.04, -0.06], 'metal'),
+      box([0.015, 0.03, 0.02], [0, 0.04, -0.16], 'metal'),
+      box([0.045, 0.012, 0.012], [0.035, 0.012, -0.0], 'metal'),
+      box([0.035, 0.1, 0.045], [0, -0.07, 0.0], 'dark', 0.3),
+      cyl(0.044, 0.004, [0, 0.07, -0.232], 'glow', 'lens'),
     ],
   },
   // Slot 6: super shock rifle, boxy with glowing coils.
@@ -146,34 +203,45 @@ export const WEAPON_MODELS: Readonly<Record<WeaponId, WeaponModelDef>> = {
       box([0.09, 0.015, 0.2], [0, 0.052, -0.12], 'accent'),
     ],
   },
-  // Slot 7: scoped super shock rifle, same frame plus a scope.
+  // Slot 7: scoped super shock rifle, the shock frame in a cooler tint with a
+  // longer emitter, a side battery and a scope (axis at y = 0.08, front lens tag `lens`).
   shockScoped: {
     bodyColor: 0xa8b0c8,
     accentColor: 0x5ca8ff,
-    muzzle: [0, 0.01, -0.42],
+    muzzle: [0, 0.01, -0.46],
     parts: [
       box([0.08, 0.09, 0.32], [0, 0, -0.1], 'body'),
-      box([0.05, 0.05, 0.16], [0, 0.01, -0.33], 'metal'),
+      box([0.05, 0.05, 0.2], [0, 0.01, -0.35], 'metal'),
       cyl(0.1, 0.02, [0, 0.01, -0.29], 'glow'),
-      cyl(0.1, 0.02, [0, 0.01, -0.33], 'glow'),
-      cyl(0.1, 0.02, [0, 0.01, -0.37], 'glow'),
+      cyl(0.1, 0.02, [0, 0.01, -0.34], 'glow'),
+      cyl(0.1, 0.02, [0, 0.01, -0.39], 'glow'),
       box([0.035, 0.1, 0.045], [0, -0.075, 0.01], 'dark', 0.25),
-      cyl(0.04, 0.18, [0, 0.08, -0.1], 'dark'),
+      box([0.02, 0.05, 0.12], [0.05, -0.005, -0.12], 'accent'),
+      cyl(0.04, 0.15, [0, 0.08, -0.1], 'dark'),
+      cyl(0.05, 0.035, [0, 0.08, -0.19], 'dark'),
+      cyl(0.046, 0.025, [0, 0.08, -0.015], 'dark'),
       box([0.015, 0.03, 0.02], [0, 0.055, -0.05], 'dark'),
       box([0.015, 0.03, 0.02], [0, 0.055, -0.15], 'dark'),
+      cyl(0.042, 0.004, [0, 0.08, -0.209], 'glow', 'lens'),
     ],
   },
-  // Slot 8: Redeemer, a fat launch tube with the warhead nose showing.
+  // Slot 8: Redeemer, a fat launch tube with the warhead nose showing (tag
+  // `payload`), hazard bands, a carry handle, a guidance sight and a rear vent.
   redeemer: {
     bodyColor: 0x3f4a3a,
     accentColor: 0xf2d230,
-    muzzle: [0, 0.02, -0.55],
+    muzzle: [0, 0.02, -0.56],
     parts: [
       cyl(0.11, 0.44, [0, 0.02, -0.24], 'body'),
-      cyl(0.08, 0.06, [0, 0.02, -0.49], 'accent'),
-      cyl(0.05, 0.04, [0, 0.02, -0.53], 'metal'),
+      cyl(0.114, 0.03, [0, 0.02, -0.4], 'accent'),
+      cyl(0.114, 0.03, [0, 0.02, -0.08], 'accent'),
+      cyl(0.08, 0.06, [0, 0.02, -0.49], 'accent', 'payload'),
+      cyl(0.05, 0.04, [0, 0.02, -0.53], 'metal', 'payload'),
+      cyl(0.09, 0.03, [0, 0.02, 0.0], 'dark'),
       box([0.04, 0.11, 0.05], [0, -0.09, -0.04], 'dark', 0.2),
-      box([0.02, 0.03, 0.2], [0.06, 0.02, -0.24], 'accent'),
+      box([0.03, 0.04, 0.2], [0, 0.095, -0.24], 'dark'),
+      box([0.03, 0.03, 0.05], [-0.07, 0.04, -0.18], 'metal'),
+      box([0.02, 0.012, 0.012], [-0.07, 0.05, -0.21], 'glow'),
     ],
   },
 };
@@ -183,6 +251,10 @@ export interface WeaponModel {
   readonly id: WeaponId;
   readonly root: Group;
   readonly muzzle: Object3D;
+  /** Tagged meshes by tag (empty when the model has none). */
+  readonly tagged: ReadonlyMap<PartTag, readonly Mesh[]>;
+  /** Show or hide every part with `tag` (no-op if the model has none). */
+  setTag(tag: PartTag, visible: boolean): void;
 }
 
 /**
@@ -245,8 +317,15 @@ export class WeaponModelLibrary {
 
     const root = new Group();
     root.name = `viewmodel:${id}`;
+    const tagged = new Map<PartTag, Mesh[]>();
     for (const part of def.parts) {
       const mesh = new Mesh(this.geometry(part), mats[part.material]);
+      if (part.tag) {
+        mesh.name = `part:${part.tag}`;
+        const list = tagged.get(part.tag) ?? [];
+        list.push(mesh);
+        tagged.set(part.tag, list);
+      }
       mesh.position.set(part.at[0], part.at[1], part.at[2]);
       if (part.tiltX) mesh.rotation.x = part.tiltX;
       // Never culled: the view model is always on screen when drawn.
@@ -257,7 +336,10 @@ export class WeaponModelLibrary {
     muzzle.name = 'muzzle';
     muzzle.position.set(def.muzzle[0], def.muzzle[1], def.muzzle[2]);
     root.add(muzzle);
-    return { id, root, muzzle };
+    const setTag = (tag: PartTag, visible: boolean): void => {
+      for (const m of tagged.get(tag) ?? []) m.visible = visible;
+    };
+    return { id, root, muzzle, tagged, setTag };
   }
 
   private geometry(part: WeaponPart): BufferGeometry {
