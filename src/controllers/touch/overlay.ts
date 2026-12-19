@@ -9,7 +9,7 @@
  * game-facing lives there and in `TouchController`. `mount`/`unmount` match the
  * demo shell's `InputOverlay`, so `src/demos/shell/input.ts` can hand it over.
  */
-import { TouchInput, type TouchButton } from './touchInput';
+import { CONTEXT_BUTTONS, TouchInput, type TouchButton, type TouchContext } from './touchInput';
 
 /** Fraction of the screen width, from the left, that starts the move stick. */
 export const STICK_ZONE = 0.5;
@@ -40,6 +40,10 @@ const STYLE = /* css */ `
 .tc-crouch { grid-column: 1; grid-row: 3; }
 .tc-next { grid-column: 3; grid-row: 1; }
 .tc-prev { grid-column: 2; grid-row: 1; }
+.tc-ctx { position: fixed; right: calc(244px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px)); display: flex; gap: 10px;
+  align-items: flex-end; pointer-events: none; }
+.tc-ctx [hidden] { display: none; }
 .tc-rotate { display: none; position: fixed; left: 50%; top: 40%; transform: translate(-50%, -50%);
   max-width: 80vw; padding: 14px 18px; border-radius: 12px; background: rgb(10 12 16 / 85%);
   color: #fff; font: 15px/1.4 system-ui, sans-serif; text-align: center; pointer-events: auto; }
@@ -117,6 +121,24 @@ export class TouchOverlay {
       this.button('◀', 'tc-prev tc-small', 'prevWeapon'),
     );
 
+    const ctx = el('div', 'tc-ctx');
+    ctx.append(
+      this.button('−', 'tc-small', 'zoomOut'),
+      this.button('+', 'tc-small', 'zoomIn'),
+      this.button('SCOPE', '', 'scope'),
+      this.button('CAM', '', 'camView'),
+      this.button('BOOM', '', 'detonate'),
+      this.button('GUIDE', '', 'guide'),
+    );
+    const showContext = (c: TouchContext): void => {
+      for (const b of ctx.querySelectorAll<HTMLButtonElement>('[data-touch-button]')) {
+        b.hidden = CONTEXT_BUTTONS[b.dataset.touchButton as TouchButton] !== c;
+      }
+      this.releaseVisual(ctx);
+    };
+    showContext(this.input.context);
+    this.cleanups.push(this.input.onContextChange(showContext));
+
     const rotate = el('div', 'tc-rotate', 'Turn your phone sideways to play. Tap to dismiss.');
     rotate.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
@@ -124,8 +146,8 @@ export class TouchOverlay {
     });
 
     this.bindSurface(surface);
-    root.append(style, surface, this.base, hint, pad, rotate);
-    this.nodes = [style, surface, this.base, hint, pad, rotate];
+    root.append(style, surface, this.base, hint, pad, ctx, rotate);
+    this.nodes = [style, surface, this.base, hint, pad, ctx, rotate];
 
     const release = (): void => this.releaseAll();
     const onVisibility = (): void => {
@@ -146,6 +168,10 @@ export class TouchOverlay {
     this.nodes = [];
     this.base = this.knob = null;
     this.releaseAll();
+  }
+
+  private releaseVisual(root: Element): void {
+    for (const b of root.querySelectorAll('.tc-btn.on')) b.classList.remove('on');
   }
 
   private releaseAll(): void {
