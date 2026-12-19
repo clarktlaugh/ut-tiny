@@ -19,6 +19,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P35 bot encounter rate (#78): in progress.
 - P36 Sniper Rifle behavior and zoom (#81): PR open, `packet/36-sniper`.
 - M4 filed and ready: P36–P49 (#81–#94), ending in the arsenal sandbox demo P49 (#94).
+- P38 proximity mines behavior (#83): PR open, `packet/38-mines`.
 
 ## Known issues
 
