@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WEAPONS } from '../../data/weapons';
-import type { SimEvent } from '../../sim/types';
+import type { MineState, ProjectileState, SimEvent } from '../../sim/types';
 import type { HudDocument, HudNode } from './dom';
 import { Hud } from './hud';
 import { formatClock, readoutFor, statusFor, weaponBarFor } from './model';
@@ -142,6 +142,151 @@ describe('Hud', () => {
     expect(root.find('hud-announcer')!.hidden).toBe(false);
     hud.update(mockState({}, 110));
     expect(root.find('hud-announcer')!.hidden).toBe(true);
+  });
+});
+
+const ALL = [
+  'teleporter',
+  'assault',
+  'mines',
+  'rocket',
+  'sniper',
+  'shock',
+  'shockScoped',
+  'redeemer',
+] as const;
+
+describe('M4 HUD', () => {
+  it('shows all eight weapon slots with ammo and the selected one', () => {
+    const { root, hud } = make();
+    hud.update(
+      mockState({
+        weapon: 'sniper',
+        owned: [...ALL],
+        ammo: {
+          assault: 50,
+          mines: 8,
+          rocket: 10,
+          sniper: 12,
+          shock: 20,
+          shockScoped: 20,
+          redeemer: 1,
+        },
+      }),
+    );
+    const bar = root.find('hud-bar')!;
+    expect(bar.children.map((c) => c.attrs.get('data-weapon'))).toEqual([...ALL]);
+    expect(bar.children.filter((c) => c.className.includes('selected'))).toHaveLength(1);
+    expect(bar.children[4]!.className).toContain('selected');
+    expect(bar.children[2]!.textContent).toBe('3 · 8');
+  });
+
+  it('shows the scope overlay and magnification for both scoped weapons', () => {
+    for (const w of ['sniper', 'shockScoped'] as const) {
+      const { root, hud } = make();
+      hud.update(mockState({ weapon: w, owned: [w], ammo: { [w]: 5 }, zoom: 6 }));
+      expect(root.find('hud-scope')!.hidden).toBe(false);
+      expect(root.find('hud-zoom')!.textContent).toBe('6.0x');
+      expect(root.find('hud-cross')!.className).toBe('hud-cross scope');
+      hud.update(mockState({ weapon: w, owned: [w], ammo: { [w]: 5 }, zoom: 1 }));
+      expect(root.find('hud-scope')!.hidden).toBe(true);
+    }
+  });
+
+  it('shows the live mine count while the Mine Layer is held', () => {
+    const { root, hud } = make();
+    const state = mockState({ weapon: 'mines', owned: ['mines'], ammo: { mines: 5 } });
+    const mine = (id: number, owner: number): MineState => ({
+      id,
+      kind: 'mine',
+      position: { x: 0, y: 0, z: 0 },
+      owner,
+      armed: true,
+    });
+    state.entities.push(mine(10, LOCAL_PAWN), mine(11, LOCAL_PAWN), mine(12, ENEMY_PAWN));
+    hud.update(state);
+    expect(root.find('hud-mines')!.hidden).toBe(false);
+    expect(root.find('hud-mines')!.textContent).toBe('Mines 2/4');
+    hud.update(mockState());
+    expect(root.find('hud-mines')!.hidden).toBe(true);
+  });
+
+  it('shows disc state and the teleport recharge', () => {
+    const { root, hud } = make();
+    const disc = (over: Partial<ProjectileState>): ProjectileState => ({
+      id: 20,
+      kind: 'projectile',
+      position: { x: 0, y: 0, z: 0 },
+      projectileType: 'disc',
+      owner: LOCAL_PAWN,
+      velocity: { x: 0, y: 0, z: 0 },
+      orientation: { x: 0, y: 0, z: 0, w: 1 },
+      health: 0,
+      guided: false,
+      landed: false,
+      disrupted: false,
+      detonateAt: 0,
+      ...over,
+    });
+    const withDisc = (pawn: object, d: ProjectileState, time = 100) => {
+      const st = mockState({ weapon: 'teleporter', disc: 20, ...pawn }, time);
+      st.entities.push(d);
+      return st;
+    };
+    hud.update(withDisc({}, disc({})));
+    expect(root.find('hud-disc')!.textContent).toBe('Disc out');
+    hud.update(withDisc({}, disc({ landed: true })));
+    expect(root.find('hud-disc')!.textContent).toBe('Disc landed');
+    hud.update(withDisc({ viewingDisc: true }, disc({ landed: true })));
+    expect(root.find('hud-disc')!.textContent).toBe('Disc cam');
+    hud.update(withDisc({}, disc({ disrupted: true, landed: true })));
+    expect(root.find('hud-disc')!.textContent).toBe('Disc disrupted');
+    hud.update(mockState({ weapon: 'teleporter' }));
+    expect(root.find('hud-disc')!.hidden).toBe(true);
+
+    expect(root.find('hud-recharge')!.hidden).toBe(true);
+    hud.handleEvents(
+      [
+        {
+          type: 'teleport',
+          tick: 1,
+          pawn: LOCAL_PAWN,
+          from: { x: 0, y: 0, z: 0 },
+          to: { x: 1, y: 0, z: 0 },
+          telefragged: 0,
+        },
+      ],
+      mockState({}, 100),
+    );
+    hud.update(mockState({ weapon: 'teleporter' }, 100.5));
+    expect(root.find('hud-recharge')!.hidden).toBe(false);
+    expect(root.find('hud-recharge')!.find('fill')!.props.get('width')).toBe('50%');
+    hud.update(mockState({ weapon: 'teleporter' }, 101.2));
+    expect(root.find('hud-recharge')!.hidden).toBe(true);
+  });
+
+  it('shows Redeemer ready and guiding states', () => {
+    const { root, hud } = make();
+    hud.update(mockState({ weapon: 'redeemer', owned: ['redeemer'], ammo: { redeemer: 1 } }));
+    expect(root.find('hud-redeemer')!.textContent).toBe('Redeemer Ready');
+    hud.update(
+      mockState({ weapon: 'redeemer', owned: ['redeemer'], ammo: { redeemer: 0 }, guiding: 30 }),
+    );
+    expect(root.find('hud-redeemer')!.textContent).toBe('Redeemer Guiding');
+    expect(root.find('hud-redeemer')!.className).toContain('guiding');
+    hud.update(mockState());
+    expect(root.find('hud-redeemer')!.hidden).toBe(true);
+  });
+
+  it('announces headshots and Redeemer availability', () => {
+    const { root, hud } = make();
+    const state = mockState();
+    hud.handleEvents([{ type: 'announcer', tick: 1, line: 'headshot', toPawn: LOCAL_PAWN }], state);
+    hud.update(state);
+    expect(root.find('hud-announcer')!.textContent).toBe('Headshot');
+    hud.handleEvents([{ type: 'announcer', tick: 2, line: 'redeemerAvailable', toPawn: 0 }], state);
+    hud.update(state);
+    expect(root.find('hud-announcer')!.textContent).toBe('Redeemer Available');
   });
 });
 
