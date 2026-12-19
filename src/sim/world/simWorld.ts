@@ -18,7 +18,10 @@
  *  5. Firing, ascending: `WeaponSystem.tickPawn` (scope zoom included);
  *     zoom resets to 1 unless a scoped weapon is held and not mid-switch.
  *     While a pawn is zoomed, step 3 hides NextWeapon / PrevWeapon from the
- *     inventory so the wheel adjusts the scope (P36).
+ *     inventory so the wheel adjusts the scope (P36). A `teleport` event from
+ *     the translocator (P39) moves the pawn's mover and capsule to the pose
+ *     the module wrote on its `PawnState`, before the next pawn fires; the
+ *     disc-cam flag only survives while the translocator is held with a disc out.
  *  6. Projectiles: `steerWarheads` (guided Redeemer warheads turn toward
  *     their owners' commands with inertia, P40), `WeaponSystem.step`, then
  *     `stepMines` (arming and proximity triggers, P38).
@@ -29,7 +32,8 @@
  * Deaths can happen in steps 3–7. Each one is queued and handled right after
  * the call that caused it: the capsule leaves the physics world, the weapon
  * system detonates guided warheads (`onPawnDied`), the pawn's proximity mines
- * are removed (`removeMinesOf`), and weapon stay resets.
+ * are removed (`removeMinesOf`), its translocator disc is recalled
+ * (`recallDiscOf`), and weapon stay resets.
  *
  * Dead pawns have no capsule, do not move and cannot be hit; they keep their
  * last position in the snapshot. `PawnState.position` is the capsule center.
@@ -92,13 +96,13 @@ import { ROCKET_MODULE } from '../weapons/rocket';
 import { SHOCK_MODULE } from '../weapons/shock';
 import { SHOCK_SCOPED_MODULE } from '../weapons/shockScoped';
 import { SNIPER_MODULE, zoomRangeOf } from '../weapons/sniper';
-import { DISC_PLACEHOLDER_MODULE } from './discPlaceholder';
+import { TRANSLOCATOR_MODULE, recallDiscOf } from '../weapons/translocator';
 import { sanitizeInput } from './input';
 import { BasicMatchRules, type MatchRules, type MatchView } from './matchRules';
 
 /** Weapon modules every world registers. Later packets add theirs via `WorldExtras.modules`. */
 export const DEFAULT_WEAPON_MODULES: readonly WeaponModule[] = Object.freeze([
-  DISC_PLACEHOLDER_MODULE,
+  TRANSLOCATOR_MODULE,
   ASSAULT_MODULE,
   MINES_MODULE,
   ROCKET_MODULE,
@@ -328,9 +332,22 @@ export class SimWorld implements World {
       const slot = this.slots.get(id);
       const input = resolved.get(id);
       if (!slot || !input) continue;
+      const before = events.length;
       events.push(...this.weapons.tickPawn(slot.rec, input, t));
-      // Zoom only lasts while a scoped weapon is held and not being put away.
       const state = slot.rec.state;
+      // A teleport (P39): the module wrote the new pose on the state; move the body.
+      for (let i = before; i < events.length; i++) {
+        const e = events[i];
+        if (e?.type === 'teleport' && e.pawn === id) {
+          this.applyTeleport(slot);
+          break;
+        }
+      }
+      // The disc cam only lasts while the translocator is held with a disc out.
+      if (state.viewingDisc && (state.weapon !== 'teleporter' || state.disc === NO_ENTITY)) {
+        state.viewingDisc = false;
+      }
+      // Zoom only lasts while a scoped weapon is held and not being put away.
       if (
         state.zoom !== 1 &&
         (state.pendingWeapon !== null || !zoomRangeOf(this.options.weapons, state.weapon))
@@ -478,6 +495,20 @@ export class SimWorld implements World {
     syncFromMover(slot.rec.state, mover);
   }
 
+  /**
+   * Move a living pawn's mover and capsule to the pose on its `PawnState`
+   * (translocator teleport). Physics is refreshed so later pawns this tick
+   * see the body where it arrived.
+   */
+  private applyTeleport(slot: PawnSlot): void {
+    const state = slot.rec.state;
+    if (!slot.mover || !state.alive) return;
+    this.mover.teleport(state.id, slot.mover, state.position, state.yaw);
+    slot.mover.pitch = state.pitch;
+    syncFromMover(state, slot.mover);
+    this.stepPhysics();
+  }
+
   private canSee(from: Readonly<Vec3>, to: Readonly<Vec3>): boolean {
     const d = { x: to.x - from.x, y: to.y - from.y, z: to.z - from.z };
     const dist = Math.hypot(d.x, d.y, d.z);
@@ -527,6 +558,7 @@ export class SimWorld implements World {
       this.pickups.onPawnDied(id);
       events.push(...this.weapons.onPawnDied(id, tick));
       events.push(...removeMinesOf(this.weapons, id, tick));
+      events.push(...recallDiscOf(this.weapons, id, tick));
     }
     this.stepPhysics();
   }
