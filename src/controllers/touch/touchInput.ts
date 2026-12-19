@@ -12,7 +12,7 @@
  * It is the touch equivalent of a double tap and, like it, sets one dodge bit
  * for exactly one tick.
  */
-import { Buttons } from '../../sim/types';
+import { Buttons, type WeaponId } from '../../sim/types';
 import type { DodgeDirection } from '../player/dodge';
 
 export const TOUCH_BUTTONS = [
@@ -22,20 +22,66 @@ export const TOUCH_BUTTONS = [
   'crouch',
   'nextWeapon',
   'prevWeapon',
+  'scope',
+  'zoomIn',
+  'zoomOut',
+  'camView',
+  'detonate',
+  'guide',
 ] as const;
 export type TouchButton = (typeof TOUCH_BUTTONS)[number];
+
+/** Which M4 weapon family is held; picks the context buttons the overlay shows (§11). */
+export type TouchContext = 'none' | 'scope' | 'disc' | 'mines' | 'redeemer';
+
+/** The context a weapon puts the touch controls in. */
+export function touchContextFor(weapon: WeaponId | null): TouchContext {
+  switch (weapon) {
+    case 'sniper':
+    case 'shockScoped':
+      return 'scope';
+    case 'teleporter':
+      return 'disc';
+    case 'mines':
+      return 'mines';
+    case 'redeemer':
+      return 'redeemer';
+    default:
+      return 'none';
+  }
+}
+
+/** Buttons that exist only in one context; pressing them elsewhere does nothing. */
+export const CONTEXT_BUTTONS: Readonly<Partial<Record<TouchButton, TouchContext>>> = {
+  scope: 'scope',
+  zoomIn: 'scope',
+  zoomOut: 'scope',
+  camView: 'disc',
+  detonate: 'mines',
+  guide: 'redeemer',
+};
 
 /** Held buttons: their bit is set while down, and for one drain after a tap between ticks. */
 const HELD_BITS: Partial<Record<TouchButton, number>> = {
   fire: Buttons.Fire,
   altFire: Buttons.AltFire,
   jump: Buttons.Jump,
+  // Context buttons: the same bits the keyboard produces. Scope toggles zoom, detonate
+  // and guide are alt fire (mines detonate, the Redeemer's alt fire guides), camView
+  // is the held disc camera.
+  scope: Buttons.AltFire,
+  detonate: Buttons.AltFire,
+  guide: Buttons.AltFire,
+  camView: Buttons.CamView,
 };
 
 /** One-tick buttons: their bit is set on the drain after the press only. */
 const EDGE_BITS: Partial<Record<TouchButton, number>> = {
   nextWeapon: Buttons.NextWeapon,
   prevWeapon: Buttons.PrevWeapon,
+  // While scoped, the sim steps zoom on these (the mouse wheel's bits).
+  zoomIn: Buttons.NextWeapon,
+  zoomOut: Buttons.PrevWeapon,
 };
 
 /** Stick travel in CSS pixels for full deflection. */
@@ -89,7 +135,10 @@ export class TouchInput {
   private originX = 0;
   private originY = 0;
 
-  private held = 0;
+  /** Buttons currently down; their bits are OR-ed so two buttons sharing a bit don't clash. */
+  private readonly down = new Set<TouchButton>();
+  private ctx: TouchContext = 'none';
+  private readonly ctxListeners = new Set<(c: TouchContext) => void>();
   private latched = 0;
   private edges = 0;
   private crouch = false;
@@ -107,6 +156,27 @@ export class TouchInput {
   /** True while a finger holds the stick. */
   get stickHeld(): boolean {
     return this.stickActive;
+  }
+
+  /** The weapon context the context buttons follow. */
+  get context(): TouchContext {
+    return this.ctx;
+  }
+
+  /** Switch context (the controller does this from the held weapon). Drops context buttons that no longer apply. */
+  setContext(ctx: TouchContext): void {
+    if (ctx === this.ctx) return;
+    this.ctx = ctx;
+    for (const b of [...this.down]) {
+      if (CONTEXT_BUTTONS[b] !== undefined && CONTEXT_BUTTONS[b] !== ctx) this.down.delete(b);
+    }
+    for (const l of this.ctxListeners) l(ctx);
+  }
+
+  /** Listen for context changes; returns the unsubscribe function. */
+  onContextChange(listener: (c: TouchContext) => void): () => void {
+    this.ctxListeners.add(listener);
+    return () => this.ctxListeners.delete(listener);
   }
 
   /** True while crouch is toggled on. */
@@ -182,9 +252,11 @@ export class TouchInput {
       this.crouch = !this.crouch;
       return this.crouch;
     }
+    const only = CONTEXT_BUTTONS[button];
+    if (only !== undefined && only !== this.ctx) return false;
     const held = HELD_BITS[button];
     if (held !== undefined) {
-      this.held |= held;
+      this.down.add(button);
       this.latched |= held;
     }
     const edge = EDGE_BITS[button];
@@ -193,18 +265,24 @@ export class TouchInput {
   }
 
   buttonUp(button: TouchButton): void {
-    const held = HELD_BITS[button];
-    if (held !== undefined) this.held &= ~held;
+    this.down.delete(button);
   }
 
   /** Drop every held input, e.g. on blur or when the overlay unmounts. Crouch toggles off. */
   releaseAll(): void {
     this.stickActive = false;
     this.rawX = this.rawY = this.peakX = this.peakY = 0;
-    this.held = this.latched = this.edges = 0;
+    this.down.clear();
+    this.latched = this.edges = 0;
     this.crouch = false;
     this.dodge = null;
     this.lookX = this.lookY = 0;
+  }
+
+  private heldBits(): number {
+    let bits = 0;
+    for (const b of this.down) bits |= HELD_BITS[b] ?? 0;
+    return bits;
   }
 
   /** Return everything since the previous drain and start a new frame. */
@@ -215,7 +293,7 @@ export class TouchInput {
       moveY: y,
       lookX: this.lookX,
       lookY: this.lookY,
-      buttons: this.held | this.latched | this.edges | (this.crouch ? Buttons.Crouch : 0),
+      buttons: this.heldBits() | this.latched | this.edges | (this.crouch ? Buttons.Crouch : 0),
       dodge: this.dodge,
     };
     this.latched = 0;

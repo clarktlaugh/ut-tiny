@@ -18,7 +18,7 @@ import {
 } from '../../sim/types';
 import type { DodgeDirection } from '../player/dodge';
 import type { PlayerController } from '../player/playerController';
-import { TouchInput } from './touchInput';
+import { TouchInput, touchContextFor } from './touchInput';
 import { DEFAULT_TOUCH_SETTINGS, type TouchSettings } from './touchSettings';
 
 /** Radians of look per CSS pixel of drag at touch sensitivity 1. */
@@ -64,6 +64,10 @@ export class TouchController implements Controller {
   }
 
   produce(tick: Tick, state: Readonly<WorldState>): InputCommand {
+    const me = state.entities.find((e) => e.kind === 'pawn' && e.id === this.pawnId);
+    this.input.setContext(
+      me && me.kind === 'pawn' && me.alive ? touchContextFor(me.weapon) : 'none',
+    );
     const frame = this.input.drain();
     if (frame.lookX !== 0 || frame.lookY !== 0) {
       const k = TOUCH_RADIANS_PER_PX * this.settings.lookSensitivity;

@@ -2,9 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_BINDINGS } from '../player/bindings';
 import { PlayerController } from '../player/playerController';
 import { pawn, worldState } from '../player/testUtil';
-import { Buttons, DODGE_BUTTONS } from '../../sim/types';
+import { Buttons, DODGE_BUTTONS, type WeaponId } from '../../sim/types';
 import { TOUCH_RADIANS_PER_PX, TouchController } from './touchController';
-import { FLICK_MAX_MS, STICK_RADIUS, flickDirection } from './touchInput';
+import {
+  FLICK_MAX_MS,
+  STICK_RADIUS,
+  TouchInput,
+  flickDirection,
+  touchContextFor,
+} from './touchInput';
 import {
   TOUCH_SETTINGS_STORAGE_KEY,
   loadTouchSettings,
@@ -220,6 +226,91 @@ describe('buttons → bits', () => {
     const cmd = step();
     expect(cmd.buttons).toBe(0);
     expect(cmd.moveX).toBe(0);
+  });
+});
+
+describe('M4 weapon buttons', () => {
+  function withWeapon(weapon: WeaponId | null) {
+    const player = new PlayerController({ pawnId: 1, settings });
+    const touch = new TouchController({ player, settings: { lookSensitivity: 1, invertY: false } });
+    const state = worldState([pawn({ id: 1, weapon })]);
+    let tick = 0;
+    const step = () => touch.produce(tick++, state);
+    step();
+    return { input: touch.input, step };
+  }
+
+  it('maps weapons to contexts', () => {
+    expect(touchContextFor('sniper')).toBe('scope');
+    expect(touchContextFor('shockScoped')).toBe('scope');
+    expect(touchContextFor('teleporter')).toBe('disc');
+    expect(touchContextFor('mines')).toBe('mines');
+    expect(touchContextFor('redeemer')).toBe('redeemer');
+    expect(touchContextFor('assault')).toBe('none');
+    expect(touchContextFor(null)).toBe('none');
+  });
+
+  it('camView holds CamView with the disc out of hand, alt bit for the others', () => {
+    const t = withWeapon('teleporter');
+    expect(t.input.context).toBe('disc');
+    t.input.buttonDown('camView');
+    expect(t.step().buttons & Buttons.CamView).toBe(Buttons.CamView);
+    expect(t.step().buttons & Buttons.CamView).toBe(Buttons.CamView);
+    t.input.buttonUp('camView');
+    expect(t.step().buttons & Buttons.CamView).toBe(0);
+
+    const m = withWeapon('mines');
+    m.input.buttonDown('detonate');
+    expect(m.step().buttons & Buttons.AltFire).toBe(Buttons.AltFire);
+    m.input.buttonUp('detonate');
+    expect(m.step().buttons & Buttons.AltFire).toBe(0);
+
+    const r = withWeapon('redeemer');
+    r.input.buttonDown('guide');
+    expect(r.step().buttons & Buttons.AltFire).toBe(Buttons.AltFire);
+  });
+
+  it('scope toggles with alt fire and zoom steps are one-tick weapon-wheel bits', () => {
+    const s = withWeapon('sniper');
+    s.input.buttonDown('scope');
+    expect(s.step().buttons & Buttons.AltFire).toBe(Buttons.AltFire);
+    s.input.buttonUp('scope');
+    s.input.buttonDown('zoomIn');
+    expect(s.step().buttons & Buttons.NextWeapon).toBe(Buttons.NextWeapon);
+    expect(s.step().buttons & Buttons.NextWeapon).toBe(0);
+    s.input.buttonDown('zoomOut');
+    expect(s.step().buttons & Buttons.PrevWeapon).toBe(Buttons.PrevWeapon);
+    expect(s.step().buttons & Buttons.PrevWeapon).toBe(0);
+  });
+
+  it('ignores context buttons outside their context and releases them on a switch', () => {
+    const a = withWeapon('assault');
+    expect(a.input.buttonDown('camView')).toBe(false);
+    expect(a.input.buttonDown('zoomIn')).toBe(false);
+    expect(a.input.buttonDown('detonate')).toBe(false);
+    expect(a.step().buttons & (Buttons.CamView | Buttons.AltFire | Buttons.NextWeapon)).toBe(0);
+
+    const input = new TouchInput();
+    input.setContext('mines');
+    input.buttonDown('detonate');
+    input.buttonDown('altFire');
+    input.setContext('none');
+    // detonate released, the ordinary ALT button keeps its bit
+    expect(input.drain().buttons & Buttons.AltFire).toBe(Buttons.AltFire);
+    input.buttonUp('altFire');
+    expect(input.drain().buttons & Buttons.AltFire).toBe(0);
+  });
+
+  it('notifies listeners only when the context changes', () => {
+    const input = new TouchInput();
+    const seen: string[] = [];
+    const off = input.onContextChange((c) => seen.push(c));
+    input.setContext('scope');
+    input.setContext('scope');
+    input.setContext('none');
+    off();
+    input.setContext('disc');
+    expect(seen).toEqual(['scope', 'none']);
   });
 });
 
