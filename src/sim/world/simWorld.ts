@@ -15,7 +15,10 @@
  *     through the damage pipeline.
  *  4. Physics refresh → `VolumeSystem.update`: kill volumes, damage volumes,
  *     jump pad launches.
- *  5. Firing, ascending: `WeaponSystem.tickPawn`.
+ *  5. Firing, ascending: `WeaponSystem.tickPawn` (scope zoom included);
+ *     zoom resets to 1 unless a scoped weapon is held and not mid-switch.
+ *     While a pawn is zoomed, step 3 hides NextWeapon / PrevWeapon from the
+ *     inventory so the wheel adjusts the scope (P36).
  *  6. Projectiles: `WeaponSystem.step`, then `stepMines` (arming and
  *     proximity triggers, P38).
  *  7. Pickups: `PickupSystem.update`.
@@ -84,6 +87,7 @@ import { WeaponSystem, type WeaponHost, type WeaponModule } from '../weapons/cor
 import { MINES_MODULE, isMine, mineStateOf, removeMinesOf, stepMines } from '../weapons/mines';
 import { ROCKET_MODULE } from '../weapons/rocket';
 import { SHOCK_MODULE } from '../weapons/shock';
+import { SNIPER_MODULE, zoomRangeOf } from '../weapons/sniper';
 import { DISC_PLACEHOLDER_MODULE } from './discPlaceholder';
 import { sanitizeInput } from './input';
 import { BasicMatchRules, type MatchRules, type MatchView } from './matchRules';
@@ -95,6 +99,7 @@ export const DEFAULT_WEAPON_MODULES: readonly WeaponModule[] = Object.freeze([
   MINES_MODULE,
   ROCKET_MODULE,
   SHOCK_MODULE,
+  SNIPER_MODULE,
 ]);
 
 /** Optional extras beyond the contract's `WorldOptions`. */
@@ -125,6 +130,8 @@ interface PawnSlot {
 }
 
 const FIRE_BUTTONS = Buttons.Fire | Buttons.AltFire;
+/** While zoomed the wheel adjusts the scope instead of cycling weapons (§5). */
+const CYCLE_BUTTONS = Buttons.NextWeapon | Buttons.PrevWeapon;
 
 /** Build a world: loads the map into a fresh Rapier world. */
 export async function createWorld(
@@ -260,8 +267,12 @@ export class SimWorld implements World {
       const slot = this.slots.get(id);
       const input = resolved.get(id);
       if (!slot || !input || !slot.rec.state.alive || !slot.mover) continue;
-      events.push(...tickPawn(slot.rec, input, ctx));
       const state = slot.rec.state;
+      const lifeInput: InputCommand =
+        state.zoom > 1 && input.buttons & CYCLE_BUTTONS
+          ? { ...input, buttons: input.buttons & ~CYCLE_BUTTONS }
+          : input;
+      events.push(...tickPawn(slot.rec, lifeInput, ctx));
       const moveInput: InputCommand =
         state.guiding !== NO_ENTITY
           ? { ...NULL_INPUT, yaw: slot.mover.yaw, pitch: slot.mover.pitch }
@@ -312,6 +323,14 @@ export class SimWorld implements World {
       const input = resolved.get(id);
       if (!slot || !input) continue;
       events.push(...this.weapons.tickPawn(slot.rec, input, t));
+      // Zoom only lasts while a scoped weapon is held and not being put away.
+      const state = slot.rec.state;
+      if (
+        state.zoom !== 1 &&
+        (state.pendingWeapon !== null || !zoomRangeOf(this.options.weapons, state.weapon))
+      ) {
+        state.zoom = 1;
+      }
       this.drainDeaths(t, events);
     }
 
