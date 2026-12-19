@@ -155,6 +155,8 @@ async function encounterDuel(nav: NavMesh, seed: number): Promise<EncounterStats
     let contacts = 0;
     let lastSeen = -Infinity;
     for (let tick = 1; tick <= rules.timeLimit * TICK_RATE; tick++) {
+      // Let the worker answer the runner now and then; a duel is seconds of CPU.
+      if (tick % (10 * TICK_RATE) === 0) await new Promise((resolve) => setTimeout(resolve, 0));
       const inputs = new Map<PawnId, InputCommand>();
       for (const bot of bots) inputs.set(bot.pawnId, bot.produce(tick, state));
       const events = world.step(inputs);
