@@ -12,6 +12,19 @@ const cases: Record<string, Partial<PawnState>> = {
     ammo: { sniper: 8, assault: 60 },
     zoom: 4,
   },
+  shockScoped: {
+    weapon: 'shockScoped',
+    owned: ['shockScoped', 'assault'],
+    ammo: { shockScoped: 12, assault: 60 },
+    zoom: 3,
+  },
+  mines: { weapon: 'mines', owned: ['mines', 'assault'], ammo: { mines: 5, assault: 60 } },
+  redeemer: {
+    weapon: 'redeemer',
+    owned: ['redeemer', 'assault'],
+    ammo: { redeemer: 1, assault: 60 },
+  },
+  guiding: { weapon: 'redeemer', owned: ['redeemer'], ammo: { redeemer: 0 }, guiding: 30 },
   dead: { alive: false, health: 0, shield: 0 },
   power: { udamageUntil: 1e9, spawnProtectedUntil: 1e9, weapon: 'shock', health: 150 },
 };

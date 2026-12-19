@@ -170,6 +170,57 @@ export function weaponBarFor(
   }).sort((a, b) => a.slot - b.slot);
 }
 
+/** Seconds the translocator needs to recharge after a teleport (alt fire rate, docs/DESIGN.md §5). */
+export const TELEPORT_RECHARGE: Seconds = 1;
+
+export interface Extras {
+  /** Deployed mines and the cap, shown only while the Mine Layer is held. */
+  mines: { count: number; max: number } | null;
+  /** Translocator disc state text, empty when no disc is out. */
+  disc: string;
+  /** 0..1 teleport recharge progress while the translocator is held, `null` when ready or not held. */
+  recharge: number | null;
+  /** Redeemer state text: ready while held, guiding while steering a warhead. */
+  redeemer: string;
+  /** Scope overlay is up. */
+  scoped: boolean;
+}
+
+/** M4 weapon state: mine count, disc state, teleport recharge, Redeemer state, scope. */
+export function extrasFor(
+  pawn: PawnState,
+  state: Readonly<WorldState>,
+  weapons: Readonly<Record<WeaponId, WeaponDef>>,
+  teleportedAt: Seconds | null,
+): Extras {
+  const held = pawn.alive ? pawn.weapon : null;
+  let mines: Extras['mines'] = null;
+  if (held === 'mines') {
+    const count = state.entities.filter((e) => e.kind === 'mine' && e.owner === pawn.id).length;
+    mines = { count, max: weapons.mines.primary.maxDeployed ?? 4 };
+  }
+  let disc = '';
+  if (pawn.alive && pawn.disc !== NO_ENTITY) {
+    const d = state.entities.find((e) => e.id === pawn.disc);
+    disc =
+      d && d.kind === 'projectile' && d.disrupted
+        ? 'Disc disrupted'
+        : pawn.viewingDisc
+          ? 'Disc cam'
+          : d && d.kind === 'projectile' && d.landed
+            ? 'Disc landed'
+            : 'Disc out';
+  }
+  let recharge: number | null = null;
+  if (held === 'teleporter' && teleportedAt !== null) {
+    const p = (state.time - teleportedAt) / TELEPORT_RECHARGE;
+    if (p < 1) recharge = Math.max(0, p);
+  }
+  const redeemer =
+    pawn.alive && pawn.guiding !== NO_ENTITY ? 'Guiding' : held === 'redeemer' ? 'Ready' : '';
+  return { mines, disc, recharge, redeemer, scoped: pawn.alive && pawn.zoom > 1.001 };
+}
+
 export function formatClock(seconds: Seconds): string {
   const s = Math.max(0, Math.floor(seconds));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;

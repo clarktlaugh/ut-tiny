@@ -26,6 +26,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P39 translocator behavior (#84): PR open, `packet/39-translocator`. Real disc module replaces the placeholder; `discPlaceholder.ts` is now an alias kept only for the `src/sim/world.ts` export.
 - P42 M4 pickups and announcer (#87): PR open, `packet/42-m4-pickups`. Per-weapon pickup data and placement tests; `redeemerAvailable` comes from P40, mapped to its sound here; ammo pickups only for assault, mines, rocket, sniper.
 - P46 touch buttons for M4 weapons (#91): PR open, `packet/46-touch-m4`. Context buttons (scope/zoom ±, disc cam, detonate, guide) appear only for the matching weapon and set the same `InputCommand` bits as the keyboard. The combat sandbox only stocks three weapons, so phone-emulation proof of the buttons waits for the arsenal demo P49.
+- P45 HUD for the M4 weapons (#90): PR open, `packet/45-m4-hud`. Scope mask behind the HUD, mine count, disc state, teleport recharge (timed from the `teleport` event, since the sim exposes no cooldown), Redeemer ready/guiding; demo `?case=` adds shockScoped, mines, redeemer, guiding.
 
 ## Known issues
 

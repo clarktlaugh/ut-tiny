@@ -10,10 +10,19 @@
  *
  * It reads `WorldState` and the weapon table only; it never touches the sim.
  */
-import type { PawnId, PawnState, SimEvent, WeaponDef, WeaponId, WorldState } from '../../sim/types';
+import type {
+  PawnId,
+  PawnState,
+  Seconds,
+  SimEvent,
+  WeaponDef,
+  WeaponId,
+  WorldState,
+} from '../../sim/types';
 import type { HudDocument, HudNode } from './dom';
 import {
   KILL_FEED_MAX,
+  extrasFor,
   feedFromEvents,
   readoutFor,
   statusFor,
@@ -33,6 +42,7 @@ export class Hud {
   private readonly opts: HudOptions;
   private kills: KillFeedEntry[] = [];
   private announcement: AnnouncerMessage | null = null;
+  private teleportedAt: Seconds | null = null;
 
   private readonly status: HudNode;
   private readonly feed: HudNode;
@@ -51,6 +61,12 @@ export class Hud {
   private readonly zoom: HudNode;
   private readonly dead: HudNode;
   private readonly power: HudNode;
+  private readonly scope: HudNode;
+  private readonly mines: HudNode;
+  private readonly disc: HudNode;
+  private readonly rechargeBar: HudNode;
+  private readonly rechargeFill: HudNode;
+  private readonly redeemer: HudNode;
   private readonly frags: HudNode;
   private readonly clock: HudNode;
   private readonly phase: HudNode;
@@ -64,6 +80,9 @@ export class Hud {
     this.opts = opts;
     root.className = 'hud';
 
+    // First child, so the rest of the HUD draws over the scope mask.
+    this.scope = this.add(root, 'hud-scope');
+    this.scope.hidden = true;
     this.status = this.add(root, 'hud-status');
     this.frags = this.add(this.status, 'frags');
     this.clock = this.add(this.status, 'clock');
@@ -89,6 +108,12 @@ export class Hud {
     this.dead = this.add(root, 'hud-dead');
     this.dead.textContent = 'Press Fire to respawn';
     this.power = this.add(root, 'hud-power');
+    const weaponInfo = this.add(root, 'hud-weaponinfo');
+    this.mines = this.add(weaponInfo, 'hud-mines');
+    this.disc = this.add(weaponInfo, 'hud-disc');
+    this.rechargeBar = this.add(weaponInfo, 'hud-recharge');
+    this.rechargeFill = this.bar2(this.rechargeBar);
+    this.redeemer = this.add(weaponInfo, 'hud-redeemer');
   }
 
   private add(parent: HudNode, className: string, tag = 'div'): HudNode {
@@ -107,6 +132,9 @@ export class Hud {
   handleEvents(events: readonly SimEvent[], state: Readonly<WorldState>): void {
     const { kills, announcements } = feedFromEvents(events, state, this.opts.localPawn);
     if (kills.length) this.kills = [...this.kills, ...kills].slice(-KILL_FEED_MAX);
+    for (const e of events) {
+      if (e.type === 'teleport' && e.pawn === this.opts.localPawn) this.teleportedAt = state.time;
+    }
     const last = announcements[announcements.length - 1];
     if (last) this.announcement = last;
   }
@@ -163,6 +191,17 @@ export class Hud {
     this.zoom.hidden = r.zoomText === '';
     this.dead.hidden = r.alive;
     const powers = [r.udamage ? 'Damage Amp' : '', r.protectedSpawn ? 'Protected' : ''];
+    const x = extrasFor(pawn, state, this.opts.weapons, this.teleportedAt);
+    this.scope.hidden = !x.scoped;
+    this.mines.hidden = x.mines === null;
+    this.mines.textContent = x.mines ? `Mines ${x.mines.count}/${x.mines.max}` : '';
+    this.disc.hidden = x.disc === '';
+    this.disc.textContent = x.disc;
+    this.rechargeBar.hidden = x.recharge === null;
+    this.rechargeFill.style.setProperty('width', `${Math.round((x.recharge ?? 0) * 100)}%`);
+    this.redeemer.hidden = x.redeemer === '';
+    this.redeemer.className = `hud-redeemer${x.redeemer === 'Guiding' ? ' guiding' : ''}`;
+    this.redeemer.textContent = x.redeemer ? `Redeemer ${x.redeemer}` : '';
     this.power.textContent = powers.filter(Boolean).join(' · ');
   }
 }
