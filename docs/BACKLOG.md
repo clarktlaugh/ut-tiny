@@ -70,12 +70,37 @@ systems were wired together.
 | P32 | **Demo D2, Combat sandbox** (M2 sign-off): laundry room with stationary and strafing target dummies; assault rifle, rocket launcher, Super Shock Rifle; FX (P16), view model, audio, HUD (P19); weapon buttons in the touch overlay (§5, §8.3, §18.8) | O | H | P31, P16, P19 | `demos/combat-sandbox.html`, `src/demos/combat-sandbox/`, `src/demos/registry.ts` | Preview smoke green; dummies take damage, die and respawn; every weapon's primary and alt fire work by touch |
 | P33 | **Demo D3, Bot deathmatch** (M3 sign-off): menu → match setup → 1v3 against bots in the laundry room → scoreboard; playable by touch (§6, §9, §18.8) | O | H | P32, P21, P22, P23, P24 | `demos/bot-deathmatch.html`, `src/demos/bot-deathmatch/`, `src/demos/registry.ts` | Preview smoke green; a headless 1v3 bots-only match reaches the frag limit |
 
+## M4 — Full arsenal
+
+Filed by P25 (2026-12-19). The weapon contracts already exist in `src/sim/types.ts` and
+`src/data/weapons.ts`, so M4 needs no contracts packet. P49 is the milestone demo; DESIGN §18.8
+marks it human sign-off, but hands-off mode (§18.9) ships it as A.
+
+| # | Packet | Tier | Sign | Depends | Paths | Acceptance |
+|---|---|---|---|---|---|---|
+| P36 (#81) | Sniper Rifle behavior and zoom | O | A | none | `src/sim/weapons/sniper.ts`, `src/sim/weapons/sniper.test.ts`, `src/sim/world/simWorld.ts` | Tests: damage body vs head, fire interval, ammo, zoom range clamp and reset on switch/death; world headless run still passes. |
+| P37 (#82) | Scoped Super Shock Rifle | S | A | P36 | `src/sim/weapons/shockScoped.ts`, `src/sim/weapons/shockScoped.test.ts`, `src/sim/world/simWorld.ts` | Tests: instakill beam, 0.75 s interval, zoom 2-6x clamp, zoom resets on switch. |
+| P38 (#83) | Proximity Mines behavior | O | A | none | `src/sim/weapons/mines.ts`, `src/sim/weapons/mines.test.ts`, `src/sim/world/simWorld.ts` | Tests: arming delay, proximity trigger, owner not triggering, 4-mine cap, detonate-all, splash damage, ammo. |
+| P39 (#84) | Translocator behavior | F | A | none | `src/sim/weapons/translocator.ts`, `src/sim/weapons/translocator.test.ts`, `src/sim/world/discPlaceholder.ts`, `src/sim/world/simWorld.ts` | Tests: throw, bounce, rest, recall, teleport in flight and at rest, telefrag, recharge, disrupted disc kills, death recalls, facing rule. |
+| P40 (#85) | Redeemer behavior | F | A | none | `src/sim/weapons/redeemer.ts`, `src/sim/weapons/redeemer.test.ts`, `src/sim/world/simWorld.ts` | Tests: unguided and guided flight, turn clamps, early detonation, shoot-down fizzle, shooter-death detonation, blast falloff and self-kill, frozen guiding body. |
+| P41 (#86) | View-target system and both cam overlays | F | A | P39, P40 | `src/client/viewTarget.ts`, `src/client/viewTarget.test.ts`, `src/client/client.ts`, `src/render/overlays/` | Tests: target resolution for every pawn state combination, mouse-look rules, overlay selection; screenshot set of both overlays from fixed states. |
+| P42 (#87) | M4 pickups, weapon placement and announcer | O | A | none | `src/data/pickups.ts`, `src/maps/laundry-room.ts`, `src/sim/pickups.ts`, `src/sim/pickups.test.ts`, `src/audio/eventSounds.ts`, `src/audio/eventSounds.test.ts` | Tests: every weapon has a pickup, Redeemer 60 s timer and no weapon stay, announcer event maps to a sound; map still loads and passes the nav bake test. |
+| P43 (#88) | View models for the M4 weapons | O | A | none | `src/render/viewmodel/` | Screenshot set per weapon at the standard test positions; no wall clipping; existing view model tests pass. |
+| P44 (#89) | FX and audio for the M4 weapons | O | A | P42 | `src/render/fx/`, `src/audio/` | FX pool never allocates after warm-up (existing test extended); event-to-sound mapping tests; fx demo shows the new effects. |
+| P45 (#90) | HUD for the M4 weapons | S | A | none | `src/render/hud/` | DOM tests for each element from mocked state; screenshot set. |
+| P46 (#91) | Touch buttons for M4 weapons | S | A | none | `src/controllers/touch/`, `src/demos/shell/input.ts` | Unit tests: buttons set CamView and alt bits, zoom steps, context-sensitive visibility; Playwright phone emulation shows the buttons. |
+| P47 (#92) | Bot tactics for sniper, scoped shock, mines and Redeemer | F | A | P36, P37, P38, P40 | `src/controllers/bot/combat/`, `src/controllers/bot/goals.ts`, `src/controllers/bot/goals.test.ts` | Tests: weapon choice per range table; headless duels with each new weapon complete without stuck bots; P22 Godlike-vs-Novice acceptance still passes. |
+| P48 (#93) | Bot translocator use and Redeemer camping | F | A | P39, P40, P47 | `src/controllers/bot/` | Headless test: a Skilled bot reaches the Redeemer shelf via the translocator; an Adept bot camps and picks the Redeemer up within 5 s of respawn; P21 smoke still passes. |
+| P49 (#94) | Demo D4, Arsenal sandbox (M4 sign-off) | O | A | P41, P43, P44, P45, P46, P47, P48 | `demos/arsenal-sandbox.html`, `src/demos/arsenal-sandbox/`, `src/demos/registry.ts` | Preview smoke green; PR starts with the tap-to-play link; each weapon's primary and alt fire work by touch; headless run exercises every weapon with no exceptions. |
+
+Other open packet outside the table above: P35 (#78), bot encounter rate (Opus, A; depends on P21, P22).
+
 ## Later milestones
 
 Every later milestone ends with its demo packet from DESIGN §18.8 (the only H
 packet in that milestone), and its feature packets are A.
 
-M4 (full arsenal incl. disc cam and nose cam), M5 (laundry room realistic art),
+M5 (laundry room realistic art),
 M6 (seven more maps), M7 (single-player polish, one or more rounds), M8
 (PlayroomKit), M9 (multiplayer polish) are broken down the same way
 when their predecessor is one packet from done. Expected Fable packets in them:
