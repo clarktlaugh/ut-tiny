@@ -25,6 +25,9 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P40 Redeemer behavior (#85): PR open, `packet/40-redeemer`. Alt-fire guidance has inertia (70°/s yaw, 50°/s pitch clamps); the shooter takes the usual halved self-splash, so a 100 hp shooter dies within ~10 m of the center.
 - P39 translocator behavior (#84): PR open, `packet/39-translocator`. Real disc module replaces the placeholder; `discPlaceholder.ts` is now an alias kept only for the `src/sim/world.ts` export.
 - P42 M4 pickups and announcer (#87): PR open, `packet/42-m4-pickups`. Per-weapon pickup data and placement tests; `redeemerAvailable` comes from P40, mapped to its sound here; ammo pickups only for assault, mines, rocket, sniper.
+- P45 HUD for the M4 weapons (#90): PR open, `packet/45-m4-hud`. Scope mask behind the HUD, mine count, disc state, teleport recharge (timed from the `teleport` event, since the sim exposes no cooldown), Redeemer ready/guiding; demo `?case=` adds shockScoped, mines, redeemer, guiding.
+
+- P44 FX and audio for the M4 weapons (#89): PR open, `packet/44-m4-fx-audio`. Sniper vapor line, mine arm light/blink and green blast, red disrupted-disc glow, fizzle for shot-down warheads (no whiteout), 1.5 s nuke whiteout; sounds for scoped shock, zoom in/out, mine arm beep, telefrag, warhead roar, guide warning tone, fizzle, longer nuke roar and a "headshot" announcer (local sniper headshots). FX demo timeline extended (1380 ticks).
 - P41 view-target system and cam overlays (#86): PR open, `packet/41-view-target`. `ViewTargetController` in the client (disc cam in flight and at rest, nose cam, listener rig, PiP body view on medium+, static burst and WARHEAD DESTROYED on shoot-down); DOM overlays in `src/render/overlays/` with a screenshot set; not yet mounted by any hub demo (P49 does).
 
 ## Known issues

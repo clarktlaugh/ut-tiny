@@ -270,7 +270,9 @@ describe('event → sound mapping', () => {
       { type: 'entityDestroyed', tick: 1, id: 3, kind: 'projectile' },
       { type: 'score', tick: 1, playerId: 'local', frags: 1, deaths: 0 },
       { type: 'matchPhase', tick: 1, phase: 'playing' },
-      { type: 'guidanceStarted', tick: 1, pawn: LOCAL, projectile: 3 },
+      // Someone else's guidance is silent; the local guide hears the roar (m4Sounds.test.ts).
+      { type: 'guidanceStarted', tick: 1, pawn: OTHER, projectile: 3 },
+      { type: 'guidanceEnded', tick: 1, pawn: LOCAL, projectile: 3 },
     ];
     expect(cuesForEvents(silent, ctx)).toEqual([]);
   });

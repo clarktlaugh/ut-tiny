@@ -66,6 +66,8 @@ export interface BeamFx {
 
 /** Lingering beams (§5: the Super Shock beam stays `BEAM_LINGER` s). */
 export const BEAM_FX: Readonly<Partial<Record<WeaponId, BeamFx>>> = {
+  /** Faint vapor line left behind the sniper tracer so the shooter can be traced back. */
+  sniper: { width: 0.18, color: 0x3a4652, coreColor: 0x8a9cae, life: 0.6 },
   shock: { width: 1.1, color: 0x6a5cff, coreColor: 0xc8f4ff, life: BEAM_LINGER },
   shockScoped: { width: 1.1, color: 0x6a5cff, coreColor: 0xc8f4ff, life: BEAM_LINGER },
 };
@@ -191,6 +193,9 @@ export interface ExplosionFx {
   scorch: number;
   /** Seconds of screen flash for observers inside ~1.6 radii (Redeemer: 1.5). */
   screenFlash: number;
+  /** Extra shockwave ring (m, as a fraction of the radius) and its color; 0 for none. */
+  shockwave?: number;
+  shockwaveColor?: number;
 }
 
 const ROCKET_BLAST: ExplosionFx = {
@@ -210,7 +215,19 @@ const ROCKET_BLAST: ExplosionFx = {
 export const EXPLOSION_FX: Readonly<Partial<Record<DamageType, ExplosionFx>>> = {
   rocket: ROCKET_BLAST,
   grenade: { ...ROCKET_BLAST, fireColor: 0xffb050, smokeColor: 0x6b6a60 },
-  mine: { ...ROCKET_BLAST, fireColor: 0xd0ff70 },
+  /** Proximity mine (§5: 5 m): a greener, sharper blast with a ground shockwave. */
+  mine: {
+    ...ROCKET_BLAST,
+    referenceRadius: 5,
+    fire: 10,
+    smoke: 8,
+    sparks: 26,
+    fireColor: 0xc8ff60,
+    smokeColor: 0x4e5a48,
+    light: { color: 0xb8ff70, intensity: 200, distance: 26, life: 0.25 },
+    shockwave: 1.4,
+    shockwaveColor: 0xd8ff90,
+  },
   redeemer: {
     referenceRadius: 50,
     fire: 90,
@@ -222,8 +239,59 @@ export const EXPLOSION_FX: Readonly<Partial<Record<DamageType, ExplosionFx>>> = 
     light: { color: 0xfff0d0, intensity: 4000, distance: 180, life: 1.5 },
     scorch: 0.5,
     screenFlash: 1.5,
+    shockwave: 1.6,
+    shockwaveColor: 0xfff4dc,
   },
 };
+
+export interface FizzleFx {
+  sparks: number;
+  sparkColor: number;
+  smoke: number;
+  ringColor: number;
+  light: { color: number; intensity: number; distance: number; life: number };
+}
+
+/**
+ * A Redeemer splash this small is a shot-down warhead's fizzle, not the nuke.
+ * Mirrors the sim's `FIZZLE_RADIUS` (4 m; fx.test.ts checks they agree)
+ * without importing the sim's projectile module, which would pull the physics
+ * engine into every bundle that draws effects.
+ */
+export const FIZZLE_MAX_RADIUS = 4;
+
+/** A shot-down Redeemer warhead (§5: a small 4 m fizzle, not a nuke). No screen flash. */
+export const FIZZLE_FX: Readonly<FizzleFx> = {
+  sparks: 30,
+  sparkColor: 0xffd890,
+  smoke: 10,
+  ringColor: 0xc8e0ff,
+  light: { color: 0xffe0b0, intensity: 90, distance: 18, life: 0.25 },
+};
+
+export interface MineLightFx {
+  /** Color of the unarmed-to-armed flash and of the blinking armed light. */
+  armColor: number;
+  /** Seconds between blinks of an armed mine. */
+  blinkPeriod: number;
+  /** Glow size (m) and life (s) of one blink. */
+  blinkSize: number;
+  blinkLife: number;
+  /** Height of the light above the mine's origin, m. */
+  lift: number;
+}
+
+/** Proximity mine status light (§5: arms 1 s after landing). */
+export const MINE_LIGHT_FX: Readonly<MineLightFx> = {
+  armColor: 0xff3a2a,
+  blinkPeriod: 0.6,
+  blinkSize: 0.55,
+  blinkLife: 0.14,
+  lift: 0.25,
+};
+
+/** Translocator teleport flash and disruption sparks (§5.1). */
+export const TELEPORT_FX = { color: 0x7fd8ff, disruptColor: 0xff5a3a } as const;
 
 export interface TrailFx {
   /** Meters between smoke puffs. */
@@ -721,6 +789,15 @@ export function explosion(
   glow(fx, center, 0xffffff, radius * 0.9, 0.12, Frame.Flare);
   glow(fx, center, e.fireColor, radius * 1.2, 0.3);
   ring(fx, center, e.fireColor, radius * 2.2, 0.35 * Math.sqrt(scale) + 0.1);
+  if (e.shockwave) {
+    ring(
+      fx,
+      center,
+      e.shockwaveColor ?? e.fireColor,
+      radius * e.shockwave * 2,
+      0.6 * Math.sqrt(scale),
+    );
+  }
   // Fireball.
   for (let i = 0; i < count(e.fire); i++) {
     const p = resetParticle();
@@ -789,13 +866,17 @@ export function pawnHit(
   drops(fx, at, dir, Math.min(6, 1 + Math.floor(amount / 15)), GIB_FX.color, 3);
 }
 
-/** Trail puffs along `from → to` for a projectile, keeping `carry` meters of spacing debt. */
+/**
+ * Trail puffs along `from → to` for a projectile, keeping `carry` meters of
+ * spacing debt. `glowColor` overrides the head glow (a disrupted disc glows red).
+ */
 export function trail(
   fx: FxSystem,
   type: ProjectileType,
   from: Readonly<Vec3>,
   to: Readonly<Vec3>,
   carry: number,
+  glowColor?: number,
 ): number {
   const t = TRAIL_FX[type];
   if (!t) return 0;
@@ -810,18 +891,60 @@ export function trail(
     smoke(fx, pt, 1, t.smokeColor, t.smokeSize, t.smokeLife, 0.1, 0.4);
     d += t.spacing;
   }
-  if (t.glow) glow(fx, to, t.glowColor, t.glow, 0.06);
+  if (t.glow) glow(fx, to, glowColor ?? t.glowColor, t.glow, 0.06);
   return d - len;
 }
 
-/** Teleport: a flash at both ends. */
+/** Teleport: a flash at both ends, a rising column of sparks where the pawn arrives. */
 export function teleportFlash(fx: FxSystem, from: Readonly<Vec3>, to: Readonly<Vec3>): void {
-  for (const at of [from, to]) {
-    glow(fx, at, 0x7fd8ff, 2.5, 0.25);
-    ring(fx, at, 0x7fd8ff, 3, 0.3);
-    sparks(fx, at, UP, 10, 0x7fd8ff, 5, Math.PI);
-    flash(fx, at, 0x7fd8ff, 20, 10, 0.2);
-  }
+  teleportEnd(fx, from, 0.7);
+  teleportEnd(fx, to, 1);
+  sparks(fx, to, UP, 14, TELEPORT_FX.color, 9, Math.PI * 0.15);
+}
+
+function teleportEnd(fx: FxSystem, at: Readonly<Vec3>, k: number): void {
+  const c = TELEPORT_FX.color;
+  glow(fx, at, 0xffffff, 1.6 * k, 0.12, Frame.Flare);
+  glow(fx, at, c, 2.5 * k, 0.3);
+  ring(fx, at, c, 3 * k, 0.3);
+  sparks(fx, at, UP, Math.round(10 * k), c, 5, Math.PI);
+  flash(fx, at, c, 20 * k, 10, 0.2);
+}
+
+/** A translocator disc hit by enemy fire: angry sparks and a red blink. */
+export function discDisrupted(fx: FxSystem, at: Readonly<Vec3>): void {
+  const c = TELEPORT_FX.disruptColor;
+  sparks(fx, at, UP, 18, c, 6, Math.PI);
+  glow(fx, at, c, 1.6, 0.3);
+  flash(fx, at, c, 15, 6, 0.15);
+}
+
+/** A shot-down Redeemer warhead: sparks, a pop and a puff (no nuke, no screen flash). */
+export function fizzle(fx: FxSystem, center: Readonly<Vec3>, radius: number): void {
+  const f = FIZZLE_FX;
+  glow(fx, center, 0xffffff, radius * 0.6, 0.1, Frame.Flare);
+  glow(fx, center, f.sparkColor, radius * 0.8, 0.22);
+  ring(fx, center, f.ringColor, radius * 1.5, 0.3);
+  sparks(fx, center, UP, f.sparks, f.sparkColor, radius * 3, Math.PI);
+  smoke(fx, center, f.smoke, 0x6a6560, radius * 0.35, 1.2, radius * 0.3, 1);
+  drops(fx, center, UP, 6, 0x2a2622, radius * 2);
+  flash(fx, center, f.light.color, f.light.intensity, f.light.distance, f.light.life);
+}
+
+/** A mine just armed: a bright red blink and a small ring. */
+export function mineArmed(fx: FxSystem, mine: Readonly<Vec3>): void {
+  const m = MINE_LIGHT_FX;
+  setV(pt, mine.x, mine.y + m.lift, mine.z);
+  glow(fx, pt, m.armColor, m.blinkSize * 2, 0.25);
+  ring(fx, pt, m.armColor, 1.6, 0.3);
+  flash(fx, pt, m.armColor, 8, 4, 0.15);
+}
+
+/** One blink of an armed mine's status light. */
+export function mineBlink(fx: FxSystem, mine: Readonly<Vec3>): void {
+  const m = MINE_LIGHT_FX;
+  setV(pt, mine.x, mine.y + m.lift, mine.z);
+  glow(fx, pt, m.armColor, m.blinkSize, m.blinkLife);
 }
 
 /** Dust kicked up at a pawn's feet. */

@@ -10,9 +10,17 @@
  * the first click).
  */
 import type { VolumeSettings } from '../app/settings';
-import type { EntityId, PawnId, SimEvent, Vec3, WorldState } from '../sim/types';
+import {
+  NO_ENTITY,
+  type EntityId,
+  type PawnId,
+  type SimEvent,
+  type Vec3,
+  type WorldState,
+} from '../sim/types';
 import { BUSES, busGains, clamp01, type Bus } from './buses';
 import { cuesForEvents, type SoundCue } from './eventSounds';
+import { StateSoundTracker } from './stateSounds';
 import { SOUND_FILES, SOUND_IDS, soundDef, soundUrl, type SoundDef, type SoundId } from './sounds';
 import { renderSynth } from './synth';
 
@@ -61,6 +69,9 @@ export class AudioSystem<TBuffer = unknown> {
   private readonly buffers = new Map<SoundId, TBuffer>();
   private readonly voices: ActiveVoice[] = [];
   private readonly positions = new Map<EntityId, Vec3>();
+  /** Pawns guiding a warhead at the last state (§5.1 warning tone). */
+  private readonly guiding = new Set<EntityId>();
+  private readonly stateSounds = new StateSoundTracker();
 
   constructor(backend: AudioBackend<TBuffer>, options: AudioSystemOptions = {}) {
     this.backend = backend;
@@ -95,7 +106,9 @@ export class AudioSystem<TBuffer = unknown> {
     localPawn: PawnId,
   ): SoundCue[] {
     if (state) {
+      this.guiding.clear();
       for (const ent of state.entities) {
+        if (ent.kind === 'pawn' && ent.guiding !== NO_ENTITY) this.guiding.add(ent.id);
         const p = this.positions.get(ent.id);
         if (p) {
           p.x = ent.position.x;
@@ -109,7 +122,9 @@ export class AudioSystem<TBuffer = unknown> {
     const cues = cuesForEvents(events, {
       localPawn,
       positionOf: (id) => this.positions.get(id),
+      isGuiding: (pawn) => this.guiding.has(pawn),
     });
+    if (state) this.stateSounds.cues(events, state, localPawn, cues);
     for (const c of cues) this.play(c);
     // Forget destroyed entities only after their last sounds were placed.
     for (const e of events) if (e.type === 'entityDestroyed') this.positions.delete(e.id);
@@ -183,6 +198,8 @@ export class AudioSystem<TBuffer = unknown> {
     this.stopAll();
     this.buffers.clear();
     this.positions.clear();
+    this.guiding.clear();
+    this.stateSounds.reset();
     this.backend.dispose();
   }
 

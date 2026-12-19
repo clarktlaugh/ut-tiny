@@ -37,6 +37,12 @@ export const HUD_CSS = `
 .hud-cross.scope::before{content:"";position:absolute;left:-300px;top:-1px;width:600px;height:2px;background:#fff}
 .hud-cross.none{display:none}
 .hud-zoom{position:absolute;left:50%;top:calc(50% + 40px);transform:translateX(-50%);font-size:20px}
+.hud-scope{position:absolute;inset:0;background:radial-gradient(circle at 50% 50%,transparent 0,transparent 30vmin,#000 31vmin)}
+.hud-weaponinfo{position:absolute;bottom:56px;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:4px;font-size:13px}
+.hud-recharge .bar{width:120px;height:6px;background:rgba(0,0,0,.5);border-radius:3px;overflow:hidden}
+.hud-recharge .fill{height:100%;background:#4aa8ff}
+.hud-redeemer{color:#ffd24a}
+.hud-redeemer.guiding{color:#ff6b5c}
 .hud-dead{position:absolute;top:55%;left:0;right:0;text-align:center;font-size:24px}
 .hud-power{position:absolute;bottom:90px;left:16px;font-size:13px;color:#ffd24a}
 `;

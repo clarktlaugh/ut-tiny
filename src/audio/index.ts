@@ -27,15 +27,19 @@ export {
   cuesForEvents,
   EXPLOSION_SOUNDS,
   FIRE_SOUNDS,
+  HEADSHOT_ANNOUNCED,
   HITSCAN_IMPACT,
   PICKUP_SOUNDS,
   LAND_HARD_SPEED,
   LAND_SILENT_SPEED,
+  seededCue,
   type CueContext,
   type SoundCue,
 } from './eventSounds';
+export { StateSoundTracker } from './stateSounds';
 export { RESUME_EVENTS, resumeAudio, resumeOnGesture, type ResumableContext } from './resume';
 export {
+  ANNOUNCER_RECIPES,
   DISTANCE_MODEL,
   SOUND_FILES,
   SOUND_IDS,

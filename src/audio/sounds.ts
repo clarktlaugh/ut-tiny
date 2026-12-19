@@ -22,6 +22,15 @@ export const SOUND_IDS = [
   'shockAlt',
   'redeemerFire',
   'weaponSwitch',
+  // M4 weapon extras (P44)
+  'shockScopedFire',
+  'zoomIn',
+  'zoomOut',
+  'mineArm',
+  'telefrag',
+  'redeemerFlight',
+  'guideWarning',
+  'redeemerFizzle',
   // Impacts and explosions
   'impactBullet',
   'impactShock',
@@ -180,6 +189,79 @@ export const SOUNDS: Readonly<Record<EffectSoundId, SoundDef>> = {
     0.5,
     { maxVoices: 2 },
   ),
+  shockScopedFire: def(
+    [
+      { wave: 'saw', freq: 1700, freqEnd: 220, duration: 0.32, gain: 0.5 },
+      { wave: 'sine', freq: 850, freqEnd: 110, duration: 0.32, gain: 0.5 },
+      { wave: 'noise', freq: 6000, duration: 0.04, gain: 0.3 },
+    ],
+    0.8,
+    { refDistance: 14 },
+  ),
+  // Scope alt (sniper, scoped shock): a short servo whine up, a click down.
+  zoomIn: def(
+    [
+      { wave: 'triangle', freq: 600, freqEnd: 1400, duration: 0.12, gain: 0.4 },
+      { wave: 'noise', freq: 5000, start: 0.11, duration: 0.02, gain: 0.3 },
+    ],
+    0.4,
+    { maxVoices: 1, rateJitter: 0 },
+  ),
+  zoomOut: def(
+    [
+      { wave: 'triangle', freq: 1200, freqEnd: 500, duration: 0.08, gain: 0.4 },
+      { wave: 'noise', freq: 5000, duration: 0.02, gain: 0.3 },
+    ],
+    0.4,
+    { maxVoices: 1, rateJitter: 0 },
+  ),
+  // Mine armed (§5: 1 s after landing): two high beeps, quiet but audible across a room.
+  mineArm: def(
+    [
+      { wave: 'square', freq: 1760, duration: 0.05, gain: 0.35 },
+      { wave: 'square', freq: 2350, start: 0.08, duration: 0.07, gain: 0.35 },
+    ],
+    0.5,
+    { maxVoices: 4, refDistance: 6, rateJitter: 0 },
+  ),
+  telefrag: def(
+    [
+      { wave: 'noise', freq: 1200, duration: 0.4, gain: 0.8 },
+      { wave: 'saw', freq: 220, freqEnd: 40, duration: 0.45, gain: 0.6 },
+      { wave: 'triangle', freq: 300, freqEnd: 1500, duration: 0.25, gain: 0.3 },
+    ],
+    1,
+    { maxVoices: 2, refDistance: 12 },
+  ),
+  // Guided warhead (§5.1: listener rides the warhead): rocket roar and wind.
+  redeemerFlight: def(
+    [
+      { wave: 'noise', freq: 500, duration: 3, attack: 0.3, gain: 0.8 },
+      { wave: 'saw', freq: 60, freqEnd: 75, duration: 3, attack: 0.3, gain: 0.35 },
+      { wave: 'noise', freq: 2500, start: 0.5, duration: 2.5, attack: 1, gain: 0.25 },
+    ],
+    0.8,
+    { maxVoices: 1, rateJitter: 0 },
+  ),
+  // Body hit while guiding (§5.1): a two-tone alarm that cuts through the roar.
+  guideWarning: def(
+    [
+      { wave: 'square', freq: 880, duration: 0.12, gain: 0.5 },
+      { wave: 'square', freq: 660, start: 0.14, duration: 0.12, gain: 0.5 },
+    ],
+    0.8,
+    { maxVoices: 1, rateJitter: 0 },
+  ),
+  // Shot-down warhead (§5: a small 4 m fizzle, not a nuke).
+  redeemerFizzle: def(
+    [
+      { wave: 'noise', freq: 2500, duration: 0.5, gain: 0.8 },
+      { wave: 'saw', freq: 500, freqEnd: 60, duration: 0.6, gain: 0.5 },
+      { wave: 'sine', freq: 120, freqEnd: 40, duration: 0.4, gain: 0.6 },
+    ],
+    0.9,
+    { maxVoices: 2, refDistance: 14 },
+  ),
   impactBullet: def([{ wave: 'noise', freq: 4000, duration: 0.05 }], 0.5, {
     maxVoices: 8,
     refDistance: 6,
@@ -210,10 +292,14 @@ export const SOUNDS: Readonly<Record<EffectSoundId, SoundDef>> = {
     1,
     { maxVoices: 3, refDistance: 22 },
   ),
+  // Nuke roar: a crack, a long low rumble and a rolling tail across the room.
   redeemerBlast: def(
     [
-      { wave: 'noise', freq: 200, duration: 3, attack: 0.01 },
-      { wave: 'sine', freq: 50, freqEnd: 20, duration: 2.5, gain: 1 },
+      { wave: 'noise', freq: 3000, duration: 0.15, attack: 0.002, gain: 0.7 },
+      { wave: 'noise', freq: 200, duration: 3.5, attack: 0.01 },
+      { wave: 'sine', freq: 50, freqEnd: 20, duration: 3, gain: 1 },
+      { wave: 'saw', freq: 38, freqEnd: 25, start: 0.3, duration: 3, attack: 0.4, gain: 0.35 },
+      { wave: 'noise', freq: 90, start: 1, duration: 3, attack: 0.8, gain: 0.6 },
     ],
     1,
     { maxVoices: 2, refDistance: 60, rateJitter: 0 },
@@ -355,7 +441,24 @@ export function isAnnouncerSound(id: SoundId): id is AnnouncerSoundId {
   return id.startsWith('announcer.');
 }
 
-export function announcerSynth(line: string): SynthLayer[] {
+/**
+ * Lines with their own placeholder instead of the generic chime. "HEAD-SHOT"
+ * (§5: sniper headshots) is two hard, falling syllables over a noise burst.
+ */
+export const ANNOUNCER_RECIPES: Readonly<Partial<Record<AnnouncerLine, readonly SynthLayer[]>>> = {
+  headshot: [
+    { wave: 'noise', freq: 3000, duration: 0.06, gain: 0.4 },
+    { wave: 'saw', freq: 240, freqEnd: 200, duration: 0.2, gain: 0.6 },
+    { wave: 'square', freq: 480, freqEnd: 400, duration: 0.2, gain: 0.25 },
+    { wave: 'noise', freq: 4000, start: 0.24, duration: 0.05, gain: 0.4 },
+    { wave: 'saw', freq: 180, freqEnd: 130, start: 0.26, duration: 0.32, gain: 0.6 },
+    { wave: 'square', freq: 360, freqEnd: 260, start: 0.26, duration: 0.32, gain: 0.25 },
+  ],
+};
+
+export function announcerSynth(line: string): readonly SynthLayer[] {
+  const recipe = ANNOUNCER_RECIPES[line as AnnouncerLine];
+  if (recipe) return recipe;
   let h = 2166136261;
   for (let i = 0; i < line.length; i++) h = Math.imul(h ^ line.charCodeAt(i), 16777619);
   const base = 330 + ((h >>> 0) % 12) * 30;
