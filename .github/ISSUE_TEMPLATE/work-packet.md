@@ -11,7 +11,7 @@ labels: ["packet", "ready"]
 
 ## Owned paths
 
-<!-- Directories/files this packet may change. CI fails the PR if it touches others (docs/STATUS.md is always allowed). -->
+<!-- Directories/files this packet may change. CI fails the PR if it touches others (docs/STATUS.md is always allowed). The check matches exact file paths and directory prefixes ending in `/` only: no wildcards, no notes after a path. -->
 
 -
 
@@ -30,11 +30,11 @@ labels: ["packet", "ready"]
 
 ## Sign-off
 
-<!-- signoff:auto or signoff:human (set as a label too). signoff:human only for demo packets that ship a playable, phone-friendly demo on the Netlify deploy preview (docs/DESIGN.md §18.8). Everything else is signoff:auto. -->
+<!-- signoff:auto (set as a label too). Hands-off mode, docs/DESIGN.md §18.9: no packet waits for the user. -->
 
 ## Demo
 
-<!-- signoff:human: demo slug, What-to-check items (3–5). signoff:auto: which hub demo, if any, this packet adds to. -->
+<!-- Demo packets: demo slug and What-to-check items (3–5). Others: which hub demo, if any, this packet adds to. -->
 
 ## Notes for the session
 

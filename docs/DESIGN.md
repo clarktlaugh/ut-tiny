@@ -589,9 +589,11 @@ interface Transport {
 
 ## 13. Milestones
 
-Each milestone ends with something playable in the browser: a sign-off demo on
-Netlify that runs on a phone (§18.8). A milestone is not done until the user has
-played that demo and merged its PR.
+Each milestone ends with something playable in the browser: a demo on Netlify
+that runs on a phone (§18.8). Since 2026-12-19 the project runs **hands-off**
+(§18.9): a milestone is done when its demo packet merges with every CI check
+green, including the preview smoke check. The user tests the finished game at the
+end.
 
 | # | Milestone | Done when |
 |---|---|---|
@@ -602,7 +604,7 @@ played that demo and merged its PR.
 | **M4** | Full arsenal | Sniper, Scoped Super Shock, Mines, Teleporter, Redeemer (guided + shoot-down). Bot tactics for each. Pickups and announcer complete. |
 | **M5** | Laundry room realistic art pass | Procedural props replaced with Blender GLTF at real-world dimensions, PBR + detail-map materials, baked lightmaps and probes, environment reflections, ACES tonemapping, ambience. This milestone also establishes the shared material library and the bake/export pipeline. |
 | **M6** | More maps | Kid's Bedroom, Kitchen, Home Theater, Bathroom, Master Bedroom, Basement Game Room, Unfinished Basement, each grey-boxed and bot-tested before art, in that order. |
-| **M7** | Single-player polish | The game should feel finished as a single-player product before any networking. Movement and weapon tuning from playtests; bot skill curve across all eight levels; menus, settings and quality presets complete; music and full announcer set; loading screens and asset streaming; performance pass against the §12 budget on an integrated GPU; a lighting and material consistency pass across all maps; accessibility basics (remappable keys, FOV, colorblind-safe HUD). Runs as one or more rounds until the user signs off on the production Netlify deploy. |
+| **M7** | Single-player polish | The game should feel finished as a single-player product before any networking. Movement and weapon tuning from playtests; bot skill curve across all eight levels; menus, settings and quality presets complete; music and full announcer set; loading screens and asset streaming; performance pass against the §12 budget on an integrated GPU; a lighting and material consistency pass across all maps; accessibility basics (remappable keys, FOV, colorblind-safe HUD). Runs as one or more rounds until the release checklist in §18.9 passes on the production Netlify deploy. |
 | **M8** | Multiplayer | PlayroomTransport, HostSession/ClientSession, lobby UI, 2–8 players with bots filling slots. Built on a stable, polished single-player base so network bugs are not confused with gameplay bugs. |
 | **M9** | Multiplayer polish | Snapshot rate and bandwidth tuning, host migration, ping display, join-in-progress, a final pass on anything the network layer exposed. |
 
@@ -718,10 +720,9 @@ under half a day of agent time, under ~800 lines of diff). Every packet has:
   vitest + build; plus packet-specific tests the packet must add) and, for visual
   work, the screenshot set it must produce.
 - **Tier**: `tier:fable` / `tier:opus` / `tier:sonnet`.
-- **Sign-off**: `auto` or `human`. `human` is reserved for **demo packets**
-  (§18.8): integration points that ship a playable demo on Netlify. Feature
-  packets are `auto`, proven by tests and screenshots, and are judged by the
-  user inside the next demo.
+- **Sign-off**: always `auto` in hands-off mode (§18.9). Demo packets still ship a
+  playable demo on Netlify, and are proven by the preview smoke check instead
+  of by the user.
 
 The issue template lives at `.github/ISSUE_TEMPLATE/work-packet.md`; the initial
 backlog for M0–M3 is in `docs/BACKLOG.md`.
@@ -847,20 +848,17 @@ inside it, so routing is decided at creation time and verified at start time.
 
 ### 18.7 What the user does
 
-The user works from a phone. Everything they are asked to do must be doable there.
-
-- Tap the demo link in a `signoff:human` PR (or the digest), play it on the
-  phone, then merge the PR in the GitHub app to approve, or comment to ask for
-  changes. The worker session is subscribed and answers the comment.
-- Read the daily digest; answer escalations by commenting on the issue.
-- Add or reprioritize packets by editing issues and labels. Everything else runs.
+In hands-off mode (§18.9), nothing until the end. The dispatcher sends one push
+notification when the plan is complete, with the production demo hub link, and
+otherwise only if the whole pipeline has been stuck for 24 hours. The user can
+still steer at any time by commenting on an issue or editing labels.
 
 ### 18.8 Playable demos for sign-off
 
-**Rule.** Anything the user is asked to sign off on is a playable demo on the PR's
-Netlify deploy preview that runs on a phone. Screenshots, videos and written
-descriptions are supporting material. A packet that cannot produce such a demo
-is not `signoff:human`; it is `signoff:auto` and gets judged in the next demo.
+**Rule.** Every milestone ships a playable demo on the PR's Netlify deploy
+preview that runs on a phone, and it stays on the hub afterwards so the user can
+test everything at the end. In hands-off mode (§18.9) no PR waits for the user:
+the preview smoke check stands in for the human sign-off.
 
 **Two ways to run every demo.** Each demo is one page that works in both places;
 neither is optional.
@@ -901,13 +899,12 @@ and the Netlify preview, never the dev server.
 deploy preview to serve the head commit's `version.json`, then loads every demo
 in the registry with Playwright twice: emulating a phone (touch, landscape
 iPhone viewport) and on desktop. It fails on console errors, a failed load, or
-blank frames, and uploads screenshots as a workflow artifact. A `signoff:human`
-PR is not presented to the user until this job is green.
+blank frames, and uploads screenshots as a workflow artifact. A demo PR does not
+merge until this job is green.
 
-**Sign-off PR format.** The first line of the PR description is
+**Demo PR format.** The first line of the PR description is
 `▶ Play on your phone: <deploy preview demo URL>`, followed by the "What to
-check" list and one line: "Merge to approve, or comment with changes." Keep the
-rest short; the user reads it on a phone.
+check" list, so the user can find and test each demo later.
 
 **Feedback loop.** The demo's worker session stays subscribed. A comment becomes
 either a fix on the same PR (small, local) or a new tuning packet (anything
@@ -926,3 +923,33 @@ on the hub and on production at https://tinyut.netlify.app/demos/.
 | M6 | Per map: layout demo, then art demo | Layout and routes in grey box first, art second |
 | M7 | Release candidate | The whole single-player game on production |
 | M8 | Two-phone match | Joining by room code and playing against each other |
+
+### 18.9 Hands-off mode (since 2026-12-19)
+
+The user asked for the rest of the game to be built without waiting on them, and
+to test the whole thing at the end. This section overrides anything above that
+asks the user to act.
+
+- **No human gates.** Every packet is `signoff:auto`. PRs merge themselves once
+  the required checks (`check`, `owned-paths`, `smoke`, `preview-smoke`) pass on
+  the head commit and the reviewer has not requested changes.
+- **Feel and art judgment moves to Fable.** Where the plan asked the user to judge
+  movement feel, weapon feel, bot behaviour or art, the demo packet's Fable
+  reviewer judges from the demo's headless screenshots, perf numbers and scripted
+  runs, and files tuning packets for anything off.
+- **The backlog plans itself.** When eligible work runs low, the dispatcher starts
+  a Fable planning session that files the next milestone's packets from §13,
+  ending each milestone with its demo packet (`docs/AUTOMATION.md`, Planner).
+- **Blocked work escalates instead of waiting.** A blocked packet is retried once
+  at the next tier up; if Fable is also blocked, it is recorded in
+  `docs/STATUS.md` under Known issues and the pipeline continues around it.
+- **Release checklist** (end of M7, and again at the end of M9):
+  - every demo on the production hub passes the preview smoke check;
+  - the perf overlay numbers from an emulated phone and desktop run are within
+    the §12 budgets, or the gaps are written up in `docs/STATUS.md`;
+  - a Fable review session plays every demo headlessly and writes
+    `docs/RELEASE_NOTES.md` with what works, known gaps, and how to play.
+- **Done** means M0–M9 are closed and the release checklist passes. The
+  dispatcher then sends the completion notification and disables its own
+  scheduled task.
+
