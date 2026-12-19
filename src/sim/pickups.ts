@@ -26,6 +26,14 @@
  * (the Redeemer) and every weapon when the rule is off disappear and return
  * after `WeaponDef.respawnSeconds ?? PICKUPS.weapon.respawnSeconds`.
  *
+ * Ammo placements must name a weapon in `AMMO_PICKUP_WEAPONS` (finite ammo,
+ * not the Redeemer); anything else is a map bug and throws.
+ *
+ * Announcer: when a weapon pickup listed in `PICKUP_RESPAWN_ANNOUNCEMENTS`
+ * returns (the Redeemer, 60 s after it was taken), the update emits a map-wide
+ * `announcer` event (`toPawn: NO_ENTITY`) right after its `pickupRespawned`.
+ * Nothing is announced at match start, when every pickup is already there.
+ *
  * FX hooks: a take emits `pickupTaken`, a return emits `pickupRespawned`; the
  * renderer and audio key their effects off those events and `PICKUP_FX`. The
  * update result also lists what each take granted (`PickupTake`) for HUD
@@ -47,12 +55,19 @@
  * and on every `death` event `pickups.onPawnDied(victim)` (dead pawns seen by
  * `update` are also cleared, so a missed call cannot leak weapon stay).
  */
-import { PICKUPS, PICKUP_TRIGGER } from '../data/pickups';
+import {
+  AMMO_PICKUP_WEAPONS,
+  PICKUPS,
+  PICKUP_RESPAWN_ANNOUNCEMENTS,
+  PICKUP_TRIGGER,
+} from '../data/pickups';
 import { addAmmo, giveWeapon, owns, type InventoryState, type WeaponTable } from './inventory';
 import { PAWN_CAPSULE } from './physics/physicsWorld';
 import {
+  NO_ENTITY,
   PAWN_STATS,
   TICK_RATE,
+  type AnnouncerLine,
   type EntityId,
   type MapDef,
   type PawnId,
@@ -88,7 +103,10 @@ export interface PickupTake {
 }
 
 export interface PickupUpdate {
-  /** `pickupRespawned` events first, then `pickupTaken` (each followed by any `weaponSwitched`). */
+  /**
+   * `pickupRespawned` events first (each followed by its announcer line, if
+   * any), then `pickupTaken` (each followed by any `weaponSwitched`).
+   */
   events: SimEvent[];
   taken: PickupTake[];
 }
@@ -99,6 +117,8 @@ export interface PickupSystemOptions {
   weapons: WeaponTable;
   /** Defaults to `PICKUPS` from `src/data/pickups.ts`. */
   pickups?: PickupTable;
+  /** Defaults to `PICKUP_RESPAWN_ANNOUNCEMENTS` from `src/data/pickups.ts`. */
+  announcements?: Readonly<Partial<Record<WeaponId, AnnouncerLine>>>;
   /** Entity id allocator owned by the world. */
   allocateId: () => EntityId;
 }
@@ -143,14 +163,22 @@ export class PickupSystem {
   private readonly rules: Readonly<Pick<RulesConfig, 'weaponStay' | 'udamageEnabled'>>;
   private readonly weapons: WeaponTable;
   private readonly defs: PickupTable;
+  private readonly announcements: Readonly<Partial<Record<WeaponId, AnnouncerLine>>>;
 
   constructor(options: PickupSystemOptions) {
     this.rules = options.rules;
     this.weapons = options.weapons;
     this.defs = options.pickups ?? PICKUPS;
+    this.announcements = options.announcements ?? PICKUP_RESPAWN_ANNOUNCEMENTS;
     options.map.pickups.forEach((placement, placementIndex) => {
       if (placement.type === 'udamage' && !options.rules.udamageEnabled) return;
-      if (placement.type === 'weapon' || placement.type === 'ammo') requireWeapon(placement);
+      if (placement.type === 'weapon') requireWeapon(placement);
+      if (placement.type === 'ammo') {
+        const weapon = requireWeapon(placement);
+        if (!AMMO_PICKUP_WEAPONS.includes(weapon) || options.weapons[weapon].ammo === null) {
+          throw new Error(`${weapon} has no ammo pickup`);
+        }
+      }
       const state: PickupState = {
         id: options.allocateId(),
         kind: 'pickup',
@@ -232,6 +260,8 @@ export class PickupSystem {
         p.available = true;
         p.respawnAt = 0;
         out.events.push({ type: 'pickupRespawned', tick, pickup: p.id, pickupType: p.type });
+        const line = p.type === 'weapon' && p.weapon ? this.announcements[p.weapon] : undefined;
+        if (line) out.events.push({ type: 'announcer', tick, line, toPawn: NO_ENTITY });
       }
     }
 

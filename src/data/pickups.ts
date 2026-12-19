@@ -10,10 +10,18 @@
  *   case `WeaponDef.respawnSeconds` wins (Redeemer: 60 s).
  * - `ammo`: `amount` is unused (an ammo pickup grants `AmmoDef.perPickup`).
  *
+ * Per-weapon rules on top of the weapon table (§5):
+ * - `AMMO_PICKUP_WEAPONS`: the weapons that may have ammo pickups on a map.
+ *   Infinite-ammo weapons (teleporter, both shock rifles) have none, and the
+ *   Redeemer has none either: its one shot comes only from the weapon pickup,
+ *   so the 60 s respawn without weapon stay is the only way to get another.
+ * - `PICKUP_RESPAWN_ANNOUNCEMENTS`: a map-wide announcer line emitted when that
+ *   weapon's pickup returns (Redeemer: `redeemerAvailable`).
+ *
  * `PICKUP_FX` is the presentation side: the keys the renderer and audio use
  * when they see `pickupTaken` / `pickupRespawned` events. The sim never reads it.
  */
-import type { PickupDef, PickupType } from '../sim/types';
+import type { AnnouncerLine, PickupDef, PickupType, WeaponId } from '../sim/types';
 
 /** Health vials and packs, shields, UDamage, ammo and weapons (§6 table). */
 export const PICKUPS: Readonly<Record<PickupType, PickupDef>> = Object.freeze({
@@ -26,6 +34,18 @@ export const PICKUPS: Readonly<Record<PickupType, PickupDef>> = Object.freeze({
   /** `amount` is seconds of double damage. */
   udamage: { type: 'udamage', amount: 30, respawnSeconds: 90 },
 });
+
+/** Weapons that may have `ammo` pickups (finite ammo, not the Redeemer). */
+export const AMMO_PICKUP_WEAPONS: readonly WeaponId[] = Object.freeze([
+  'assault',
+  'mines',
+  'rocket',
+  'sniper',
+]);
+
+/** Announcer line played to everyone when a weapon pickup of this kind returns (§5). */
+export const PICKUP_RESPAWN_ANNOUNCEMENTS: Readonly<Partial<Record<WeaponId, AnnouncerLine>>> =
+  Object.freeze({ redeemer: 'redeemerAvailable' });
 
 /**
  * Pickup trigger: a vertical cylinder around `PickupPlacement.position`. A pawn
@@ -107,4 +127,25 @@ export const PICKUP_FX: Readonly<Record<PickupType, PickupFxDef>> = Object.freez
     spin: 2,
     bob: 0.15,
   },
+});
+
+/** Per-weapon look of weapon and ammo pickups (renderer only). */
+export interface WeaponPickupFxDef {
+  /** Model key of the weapon pickup. */
+  model: string;
+  /** Model key of the ammo pickup, or null when the weapon has none. */
+  ammoModel: string | null;
+  /** Glow / tint color, 0xRRGGBB. */
+  color: number;
+}
+
+export const WEAPON_PICKUP_FX: Readonly<Record<WeaponId, WeaponPickupFxDef>> = Object.freeze({
+  teleporter: { model: 'pickup/weapon/teleporter', ammoModel: null, color: 0x5ad1ff },
+  assault: { model: 'pickup/weapon/assault', ammoModel: 'pickup/ammo/assault', color: 0xc8c8c8 },
+  mines: { model: 'pickup/weapon/mines', ammoModel: 'pickup/ammo/mines', color: 0xff5a3a },
+  rocket: { model: 'pickup/weapon/rocket', ammoModel: 'pickup/ammo/rocket', color: 0xff3a3a },
+  sniper: { model: 'pickup/weapon/sniper', ammoModel: 'pickup/ammo/sniper', color: 0x8fd14f },
+  shock: { model: 'pickup/weapon/shock', ammoModel: null, color: 0x9a6bff },
+  shockScoped: { model: 'pickup/weapon/shockScoped', ammoModel: null, color: 0xc06bff },
+  redeemer: { model: 'pickup/weapon/redeemer', ammoModel: null, color: 0xff2020 },
 });

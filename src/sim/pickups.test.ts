@@ -3,7 +3,13 @@
  * UDamage, ammo, weapon stay once per life, respawn timers.
  */
 import { describe, expect, it } from 'vitest';
-import { PICKUPS, PICKUP_FX } from '../data/pickups';
+import {
+  AMMO_PICKUP_WEAPONS,
+  PICKUPS,
+  PICKUP_FX,
+  PICKUP_RESPAWN_ANNOUNCEMENTS,
+  WEAPON_PICKUP_FX,
+} from '../data/pickups';
 import { WEAPONS } from '../data/weapons';
 import { LAUNDRY_ROOM } from '../maps/laundry-room';
 import { createPawnRecord, damagePawn, respawnPawn, tickPawn, type PawnRecord } from './pawn';
@@ -15,8 +21,10 @@ import {
   type PickupUpdate,
 } from './pickups';
 import {
+  NO_ENTITY,
   NULL_INPUT,
   TICK_RATE,
+  WeaponIds,
   type PickupPlacement,
   type PickupState,
   type PickupType,
@@ -323,9 +331,14 @@ describe('respawn times', () => {
         expect(sys.update(t, [other]).events).toEqual([]);
       }
       moveTo(other, AWAY);
-      expect(sys.update(back, [other]).events).toEqual([
-        { type: 'pickupRespawned', tick: back, pickup: p.id, pickupType: placement.type },
-      ]);
+      const events = sys.update(back, [other]).events;
+      expect(events[0]).toEqual({
+        type: 'pickupRespawned',
+        tick: back,
+        pickup: p.id,
+        pickupType: placement.type,
+      });
+      expect(events.filter((e) => e.type !== 'announcer')).toHaveLength(1);
       expect(p.available).toBe(true);
     },
   );
@@ -338,6 +351,42 @@ describe('respawn times', () => {
     expect(out.taken.map((t) => t.pawn)).toEqual([1]);
     expect(a.state.ammo.redeemer).toBe(1);
     expect(b.state.owned).not.toContain('redeemer');
+  });
+
+  it('the Redeemer returns 60 s after it was taken with a map-wide redeemerAvailable', () => {
+    const sys = setup([place('weapon', 'redeemer')]);
+    const a = livePawn(1);
+    sys.update(0, [a]);
+    moveTo(a, AWAY);
+    const back = secondsToTicks(60);
+    expect(sys.update(back - 1, [a]).events).toEqual([]);
+    const id = (sys.states()[0] as PickupState).id;
+    expect(sys.update(back, [a]).events).toEqual([
+      { type: 'pickupRespawned', tick: back, pickup: id, pickupType: 'weapon' },
+      { type: 'announcer', tick: back, line: 'redeemerAvailable', toPawn: NO_ENTITY },
+    ]);
+  });
+
+  it('only weapons with an announcement are announced, and not at match start', () => {
+    const sys = setup([place('weapon', 'rocket'), place('healthPack')], { weaponStay: false });
+    const pawn = livePawn();
+    pawn.state.health = 50;
+    expect(sys.spawnEvents(0).some((e) => e.type === 'announcer')).toBe(false);
+    expect(sys.update(0, [pawn]).events.some((e) => e.type === 'announcer')).toBe(false);
+    moveTo(pawn, AWAY);
+    const back = sys.update(secondsToTicks(30), [pawn]).events;
+    expect(back.filter((e) => e.type === 'pickupRespawned')).toHaveLength(2);
+    expect(back.some((e) => e.type === 'announcer')).toBe(false);
+    expect(PICKUP_RESPAWN_ANNOUNCEMENTS).toEqual({ redeemer: 'redeemerAvailable' });
+  });
+
+  it('the Redeemer never stays, even with weapon stay on', () => {
+    expect(WEAPONS.redeemer.weaponStay).toBe(false);
+    const sys = setup([place('weapon', 'redeemer')], { weaponStay: true });
+    const pawn = livePawn();
+    sys.update(0, [pawn]);
+    expect((sys.states()[0] as PickupState).available).toBe(false);
+    expect((sys.states()[0] as PickupState).takenBy).toEqual([]);
   });
 
   it('a respawned pickup can be taken on the tick it returns', () => {
@@ -399,5 +448,48 @@ describe('touching and ordering', () => {
 
   it('rejects weapon and ammo placements without a weapon', () => {
     expect(() => setup([place('ammo')])).toThrow(/needs a weapon/);
+  });
+
+  it.each(['teleporter', 'shock', 'shockScoped', 'redeemer'] as const)(
+    'rejects an ammo pickup for %s',
+    (weapon) => {
+      expect(() => setup([place('ammo', weapon)])).toThrow(/has no ammo pickup/);
+    },
+  );
+});
+
+describe('laundry room weapon placement (§5, §7.1)', () => {
+  const placements = LAUNDRY_ROOM.pickups;
+  const weaponsPlaced = placements.filter((p) => p.type === 'weapon').map((p) => p.weapon);
+  const ammoPlaced = placements.filter((p) => p.type === 'ammo').map((p) => p.weapon);
+
+  it('every weapon has a pickup, and only the Assault Rifle has two', () => {
+    for (const id of WeaponIds) {
+      expect(weaponsPlaced.filter((w) => w === id)).toHaveLength(id === 'assault' ? 2 : 1);
+    }
+  });
+
+  it('every weapon with ammo pickups has at least one, and nothing else does', () => {
+    for (const id of AMMO_PICKUP_WEAPONS) {
+      expect(WEAPONS[id].ammo).not.toBeNull();
+      expect(ammoPlaced).toContain(id);
+    }
+    for (const id of ammoPlaced) expect(AMMO_PICKUP_WEAPONS).toContain(id);
+    expect(ammoPlaced).not.toContain('redeemer');
+  });
+
+  it('the Redeemer is the highest pickup on the map (the shelf)', () => {
+    const redeemer = placements.find((p) => p.weapon === 'redeemer' && p.type === 'weapon');
+    const highest = Math.max(...placements.map((p) => p.position.y));
+    expect(redeemer?.position.y).toBe(highest);
+    expect(redeemer?.position.y).toBeGreaterThan(70);
+  });
+
+  it('has pickup FX for every weapon, and an ammo model exactly where ammo pickups exist', () => {
+    for (const id of WeaponIds) {
+      const fx = WEAPON_PICKUP_FX[id];
+      expect(fx.model).toBe(`pickup/weapon/${id}`);
+      expect(fx.ammoModel !== null).toBe(AMMO_PICKUP_WEAPONS.includes(id));
+    }
   });
 });

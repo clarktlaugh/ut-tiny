@@ -247,6 +247,23 @@ describe('event → sound mapping', () => {
     expect(cuesForEvent(line(OTHER), ctx)).toEqual([]);
   });
 
+  it('maps the map-wide redeemerAvailable line to its announcer sound', () => {
+    const batch: SimEvent[] = [
+      { type: 'pickupRespawned', tick: 3600, pickup: PICKUP, pickupType: 'weapon' },
+      { type: 'announcer', tick: 3600, line: 'redeemerAvailable', toPawn: NO_ENTITY },
+    ];
+    const cues = cuesForEvents(batch, ctx);
+    expect(cues.map((c) => [c.sound, c.bus])).toEqual([
+      ['pickupRespawn', 'world'],
+      ['announcer.redeemerAvailable', 'announcer'],
+    ]);
+    expect(cues[1]?.position).toBeUndefined();
+    expect(soundDef('announcer.redeemerAvailable').synth.length).toBeGreaterThan(0);
+    // Heard the same by a spectator with no pawn.
+    const spectator: CueContext = { ...ctx, localPawn: NO_ENTITY };
+    expect(cuesForEvent(batch[1] as SimEvent, spectator)).toHaveLength(1);
+  });
+
   it('is silent for bookkeeping events', () => {
     const silent: SimEvent[] = [
       { type: 'entitySpawned', tick: 1, id: 3, kind: 'projectile' },
