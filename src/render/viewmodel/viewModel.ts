@@ -17,6 +17,11 @@
  * by the pawn's velocity and look angles. Weapon switches follow the pawn's
  * `pendingWeapon`: the current weapon lowers, swaps at the bottom, and the new
  * one raises, which together roughly match the 0.3 s switch time (§5).
+ *
+ * State poses (`poses.ts`) blend on top: each weapon's hold pose, the
+ * scope-in raise for the sniper and scoped shock (drawn for `SCOPE_IN_TIME`
+ * after the zoom starts, then hidden under the scope overlay), and the
+ * translocator's disc-in-hand / disc-out poses with the matching parts shown.
  */
 import {
   AmbientLight,
@@ -36,7 +41,22 @@ import {
   type WeaponId,
 } from '../../sim/types';
 import { MuzzleFlash, flashStyleFor } from './muzzleFlash';
-import { ViewModelMotion, type MotionConfig, type MotionInput, type RecoilImpulse } from './motion';
+import {
+  ViewModelMotion,
+  type MotionConfig,
+  type MotionInput,
+  type MotionOffset,
+  type RecoilImpulse,
+} from './motion';
+import {
+  DISC_POSE_TIME,
+  SCOPED_MOTION_SCALE,
+  SCOPE_IN_TIME,
+  composePose,
+  ease,
+  hasScopePose,
+  stepBlend,
+} from './poses';
 import { WeaponModelLibrary, type WeaponModel } from './weaponModels';
 
 /** The subset of `WebGLRenderer` the view-model pass uses (kept small for tests). */
@@ -60,7 +80,9 @@ export type ViewModelPawn = Pick<
   | 'zoom'
   | 'guiding'
   | 'viewingDisc'
->;
+> &
+  /** Deployed translocator disc; omitted means the disc is in hand. */
+  Partial<Pick<PawnState, 'disc'>>;
 
 export interface ViewModelOptions {
   /** Vertical FOV of the view-model camera in degrees (default 58). */
@@ -117,12 +139,24 @@ export function viewModelVisible(
   pawn: Readonly<ViewModelPawn> | undefined,
   targetAllows = true,
 ): boolean {
+  return visibleUnzoomed(pawn, targetAllows) && !(pawn!.zoom > 1);
+}
+
+/** `viewModelVisible` ignoring the zoom (the scope-in raise is drawn while zoomed). */
+function visibleUnzoomed(
+  pawn: Readonly<ViewModelPawn> | undefined,
+  targetAllows: boolean,
+): boolean {
   if (!pawn || !targetAllows) return false;
   if (!pawn.alive) return false;
   if (pawn.weapon === null && pawn.pendingWeapon === null) return false;
-  if (pawn.zoom > 1) return false;
   if (pawn.guiding !== NO_ENTITY || pawn.viewingDisc) return false;
   return true;
+}
+
+/** True when the pawn has a translocator disc out. */
+function discOut(pawn: Readonly<ViewModelPawn>): boolean {
+  return pawn.disc !== undefined && pawn.disc !== NO_ENTITY;
 }
 
 export class ViewModel {
@@ -138,6 +172,11 @@ export class ViewModel {
   private readonly baseFov: number;
   private shown = false;
   private disposed = false;
+  /** Scope-in raise, 0 (at hold) .. 1 (scope on the eye). */
+  private scopeBlend = 0;
+  /** Translocator pose, 0 (disc in hand) .. 1 (disc out). */
+  private discBlend = 0;
+  private readonly poseOffset: MotionOffset = { x: 0, y: 0, z: 0, pitch: 0, yaw: 0, roll: 0 };
   private readonly motionInput: MotionInput = {
     velocity: { x: 0, y: 0, z: 0 },
     yaw: 0,
@@ -181,6 +220,21 @@ export class ViewModel {
   /** Whether the last `update` decided to draw the view model. */
   get visible(): boolean {
     return this.shown;
+  }
+
+  /** Scope-in progress, 0..1 (1 once the scope reaches the eye). */
+  get scopeAmount(): number {
+    return this.scopeBlend;
+  }
+
+  /** Translocator disc-out pose progress, 0 (disc in hand) .. 1. */
+  get discOutAmount(): number {
+    return this.discBlend;
+  }
+
+  /** The state pose applied on top of `WEAPON_REST` in the last `update`. */
+  get pose(): Readonly<MotionOffset> {
+    return this.poseOffset;
   }
 
   /** Muzzle socket of the displayed weapon, if any. */
@@ -231,20 +285,28 @@ export class ViewModel {
    */
   update(pawn: Readonly<ViewModelPawn> | undefined, dt: number, targetAllows = true): void {
     if (this.disposed) return;
-    const show = viewModelVisible(pawn, targetAllows);
+    const target = pawn ? (pawn.pendingWeapon ?? pawn.weapon) : null;
+    const zoomed = pawn !== undefined && pawn.zoom > 1;
+    const scopeWeapon = this.current?.id ?? target;
+    const scoping = zoomed && hasScopePose(scopeWeapon);
+    // While zoomed, a scoped weapon is drawn only until the raise completes.
+    const show =
+      visibleUnzoomed(pawn, targetAllows) && (!zoomed || (scoping && this.scopeBlend < 1));
     if (!pawn || !show) {
       if (this.shown) this.flash.stop();
       this.shown = false;
       this.rig.visible = false;
       // Next time it is shown, start from the held weapon without animating a switch.
-      if (pawn && pawn.alive) this.setWeapon(pawn.pendingWeapon ?? pawn.weapon);
+      if (pawn && pawn.alive) this.setWeapon(target);
       this.motion.setLowerTarget(0);
       this.motion.setLower(0);
       this.motion.reset();
+      // Stay "on the eye" while scoped so unzooming plays the raise back down.
+      this.scopeBlend = scoping && pawn?.alive ? 1 : 0;
+      this.discBlend = pawn && discOut(pawn) ? 1 : 0;
       return;
     }
 
-    const target = pawn.pendingWeapon ?? pawn.weapon;
     if (this.current === null) {
       // First draw (spawn, or first weapon): start lowered and raise it.
       this.setWeapon(target);
@@ -264,8 +326,34 @@ export class ViewModel {
     input.crouching = pawn.crouching;
     const o = this.motion.step(input, dt);
 
-    this.rig.position.set(WEAPON_REST.x + o.x, WEAPON_REST.y + o.y, WEAPON_REST.z + o.z);
-    this.rig.rotation.set(o.pitch, o.yaw, o.roll, 'YXZ');
+    const out = discOut(pawn);
+    this.scopeBlend = stepBlend(this.scopeBlend, scoping ? 1 : 0, SCOPE_IN_TIME, dt);
+    this.discBlend = stepBlend(this.discBlend, out ? 1 : 0, DISC_POSE_TIME, dt);
+    const scope = ease(this.scopeBlend);
+    const pose = composePose(
+      this.current?.id ?? null,
+      scope,
+      ease(this.discBlend),
+      this.poseOffset,
+    );
+    // Bob, sway and recoil calm down as the scope comes up.
+    const k = 1 - (1 - SCOPED_MOTION_SCALE) * scope;
+    if (this.current) {
+      this.current.setTag('disc', !out);
+      this.current.setTag('link', out);
+    }
+
+    this.rig.position.set(
+      WEAPON_REST.x + pose.x + o.x * k,
+      WEAPON_REST.y + pose.y + o.y * k,
+      WEAPON_REST.z + pose.z + o.z * k,
+    );
+    this.rig.rotation.set(
+      pose.pitch + o.pitch * k,
+      pose.yaw + o.yaw * k,
+      pose.roll + o.roll * k,
+      'YXZ',
+    );
     this.rig.visible = this.current !== null;
     this.shown = true;
     this.flash.update(dt, this.current?.muzzle ?? null);

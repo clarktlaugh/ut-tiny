@@ -31,7 +31,16 @@ export interface FlashStyle {
   duration: number;
   /** Peak point-light intensity (0 = no light). */
   light: number;
+  /**
+   * Length of the two side quads along the barrel, as a multiple of `size`
+   * (default 1.6). Long for the sniper's muzzle-brake jet, short and round
+   * for the Redeemer's launch puff.
+   */
+  stretch?: number;
 }
+
+/** Side-quad length when a style sets no `stretch`. */
+export const DEFAULT_FLASH_STRETCH = 1.6;
 
 /** Flash per weapon and fire mode; `null` means the mode has no flash. */
 export const FLASH_STYLES: Readonly<
@@ -44,7 +53,8 @@ export const FLASH_STYLES: Readonly<
     alt: { color: 0xffa040, size: 0.16, duration: 0.07, light: 3 },
   },
   mines: {
-    primary: { color: 0xff8a50, size: 0.1, duration: 0.06, light: 1.5 },
+    // A soft pop as the mine is lobbed out.
+    primary: { color: 0xff8a50, size: 0.1, duration: 0.06, light: 1.5, stretch: 1.1 },
     // Alt detonates mines remotely: nothing leaves the barrel.
     alt: null,
   },
@@ -53,7 +63,8 @@ export const FLASH_STYLES: Readonly<
     alt: { color: 0xff9a3c, size: 0.24, duration: 0.09, light: 4 },
   },
   sniper: {
-    primary: { color: 0xfff1c8, size: 0.16, duration: 0.06, light: 3 },
+    // Bright, thin jet out of the muzzle brake.
+    primary: { color: 0xfff1c8, size: 0.16, duration: 0.06, light: 3, stretch: 2.8 },
     // Alt is the zoom.
     alt: null,
   },
@@ -62,12 +73,13 @@ export const FLASH_STYLES: Readonly<
     alt: { color: 0xc58cff, size: 0.18, duration: 0.08, light: 3.5 },
   },
   shockScoped: {
-    primary: { color: 0x8cc4ff, size: 0.18, duration: 0.08, light: 3.5 },
+    primary: { color: 0x8cc4ff, size: 0.18, duration: 0.08, light: 3.5, stretch: 2 },
     alt: null,
   },
+  // Big round launch puff.
   redeemer: {
-    primary: { color: 0xffb347, size: 0.34, duration: 0.14, light: 5 },
-    alt: { color: 0xffb347, size: 0.34, duration: 0.14, light: 5 },
+    primary: { color: 0xffb347, size: 0.34, duration: 0.14, light: 5, stretch: 1.1 },
+    alt: { color: 0xffb347, size: 0.34, duration: 0.14, light: 5, stretch: 1.1 },
   },
 };
 
@@ -126,6 +138,8 @@ export class MuzzleFlash {
   private count = 0;
   private scaleJitter = 1;
   private twist = 0;
+  private readonly side: Mesh;
+  private readonly top: Mesh;
 
   constructor() {
     this.object.name = 'muzzleFlash';
@@ -133,12 +147,11 @@ export class MuzzleFlash {
     const front = new Mesh(this.geometry, this.material);
     const side = new Mesh(this.geometry, this.material);
     side.rotation.y = Math.PI / 2;
-    side.scale.set(1.6, 1, 1);
-    side.position.z = -0.4;
     const top = new Mesh(this.geometry, this.material);
     top.rotation.set(Math.PI / 2, 0, Math.PI / 2);
-    top.scale.set(1, 1.6, 1);
-    top.position.z = -0.4;
+    this.side = side;
+    this.top = top;
+    this.setStretch(DEFAULT_FLASH_STRETCH);
     for (const m of [front, side, top]) {
       m.frustumCulled = false;
       m.renderOrder = 10;
@@ -163,6 +176,21 @@ export class MuzzleFlash {
     this.scaleJitter = 0.8 + ((this.count * 0.618034) % 1) * 0.4;
     this.material.color.setHex(style.color);
     this.light.color.setHex(style.color);
+    this.setStretch(style.stretch ?? DEFAULT_FLASH_STRETCH);
+  }
+
+  /** Current side-quad length along the barrel (multiple of the flash size). */
+  get stretch(): number {
+    return this.side.scale.x;
+  }
+
+  /** Lengthen the side quads; their back edge stays 0.4 behind the muzzle. */
+  private setStretch(stretch: number): void {
+    this.side.scale.set(stretch, 1, 1);
+    this.top.scale.set(1, stretch, 1);
+    const z = 0.4 - stretch / 2;
+    this.side.position.z = z;
+    this.top.position.z = z;
   }
 
   /** Cut the flash immediately (weapon hidden, respawn). */

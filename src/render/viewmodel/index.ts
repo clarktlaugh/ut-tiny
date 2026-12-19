@@ -22,13 +22,40 @@ export {
   type MotionOffset,
   type RecoilImpulse,
 } from './motion';
-export { MuzzleFlash, FLASH_STYLES, flashStyleFor, type FlashStyle } from './muzzleFlash';
+export {
+  MuzzleFlash,
+  FLASH_STYLES,
+  DEFAULT_FLASH_STRETCH,
+  flashStyleFor,
+  type FlashStyle,
+} from './muzzleFlash';
+export {
+  HOLD_POSES,
+  SCOPE_POSES,
+  DISC_OUT_POSE,
+  SCOPE_IN_TIME,
+  DISC_POSE_TIME,
+  SCOPED_MOTION_SCALE,
+  ZERO_POSE,
+  composePose,
+  hasScopePose,
+  type WeaponPose,
+} from './poses';
+export {
+  WorldModelLibrary,
+  PICKUP_SCALE,
+  PICKUP_HOVER,
+  WORLD_SIZES,
+  pickupMotion,
+  type WorldObjectKind,
+} from './worldModels';
 export {
   WeaponModelLibrary,
   WEAPON_MODELS,
   type WeaponModel,
   type WeaponModelDef,
   type WeaponPart,
+  type PartTag,
 } from './weaponModels';
 export {
   VIEWMODEL_TEST_POSITIONS,
