@@ -1,0 +1,116 @@
+/* Bot deathmatch (P33): menus over the canvas, quit button, desktop hint, screen flash. Dark only. */
+
+/* The P24 menus fill the screen above the touch controls, below the shell's toolbar. */
+.menu.dm-menu {
+  position: fixed;
+  z-index: 15;
+  padding: calc(56px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
+    calc(16px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
+  background: rgb(10 12 20 / 62%);
+  touch-action: auto;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.menu.dm-menu[hidden] {
+  display: none;
+}
+
+/* Short landscape phones: tighter rows so setup and the scoreboard fit without much scrolling. */
+@media (max-height: 480px) {
+  .menu.dm-menu {
+    padding-top: calc(62px + env(safe-area-inset-top, 0px));
+    align-items: flex-start;
+  }
+  .menu.dm-menu .menu-panel {
+    padding: 12px 16px;
+    gap: 6px;
+  }
+  .menu.dm-menu h1 {
+    font-size: 26px;
+  }
+  .menu.dm-menu .field {
+    min-height: 34px;
+  }
+  .menu.dm-menu table {
+    font-size: 14px;
+  }
+  .menu.dm-menu th,
+  .menu.dm-menu td {
+    padding: 3px 6px;
+  }
+}
+
+.dm-quit {
+  position: fixed;
+  z-index: 16;
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  top: calc(88px + env(safe-area-inset-top, 0px));
+  min-width: 72px;
+  min-height: 36px;
+  padding: 6px 14px;
+  border: 1px solid rgb(255 255 255 / 30%);
+  border-radius: 8px;
+  background: rgb(14 17 21 / 60%);
+  color: #fff;
+  font:
+    700 14px/1 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.dm-quit[hidden] {
+  display: none;
+}
+
+.dm-hint {
+  position: fixed;
+  z-index: 12;
+  left: 50%;
+  top: 38%;
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgb(14 17 21 / 78%);
+  color: #e4e6ea;
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+
+.dm-hint[hidden] {
+  display: none;
+}
+
+.dm-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: #fff4dc;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The kill feed sits under the shell's toolbar. */
+.hud-feed {
+  top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+}
+
+/* On touch the controls' weapon arrows replace the HUD's weapon bar; the ammo count would sit under FIRE. */
+.dm-touch .hud-bar,
+.dm-touch .hud-ammo {
+  display: none;
+}
+
+/* Frags and clock below the touch controls' hint line. */
+.dm-touch .hud-status {
+  top: calc(36px + env(safe-area-inset-top, 0px));
+}
