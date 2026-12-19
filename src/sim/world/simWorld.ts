@@ -22,9 +22,11 @@
  *     the translocator (P39) moves the pawn's mover and capsule to the pose
  *     the module wrote on its `PawnState`, before the next pawn fires; the
  *     disc-cam flag only survives while the translocator is held with a disc out.
- *  6. Projectiles: `WeaponSystem.step`, then `stepMines` (arming and
- *     proximity triggers, P38).
- *  7. Pickups: `PickupSystem.update`.
+ *  6. Projectiles: `steerWarheads` (guided Redeemer warheads turn toward
+ *     their owners' commands with inertia, P40), `WeaponSystem.step`, then
+ *     `stepMines` (arming and proximity triggers, P38).
+ *  7. Pickups: `PickupSystem.update`; a returning Redeemer pickup is
+ *     announced to everyone (`redeemerAnnouncements`).
  *  8. Match rules (`MatchRules.update`), then the snapshot.
  *
  * Deaths can happen in steps 3–7. Each one is queued and handled right after
@@ -89,6 +91,7 @@ import { VolumeSystem } from '../volumes';
 import { ASSAULT_MODULE } from '../weapons/assault';
 import { WeaponSystem, type WeaponHost, type WeaponModule } from '../weapons/core';
 import { MINES_MODULE, isMine, mineStateOf, removeMinesOf, stepMines } from '../weapons/mines';
+import { REDEEMER_MODULE, redeemerAnnouncements, steerWarheads } from '../weapons/redeemer';
 import { ROCKET_MODULE } from '../weapons/rocket';
 import { SHOCK_MODULE } from '../weapons/shock';
 import { SHOCK_SCOPED_MODULE } from '../weapons/shockScoped';
@@ -106,6 +109,7 @@ export const DEFAULT_WEAPON_MODULES: readonly WeaponModule[] = Object.freeze([
   SHOCK_MODULE,
   SHOCK_SCOPED_MODULE,
   SNIPER_MODULE,
+  REDEEMER_MODULE,
 ]);
 
 /** Optional extras beyond the contract's `WorldOptions`. */
@@ -354,13 +358,16 @@ export class SimWorld implements World {
     }
 
     // 6. Projectiles.
-    events.push(...this.weapons.step(t, resolved));
+    const guidance = steerWarheads(this.weapons, this.weapons.host, resolved, t);
+    events.push(...this.weapons.step(t, guidance));
     this.drainDeaths(t, events);
     events.push(...stepMines(this.weapons, this.weapons.host, t));
     this.drainDeaths(t, events);
 
     // 7. Pickups.
-    events.push(...this.pickups.update(t, this.records()).events);
+    const pickupEvents = this.pickups.update(t, this.records()).events;
+    events.push(...pickupEvents);
+    events.push(...redeemerAnnouncements(pickupEvents, this.pickups.states(), t));
 
     // Knockback and pad launches changed mover velocities after the sync above.
     for (const slot of this.slots.values()) {
