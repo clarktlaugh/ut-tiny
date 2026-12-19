@@ -91,6 +91,7 @@ import { WeaponSystem, type WeaponHost, type WeaponModule } from '../weapons/cor
 import { MINES_MODULE, isMine, mineStateOf, removeMinesOf, stepMines } from '../weapons/mines';
 import { ROCKET_MODULE } from '../weapons/rocket';
 import { SHOCK_MODULE } from '../weapons/shock';
+import { SHOCK_SCOPED_MODULE } from '../weapons/shockScoped';
 import { SNIPER_MODULE, zoomRangeOf } from '../weapons/sniper';
 import { TRANSLOCATOR_MODULE, recallDiscOf } from '../weapons/translocator';
 import { sanitizeInput } from './input';
@@ -103,6 +104,7 @@ export const DEFAULT_WEAPON_MODULES: readonly WeaponModule[] = Object.freeze([
   MINES_MODULE,
   ROCKET_MODULE,
   SHOCK_MODULE,
+  SHOCK_SCOPED_MODULE,
   SNIPER_MODULE,
 ]);
 
