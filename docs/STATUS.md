@@ -21,6 +21,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - M4 filed and ready: P36–P49 (#81–#94), ending in the arsenal sandbox demo P49 (#94).
 - P38 proximity mines behavior (#83): PR open, `packet/38-mines`.
 - P37 Scoped Super Shock Rifle (#82): PR open, `packet/37-shock-scoped`.
+- P40 Redeemer behavior (#85): PR open, `packet/40-redeemer`. Alt-fire guidance has inertia (70°/s yaw, 50°/s pitch clamps); the shooter takes the usual halved self-splash, so a 100 hp shooter dies within ~10 m of the center.
 
 ## Known issues
 
