@@ -16,13 +16,15 @@
  *  4. Physics refresh → `VolumeSystem.update`: kill volumes, damage volumes,
  *     jump pad launches.
  *  5. Firing, ascending: `WeaponSystem.tickPawn`.
- *  6. Projectiles: `WeaponSystem.step`.
+ *  6. Projectiles: `WeaponSystem.step`, then `stepMines` (arming and
+ *     proximity triggers, P38).
  *  7. Pickups: `PickupSystem.update`.
  *  8. Match rules (`MatchRules.update`), then the snapshot.
  *
  * Deaths can happen in steps 3–7. Each one is queued and handled right after
  * the call that caused it: the capsule leaves the physics world, the weapon
- * system detonates guided warheads (`onPawnDied`), and weapon stay resets.
+ * system detonates guided warheads (`onPawnDied`), the pawn's proximity mines
+ * are removed (`removeMinesOf`), and weapon stay resets.
  *
  * Dead pawns have no capsule, do not move and cannot be hit; they keep their
  * last position in the snapshot. `PawnState.position` is the capsule center.
@@ -79,6 +81,7 @@ import {
 import { VolumeSystem } from '../volumes';
 import { ASSAULT_MODULE } from '../weapons/assault';
 import { WeaponSystem, type WeaponHost, type WeaponModule } from '../weapons/core';
+import { MINES_MODULE, isMine, mineStateOf, removeMinesOf, stepMines } from '../weapons/mines';
 import { ROCKET_MODULE } from '../weapons/rocket';
 import { SHOCK_MODULE } from '../weapons/shock';
 import { DISC_PLACEHOLDER_MODULE } from './discPlaceholder';
@@ -89,6 +92,7 @@ import { BasicMatchRules, type MatchRules, type MatchView } from './matchRules';
 export const DEFAULT_WEAPON_MODULES: readonly WeaponModule[] = Object.freeze([
   DISC_PLACEHOLDER_MODULE,
   ASSAULT_MODULE,
+  MINES_MODULE,
   ROCKET_MODULE,
   SHOCK_MODULE,
 ]);
@@ -314,6 +318,8 @@ export class SimWorld implements World {
     // 6. Projectiles.
     events.push(...this.weapons.step(t, resolved));
     this.drainDeaths(t, events);
+    events.push(...stepMines(this.weapons, this.weapons.host, t));
+    this.drainDeaths(t, events);
 
     // 7. Pickups.
     events.push(...this.pickups.update(t, this.records()).events);
@@ -492,6 +498,7 @@ export class SimWorld implements World {
       this.physics.removeActor(id);
       this.pickups.onPawnDied(id);
       events.push(...this.weapons.onPawnDied(id, tick));
+      events.push(...removeMinesOf(this.weapons, id, tick));
     }
     this.stepPhysics();
   }
@@ -532,7 +539,7 @@ export class SimWorld implements World {
   private buildSnapshot(): WorldState {
     const entities: EntityState[] = [
       ...this.pawnStates(),
-      ...this.weapons.projectileStates(),
+      ...[...this.weapons.projectiles()].map((r) => (isMine(r) ? mineStateOf(r) : r.state)),
       ...this.pickups.states(),
       ...this.jumpPadStates,
       ...this.volumeStates,

@@ -16,6 +16,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 ## In flight
 
 - P33 bot deathmatch demo (#56): PR open, `packet/33-bot-deathmatch`.
+- P38 proximity mines behavior (#83): PR open, `packet/38-mines`.
 - Next to start: P25 docs refresh (#27).
 
 ## Known issues
