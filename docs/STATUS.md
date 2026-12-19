@@ -15,7 +15,8 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 
 ## In flight
 
-- Next to start: P22 bot combat (#23), P32 combat sandbox demo (#55); then P33 bot deathmatch demo (#56) and P25 docs refresh (#27).
+- P32 combat sandbox demo (#55): PR open on `packet/32-combat-sandbox`.
+- Next to start: P22 bot combat (#23); then P33 bot deathmatch demo (#56) and P25 docs refresh (#27).
 
 ## Known issues
 

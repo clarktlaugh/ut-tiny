@@ -33,6 +33,23 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'combat-sandbox',
+    title: 'Combat sandbox',
+    milestone: 'M2',
+    status: 'signoff',
+    packet: 'P32',
+    updated: '2026-12-19',
+    whatToCheck:
+      'Assault rifle, rockets and the Super Shock Rifle against stationary and strafing target dummies, with FX, sound and HUD.',
+    checklist: [
+      'Weapon feel: pick RIFLE, ROCKET or SHOCK (buttons by touch, or 2 / 4 / 6) and use FIRE and ALT with each; hold to load up to three rockets.',
+      'Dummies take damage, die and respawn at their posts: two stand still, two strafe, one waits on the washer rim.',
+      'Hit effects: tracers, the lingering shock beam, rocket explosions with scorch marks, gibs on a shock kill.',
+      'Sound: shots, explosions and hits play, and pan with where they happen.',
+      'HUD readability on the phone: health, weapon buttons, kill feed and crosshair all clear of the touch controls.',
+    ],
+  },
+  {
     slug: 'laundry-walkabout',
     title: 'Laundry walkabout',
     milestone: 'M1',

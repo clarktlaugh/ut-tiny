@@ -1,0 +1,104 @@
+/* Combat sandbox (P32): desktop hint, screen flash, touch weapon buttons, HUD placement. Dark only. */
+.cs-hint {
+  position: fixed;
+  z-index: 12;
+  left: 50%;
+  top: 38%;
+  transform: translateX(-50%);
+  max-width: min(640px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgb(14 17 21 / 78%);
+  color: #e4e6ea;
+  font:
+    13px/1.4 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+
+.cs-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: #fff4dc;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The kill feed sits under the shell's toolbar. */
+.hud-feed {
+  top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+}
+
+/* Tappable weapon bar: replaces the HUD's bar on touch, between the stick side and the buttons. */
+.cs-weapons {
+  position: fixed;
+  z-index: 15;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 8px;
+}
+
+.cs-weapon {
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 76px;
+  height: 56px;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 30%);
+  border-radius: 12px;
+  background: rgb(14 17 21 / 55%);
+  color: #fff;
+  font:
+    700 13px/1 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  letter-spacing: 0.04em;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.cs-weapon small {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.7;
+}
+
+.cs-weapon.cs-active {
+  border-color: #d9a441;
+  background: rgb(217 164 65 / 35%);
+}
+
+.cs-touch .hud-bar,
+.cs-touch .hud-ammo {
+  display: none;
+}
+
+/* Frags and clock below the touch controls' hint line. */
+.cs-touch .hud-status {
+  top: calc(36px + env(safe-area-inset-top, 0px));
+}
+
+/* Narrow landscape phones: keep the weapon bar clear of the fire buttons. */
+@media (max-width: 720px) {
+  .cs-weapon {
+    width: 64px;
+    height: 50px;
+    font-size: 12px;
+  }
+  .cs-weapons {
+    left: 42%;
+  }
+}
