@@ -16,12 +16,22 @@
  *     target is visible, combat movement when attacking at close range.
  *  5. Compose the command: axes relative to the chosen yaw, buttons, slot.
  *
+ * P35: hunts follow the perception hint after the short memory fades, and
+ * outside combat the view sweeps side to side around the path (leaning
+ * toward the latest hint) so the 120° cone covers more of the room.
+ *
  * Determinism: all randomness is a seeded `Rng` per bot.
  */
 import { WEAPONS } from '../../data/weapons';
 import type { NavMesh } from '../../nav';
 import type { WeaponTable } from '../../sim/inventory';
-import { forwardVector, rightVector, type MovementConfig } from '../../sim/movement';
+import {
+  DEFAULT_MOVEMENT,
+  fallDamage,
+  forwardVector,
+  rightVector,
+  type MovementConfig,
+} from '../../sim/movement';
 import { Rng } from '../../sim/rng';
 import {
   Buttons,
@@ -41,10 +51,16 @@ import {
 } from '../../sim/types';
 import { wrapAngle } from '../../sim/weapons/core';
 import { BasicCombat, type CombatBehavior, type CombatOutput } from './combat';
-import { chooseGoal, type BotGoal, type GoalContext, type GoalWeights } from './goals';
+import {
+  HUNT_SECONDS,
+  chooseGoal,
+  type BotGoal,
+  type GoalContext,
+  type GoalWeights,
+} from './goals';
 import { padHazards } from './hazards';
 import { copy, horizontalDistance } from './math';
-import { PathFollower, feetOf } from './pathFollower';
+import { PathFollower, feetOf, type FollowStep } from './pathFollower';
 import { Perception, type EnemyMemory } from './perception';
 import type { RoutePlanner } from './routeGraph';
 import { skillProfile, type SkillProfile } from './skill';
@@ -79,6 +95,64 @@ export const PATH_TURN_RATE = 8;
 export const VISIT_RADIUS = 2;
 /** Ticks to stand at an arrived-at pickup that is still there before giving it up. */
 export const ARRIVAL_GRACE = 30;
+/** View sweep while walking: half-angle, rad, and seconds per full side-to-side cycle. */
+export const SWEEP_AMPLITUDE = 0.9;
+export const SWEEP_PERIOD = 2.4;
+/** The sweep leans at most this far toward a hint younger than `SWEEP_HINT_SECONDS`, rad. */
+export const SWEEP_HINT_LEAN = 1.2;
+export const SWEEP_HINT_SECONDS = 15;
+/** Turn rate while standing with nowhere to look, rad/s. */
+export const SCAN_RATE = 2.5;
+/**
+ * Escaping a walking region with no route back to the main floor (the shelf,
+ * the hose ribs): the walk to the edge may take its length at ground speed
+ * plus this many seconds; a landing must leave at least this much health.
+ */
+export const ESCAPE_SLACK_SECONDS = 4;
+export const ESCAPE_HEALTH_MARGIN = 1;
+
+interface Escape {
+  /** Where to land, below and outside the region. */
+  to: Vec3;
+  /** The region's own node at the edge above it: walk there first. */
+  edge: Vec3;
+  region: number;
+  until: Tick;
+  /** Reached the edge; now stepping off. */
+  over: boolean;
+}
+
+/** An escape landing must lie within this horizontal distance of the edge node, m. */
+export const ESCAPE_EDGE_REACH = 4;
+/** Off the mesh, the nearest node within this distance is the way back on, m. */
+export const ESCAPE_UNSTICK_REACH = 8;
+/** Region id for "not on the mesh". */
+const OFF_MESH = -1;
+
+/** Largest walking region per mesh: the main floor. */
+const mainRegions = new WeakMap<object, { region: number; point: Vec3 }>();
+
+function mainRegionOf(nav: NavMesh): { region: number; point: Vec3 } | null {
+  const cached = mainRegions.get(nav.data);
+  if (cached) return cached;
+  const { region } = nav.data;
+  const counts = new Map<number, number>();
+  for (let i = 0; i < nav.nodeCount; i++) counts.set(region[i]!, (counts.get(region[i]!) ?? 0) + 1);
+  let best = -1;
+  let bestCount = 0;
+  for (const [r, c] of counts) {
+    if (c > bestCount) {
+      best = r;
+      bestCount = c;
+    }
+  }
+  if (best < 0) return null;
+  let node = 0;
+  while (region[node] !== best) node++;
+  const out = { region: best, point: nav.position(node) };
+  mainRegions.set(nav.data, out);
+  return out;
+}
 
 export class BotController implements Controller {
   readonly pawnId: PawnId;
@@ -92,6 +166,7 @@ export class BotController implements Controller {
   private readonly weapons: WeaponTable;
   private readonly weights: Partial<GoalWeights> | undefined;
   private readonly groundSpeed: number;
+  private readonly movement: Readonly<MovementConfig>;
   private seq = 0;
   private yaw = 0;
   private pitch = 0;
@@ -102,6 +177,9 @@ export class BotController implements Controller {
   private readonly visited = new Map<EntityId, Tick>();
   private readonly blacklist = new Map<EntityId | string, Tick>();
   private lastCombat: CombatOutput | null = null;
+  /** Phase offset of the view sweep, so bots do not sweep in step. */
+  private readonly sweepPhase: number;
+  private escape: Escape | null = null;
 
   constructor(options: BotOptions) {
     this.pawnId = options.pawnId;
@@ -112,6 +190,7 @@ export class BotController implements Controller {
     this.weapons = options.weapons ?? WEAPONS;
     this.weights = options.weights;
     this.groundSpeed = options.movement?.groundSpeed ?? 8.8;
+    this.movement = options.movement ?? DEFAULT_MOVEMENT;
     this.perception = new Perception({
       pawnId: this.pawnId,
       senses: this.senses,
@@ -125,6 +204,7 @@ export class BotController implements Controller {
       ...(options.planner ? { planner: options.planner } : {}),
     });
     this.combat = options.combat ?? new BasicCombat();
+    this.sweepPhase = this.rng.nextRange(0, 2 * Math.PI);
   }
 
   /** The goal being pursued, for tests and debug overlays. */
@@ -187,18 +267,26 @@ export class BotController implements Controller {
     this.lastCombat = combat;
     const fighting = combat?.move !== null && combat !== null && this.goal?.kind === 'attack';
 
-    // Navigation.
+    // Navigation. A bot stranded off the main floor walks off the edge.
+    const escape = fighting || combat ? null : this.updateEscape(tick, self);
     const destination = this.destination(target);
-    if (destination && !fighting) this.follower.setGoal(destination);
+    if (escape) {
+      if (escape.over) this.follower.clear();
+      else this.follower.setGoal(escape.edge);
+    } else if (destination && !fighting) this.follower.setGoal(destination);
     else if (!destination) this.follower.clear();
-    const step = fighting ? null : this.follower.update(tick, self, this.rng);
+    const step = fighting
+      ? null
+      : escape
+        ? this.escapeStep(tick, self, escape)
+        : this.follower.update(tick, self, this.rng);
     if (step?.status === 'unreachable' && self.grounded) {
       this.blacklistGoal(tick);
       this.nextDecisionTick = tick;
     } else if (step?.status === 'arrived') {
       if (this.arrivedTick < 0) this.arrivedTick = tick;
       this.nextDecisionTick = tick;
-      if (this.goal?.kind === 'hunt') this.perception.forget(this.goal.enemy ?? 0);
+      if (this.goal?.kind === 'hunt') this.perception.searched(this.goal.enemy ?? 0);
       // Standing at a pickup that is still there: it is out of reach from here.
       if (this.goal?.pickup !== undefined && tick - this.arrivedTick >= ARRIVAL_GRACE) {
         this.blacklistGoal(tick);
@@ -212,7 +300,9 @@ export class BotController implements Controller {
       this.yaw = combat.yaw;
       this.pitch = combat.pitch;
     } else if (step?.lookAt) {
-      this.turnToward(self, step.lookAt);
+      this.turnToward(self, step.lookAt, this.sweepOffset(tick, self, step.lookAt));
+    } else if (!fighting) {
+      this.scan(tick, self);
     }
 
     // Movement axes relative to the yaw this command carries.
@@ -260,6 +350,7 @@ export class BotController implements Controller {
   }
 
   private onRespawn(self: Readonly<PawnState>): void {
+    this.escape = null;
     this.yaw = self.yaw;
     this.pitch = self.pitch;
     this.follower.reset();
@@ -285,6 +376,7 @@ export class BotController implements Controller {
       profile: this.profile,
       target,
       targetConfidence: confidence,
+      hint: this.perception.hint(tick),
       visited: this.visited,
       isBlacklisted: (key) => this.isBlacklisted(key, tick),
       canReach: (position) => this.follower.canReach(feetOf(self), position, tick),
@@ -326,10 +418,14 @@ export class BotController implements Controller {
       }
       if (this.isBlacklisted(p.id, tick)) return false;
     }
+    if (g.kind === 'hunt' && g.enemy !== undefined) {
+      if (target && target.pawn === g.enemy) return !target.visible;
+      const h = this.perception.hintFor(g.enemy, tick);
+      return h !== null && !h.searched && (tick - h.tick) / TICK_RATE < HUNT_SECONDS;
+    }
     if (g.enemy !== undefined && g.kind !== 'retreat') {
       if (!target || target.pawn !== g.enemy) return false;
       if (g.kind === 'attack' && !target.visible) return false;
-      if (g.kind === 'hunt' && target.visible) return false;
     }
     return true;
   }
@@ -338,8 +434,9 @@ export class BotController implements Controller {
   private destination(target: EnemyMemory | null): Vec3 | null {
     const g = this.goal;
     if (!g) return null;
-    if ((g.kind === 'attack' || g.kind === 'hunt') && target)
+    if ((g.kind === 'attack' || g.kind === 'hunt') && target && target.pawn === g.enemy)
       return feetOf({ position: target.position });
+    if (g.kind === 'hunt' && g.position) return feetOf({ position: g.position });
     return g.position;
   }
 
@@ -394,6 +491,124 @@ export class BotController implements Controller {
     return fallback ?? copy(self.position);
   }
 
+  // -- Escaping dead-end regions --------------------------------------------------
+
+  /**
+   * The escape to follow this tick, if any. Only a bot with nothing better to
+   * do (roaming without a pickup) and no route to the main floor escapes; the
+   * escape ends once it lands in another region or times out.
+   */
+  private updateEscape(tick: Tick, self: Readonly<PawnState>): Escape | null {
+    const e = this.escape;
+    if (e) {
+      if (!self.grounded) return e;
+      const here = this.nav.nearest(feetOf(self));
+      const region = here >= 0 ? this.nav.data.region[here]! : OFF_MESH;
+      if (region !== e.region) {
+        this.escape = null;
+        this.nextDecisionTick = tick;
+        return null;
+      }
+      if (tick < e.until) return e;
+      this.escape = null;
+    }
+    const g = this.goal;
+    if (!self.grounded || !g || g.kind !== 'roam' || g.pickup !== undefined) return null;
+    if (tick % DECISION_INTERVAL !== 0) return null;
+    const main = mainRegionOf(this.nav);
+    if (!main) return null;
+    const feet = feetOf(self);
+    if (this.follower.canReach(feet, main.point, tick)) return null;
+    this.escape = this.pickEscape(tick, self, feet);
+    return this.escape;
+  }
+
+  /**
+   * The cheapest landing below and just outside this region: a short walk to
+   * the edge, little fall damage, a bit of chance. Landings the fall would
+   * kill us at only count when there is nothing else (stranded for the rest
+   * of the match is worse than a suicide).
+   */
+  private pickEscape(tick: Tick, self: Readonly<PawnState>, feet: Readonly<Vec3>): Escape | null {
+    const here = this.nav.nearest(feet);
+    if (here < 0) {
+      // Wedged somewhere the mesh does not reach (a rib edge): step onto the nearest node.
+      // Prefer somewhere below: a node above the feet may be a wall we cannot climb.
+      const below = { x: feet.x, y: feet.y - ESCAPE_UNSTICK_REACH, z: feet.z };
+      let near = this.nav.nearest(below, ESCAPE_UNSTICK_REACH, ESCAPE_UNSTICK_REACH);
+      if (near < 0) near = this.nav.nearest(feet, ESCAPE_UNSTICK_REACH, ESCAPE_UNSTICK_REACH);
+      if (near < 0) return null;
+      const to = this.nav.position(near);
+      const until = tick + Math.round(ESCAPE_SLACK_SECONDS * TICK_RATE);
+      return { to, edge: copy(feet), region: OFF_MESH, until, over: true };
+    }
+    const { region } = this.nav.data;
+    const own = region[here]!;
+    let best: Escape | null = null;
+    let bestCost = Infinity;
+    let bestWalk = 0;
+    const budget = self.health + self.shield - ESCAPE_HEALTH_MARGIN;
+    const g = this.movement.gravity;
+    const n = this.nav.nodeCount;
+    const stride = 3;
+    for (let i = this.rng.nextInt(stride); i < n; i += stride) {
+      if (region[i] === own) continue;
+      const p = this.nav.position(i);
+      const drop = feet.y - p.y;
+      if (drop < 1) continue;
+      const damage = fallDamage(Math.sqrt(2 * g * drop), this.movement);
+      const lethal = damage > budget ? 1000 : 0;
+      // The edge of our region above the landing; right under our floor does not count.
+      const edgeNode = this.nav.nearest({ x: p.x, y: feet.y, z: p.z }, ESCAPE_EDGE_REACH, 3);
+      if (edgeNode < 0 || region[edgeNode] !== own) continue;
+      const edge = this.nav.position(edgeNode);
+      if (horizontalDistance(edge, p) < 1.5) continue;
+      if (this.follower.inHazard(p) || this.follower.inHazard(edge)) continue;
+      const walk = horizontalDistance(edge, feet);
+      const cost = walk + 0.5 * drop + damage + lethal + this.rng.nextFloat() * 4;
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestWalk = walk;
+        best = { to: p, edge, region: own, until: 0, over: false };
+      }
+    }
+    if (!best) return null;
+    const seconds = (1.5 * bestWalk) / this.groundSpeed + ESCAPE_SLACK_SECONDS;
+    best.until = tick + Math.round(seconds * TICK_RATE);
+    return best;
+  }
+
+  /** Path to the edge node, then walk straight out past it toward the landing. */
+  private escapeStep(tick: Tick, self: Readonly<PawnState>, e: Escape): FollowStep {
+    if (!e.over) {
+      const step = this.follower.update(tick, self, this.rng);
+      const near = horizontalDistance(self.position, e.edge) < 1;
+      if (!near && step.status === 'unreachable') {
+        this.escape = null;
+        return step;
+      }
+      if (!near && step.status !== 'arrived') return step;
+      e.over = true;
+      this.follower.clear();
+    }
+    // Step off just fast enough to carry over the gap during the fall: at a
+    // full run the bot sails past small ledges into worse drops.
+    if (!self.grounded)
+      return { move: null, lookAt: e.to, status: 'moving', jump: false, dodge: null };
+    const dx = e.to.x - self.position.x;
+    const dz = e.to.z - self.position.z;
+    const len = Math.hypot(dx, dz);
+    const fall = Math.sqrt((2 * Math.max(0.5, e.edge.y - e.to.y)) / this.movement.gravity);
+    const scale = Math.min(1, Math.max(0.15, len / Math.max(fall, 0.1) / this.groundSpeed));
+    const move = len > 1e-3 ? { x: (dx / len) * scale, y: 0, z: (dz / len) * scale } : null;
+    return { move, lookAt: e.to, status: 'moving', jump: false, dodge: null };
+  }
+
+  /** Debug: where the bot is escaping to, if it is stranded. */
+  get escapeTarget(): Readonly<Vec3> | null {
+    return this.escape?.to ?? null;
+  }
+
   // -- Helpers ------------------------------------------------------------------
 
   private findSelf(state: Readonly<WorldState>): PawnState | undefined {
@@ -405,11 +620,45 @@ export class BotController implements Controller {
     return this.follower.canStep(self, dir);
   }
 
-  private turnToward(self: Readonly<PawnState>, point: Readonly<Vec3>): void {
-    const dx = point.x - self.position.x;
-    const dz = point.z - self.position.z;
-    if (Math.hypot(dx, dz) < 1e-3) return;
-    const wanted = Math.atan2(-dx, -dz);
+  /**
+   * Yaw offset from the path direction toward `lookAt`: a side-to-side sweep,
+   * leaning toward the latest hint of an enemy while it is fresh.
+   */
+  private sweepOffset(tick: Tick, self: Readonly<PawnState>, lookAt: Readonly<Vec3>): number {
+    const t = tick / TICK_RATE;
+    let offset = SWEEP_AMPLITUDE * Math.sin((2 * Math.PI * t) / SWEEP_PERIOD + this.sweepPhase);
+    const hint = this.perception.hint(tick);
+    if (hint && (tick - hint.tick) / TICK_RATE < SWEEP_HINT_SECONDS) {
+      const pathYaw = yawToward(self.position, lookAt);
+      const hintYaw = yawToward(self.position, hint.position);
+      if (pathYaw !== null && hintYaw !== null) {
+        const lean = wrapAngle(hintYaw - pathYaw);
+        offset += Math.max(-SWEEP_HINT_LEAN, Math.min(SWEEP_HINT_LEAN, lean));
+      }
+    }
+    return offset;
+  }
+
+  /** Nowhere to look along a path: turn slowly toward a fresh hint, else keep turning. */
+  private scan(tick: Tick, self: Readonly<PawnState>): void {
+    const hint = this.perception.hint(tick);
+    const hintYaw =
+      hint && (tick - hint.tick) / TICK_RATE < SWEEP_HINT_SECONDS
+        ? yawToward(self.position, hint.position)
+        : null;
+    if (hintYaw !== null && Math.abs(wrapAngle(hintYaw - this.yaw)) > 0.2) {
+      const max = SCAN_RATE / TICK_RATE;
+      this.yaw = wrapAngle(this.yaw + Math.max(-max, Math.min(max, wrapAngle(hintYaw - this.yaw))));
+    } else {
+      this.yaw = wrapAngle(this.yaw + SCAN_RATE / TICK_RATE);
+    }
+    this.pitch += (0 - this.pitch) * 0.2;
+  }
+
+  private turnToward(self: Readonly<PawnState>, point: Readonly<Vec3>, offset = 0): void {
+    const base = yawToward(self.position, point);
+    if (base === null) return;
+    const wanted = base + offset;
     const delta = wrapAngle(wanted - this.yaw);
     const max = PATH_TURN_RATE / TICK_RATE;
     this.yaw = wrapAngle(this.yaw + Math.max(-max, Math.min(max, delta)));
@@ -420,6 +669,14 @@ export class BotController implements Controller {
   get lastCombatOutput(): Readonly<CombatOutput> | null {
     return this.lastCombat;
   }
+}
+
+/** Yaw that looks from `from` toward `to` horizontally (0 looks down −z), or null when on top. */
+export function yawToward(from: Readonly<Vec3>, to: Readonly<Vec3>): number | null {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  if (Math.hypot(dx, dz) < 1e-3) return null;
+  return Math.atan2(-dx, -dz);
 }
 
 /** Dodge bit whose direction (relative to `yaw`) best matches `dir`. */

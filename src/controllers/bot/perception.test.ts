@@ -8,7 +8,7 @@ import {
   type Vec3,
   type WorldState,
 } from '../../sim/types';
-import { Perception } from './perception';
+import { CUE_RANGE, GUNFIRE_RANGE, HINT_SECONDS, Perception } from './perception';
 import { skillProfile } from './skill';
 import type { BotSenses } from './types';
 
@@ -124,7 +124,7 @@ describe('perception', () => {
     expect(p.target(2, me)?.pawn).toBe(3);
   });
 
-  it('hears weapon fire behind it within hearing range', () => {
+  it('hears weapon fire behind it within the gunfire range', () => {
     const p = new Perception({ pawnId: 1, senses: senses(() => false), profile, interval: 1 });
     const shooter = pawn(2, v(0, 0.9, 15));
     const s = state(1, [me, shooter]);
@@ -144,7 +144,7 @@ describe('perception', () => {
     expect(m.source).toBe('sound');
     expect(m.visible).toBe(false);
     expect(m.position).toEqual(shooter.position);
-    const silent = pawn(3, v(0, 0.9, profile.hearingRange + 10));
+    const silent = pawn(3, v(0, 0.9, profile.hearingRange * GUNFIRE_RANGE + 10));
     p.hear(1, me, [{ ...shot, pawn: 3, origin: silent.position }], state(1, [me, shooter, silent]));
     expect(p.get(3)).toBeUndefined();
   });
@@ -169,5 +169,77 @@ describe('perception', () => {
     p.update(1, me, state(1, [me, owner, rocket]));
     expect(p.get(2)?.source).toBe('sound');
     expect(p.get(2)?.position).toEqual(owner.position);
+  });
+
+  it('keeps a hint past the memory window and a searched hunt, until the enemy dies', () => {
+    let wall = false;
+    const p = new Perception({ pawnId: 1, senses: senses(() => wall), profile, interval: 1 });
+    const enemy = pawn(2, v(5, 0.9, -20));
+    p.update(10, me, state(10, [me, enemy]));
+    wall = true;
+    const later = 10 + profile.memorySeconds * TICK_RATE + 30;
+    p.update(later, me, state(later, [me, enemy]));
+    expect(p.get(2)).toBeUndefined();
+    const h = p.hint(later)!;
+    expect(h.pawn).toBe(2);
+    expect(h.source).toBe('sight');
+    expect(h.position).toEqual(v(5, 0.9, -20));
+    p.searched(2);
+    expect(p.hint(later)?.searched).toBe(true);
+    expect(p.hint(10 + HINT_SECONDS * TICK_RATE + 1)).toBeNull();
+    p.update(later + 1, me, state(later + 1, [me, pawn(2, v(5, 0.9, -20), { alive: false })]));
+    expect(p.hint(later + 1)).toBeNull();
+  });
+
+  it('learns where an unseen shooter is when hit, and keeps the killer as a hint after dying', () => {
+    const p = new Perception({ pawnId: 1, senses: senses(() => true), profile, interval: 1 });
+    const sniper = pawn(2, v(0, 0.9, 200));
+    const s = state(1, [me, sniper]);
+    p.update(1, me, s);
+    const hit: SimEvent = {
+      type: 'damage',
+      tick: 1,
+      target: 1,
+      instigator: 2,
+      amount: 30,
+      damageType: 'sniper',
+      momentum: v(0, 0, -1),
+    };
+    p.hear(1, me, [hit], s);
+    expect(p.get(2)?.source).toBe('sound');
+    const dead = { ...me, alive: false };
+    const death: SimEvent = {
+      type: 'death',
+      tick: 2,
+      victim: 1,
+      killer: 2,
+      damageType: 'sniper',
+      weapon: 'sniper',
+    };
+    p.clear();
+    p.hear(2, dead, [death], state(2, [dead, sniper]));
+    expect(p.get(2)).toBeUndefined();
+    expect(p.hint(2)?.pawn).toBe(2);
+    expect(p.hint(2)?.tick).toBe(2);
+  });
+
+  it('hears respawns and pickups within the cue range', () => {
+    const p = new Perception({ pawnId: 1, senses: senses(() => true), profile, interval: 1 });
+    const reach = profile.hearingRange * CUE_RANGE;
+    const near = pawn(2, v(0, 0.9, reach - 2));
+    const far = pawn(3, v(0, 0.9, reach + 5));
+    const s = state(1, [me, near, far]);
+    const pose = (q: PawnState) => ({ position: q.position, yaw: 0, pitch: 0 });
+    p.hear(
+      1,
+      me,
+      [
+        { type: 'respawn', tick: 1, pawn: 2, pose: pose(near) },
+        { type: 'pickupTaken', tick: 1, pawn: 3, pickup: 7, pickupType: 'healthVial' },
+      ],
+      s,
+    );
+    expect(p.get(2)?.source).toBe('sound');
+    expect(p.get(3)).toBeUndefined();
   });
 });

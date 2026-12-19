@@ -9,6 +9,11 @@
  *   projectiles in the snapshot count as noise too.
  * - Memory: last-known position and velocity per enemy; confidence decays to
  *   0 over `memorySeconds` after the last sighting or sound.
+ * - Hints (P35): a longer-lived "where was it last" per enemy that outlives
+ *   the memory window, own deaths and hunt arrivals, so goal selection can
+ *   keep hunting and pull roaming toward the fight. Being hit, a death, a
+ *   respawn or a pickup taken within earshot also leave hints; gunfire and
+ *   pads carry farther than footsteps.
  */
 import { NO_ENTITY, TICK_RATE } from '../../sim/types';
 import type {
@@ -39,6 +44,17 @@ export interface EnemyMemory {
   source: 'sight' | 'sound';
 }
 
+/** Where an enemy was last seen or heard, kept for `HINT_SECONDS`. */
+export interface EnemyHint {
+  pawn: PawnId;
+  position: Vec3;
+  velocity: Vec3;
+  tick: Tick;
+  source: 'sight' | 'sound';
+  /** A hunt reached this spot and found nobody. */
+  searched: boolean;
+}
+
 export interface PerceptionOptions {
   pawnId: PawnId;
   senses: BotSenses;
@@ -50,7 +66,13 @@ export interface PerceptionOptions {
 }
 
 /** Footsteps carry this fraction of the hearing radius. */
-const FOOTSTEP_RANGE = 0.4;
+const FOOTSTEP_RANGE = 0.6;
+/** Gunfire carries this multiple of the hearing radius. */
+export const GUNFIRE_RANGE = 2;
+/** Jump pads, landings, dodges, pickups and respawns carry this multiple. */
+export const CUE_RANGE = 1.5;
+/** Seconds a hint is kept after the last sighting or sound. */
+export const HINT_SECONDS = 30;
 
 export class Perception {
   readonly pawnId: PawnId;
@@ -59,6 +81,7 @@ export class Perception {
   private readonly interval: number;
   private readonly phase: number;
   private readonly memories = new Map<PawnId, EnemyMemory>();
+  private readonly hints = new Map<PawnId, EnemyHint>();
   /** Projectiles already treated as noise. */
   private readonly knownProjectiles = new Set<EntityId>();
 
@@ -108,9 +131,38 @@ export class Perception {
     this.memories.delete(pawn);
   }
 
+  /** A hunt reached the spot: drop the memory and mark the hint searched. */
+  searched(pawn: PawnId): void {
+    this.memories.delete(pawn);
+    const h = this.hints.get(pawn);
+    if (h) h.searched = true;
+  }
+
+  /** Own death: short-term memory goes, hints stay (the killer is still around there). */
   clear(): void {
     this.memories.clear();
     this.knownProjectiles.clear();
+  }
+
+  /** The freshest hint no older than `HINT_SECONDS`, searched ones included. */
+  hint(tick: Tick): EnemyHint | null {
+    let best: EnemyHint | null = null;
+    for (const h of this.hints.values()) {
+      if (tick - h.tick > HINT_SECONDS * TICK_RATE) continue;
+      if (!best || h.tick > best.tick) best = h;
+    }
+    return best;
+  }
+
+  /** The hint for one enemy, if it is still fresh. */
+  hintFor(pawn: PawnId, tick: Tick): EnemyHint | null {
+    const h = this.hints.get(pawn);
+    return h && tick - h.tick <= HINT_SECONDS * TICK_RATE ? h : null;
+  }
+
+  /** Seconds since `h` was last updated. */
+  static age(h: Readonly<EnemyHint>, tick: Tick): number {
+    return (tick - h.tick) / TICK_RATE;
   }
 
   /** One tick: forget the dead, run vision when due, listen for new projectiles, decay. */
@@ -120,12 +172,17 @@ export class Perception {
       if (e.kind === 'pawn' && e.id !== self.id && e.alive) enemies.set(e.id, e);
     }
     for (const id of this.memories.keys()) if (!enemies.has(id)) this.memories.delete(id);
+    for (const id of this.hints.keys()) if (!enemies.has(id)) this.hints.delete(id);
 
     if ((tick + this.phase) % this.interval === 0) this.look(tick, self, enemies);
     this.listenToProjectiles(tick, self, state, enemies);
 
     for (const [id, m] of this.memories) {
+      if (m.visible) this.setHint(m.pawn, m.position, m.velocity, m.tick, 'sight');
       if (this.confidence(m, tick) <= 0) this.memories.delete(id);
+    }
+    for (const [id, h] of this.hints) {
+      if (tick - h.tick > HINT_SECONDS * TICK_RATE) this.hints.delete(id);
     }
   }
 
@@ -136,25 +193,45 @@ export class Perception {
     events: readonly SimEvent[],
     state: Readonly<WorldState>,
   ): void {
-    if (!self.alive) return;
     const range = this.profile.hearingRange;
     for (const ev of events) {
+      // Being hit or killed tells where the shooter is, whatever the range.
+      if (ev.type === 'damage' && ev.target === self.id && ev.instigator !== self.id) {
+        const other = this.findPawn(state, ev.instigator);
+        if (other?.alive) {
+          if (self.alive) this.noise(tick, other);
+          else this.setHint(other.id, other.position, other.velocity, tick, 'sound');
+        }
+        continue;
+      }
+      if (ev.type === 'death' && ev.victim === self.id && ev.killer !== self.id) {
+        const other = this.findPawn(state, ev.killer);
+        if (other?.alive) this.setHint(other.id, other.position, other.velocity, tick, 'sound');
+        continue;
+      }
+      if (!self.alive) continue;
       let pawn: PawnId;
       let at: Vec3 | undefined;
-      let reach = range;
+      let reach = range * CUE_RANGE;
       switch (ev.type) {
         case 'shotFired':
           pawn = ev.pawn;
           at = ev.origin;
+          reach = range * GUNFIRE_RANGE;
           break;
         case 'footstep':
           pawn = ev.pawn;
           at = ev.position;
           reach = range * FOOTSTEP_RANGE;
           break;
+        case 'respawn':
+          pawn = ev.pawn;
+          at = ev.pose.position;
+          break;
         case 'jumpPad':
         case 'land':
         case 'dodge':
+        case 'pickupTaken':
           pawn = ev.pawn;
           break;
         default:
@@ -237,10 +314,30 @@ export class Perception {
     for (const id of this.knownProjectiles) if (!present.has(id)) this.knownProjectiles.delete(id);
   }
 
+  private setHint(
+    pawn: PawnId,
+    position: Readonly<Vec3>,
+    velocity: Readonly<Vec3>,
+    tick: Tick,
+    source: EnemyHint['source'],
+  ): void {
+    const h = this.hints.get(pawn);
+    if (h && h.tick > tick) return;
+    this.hints.set(pawn, {
+      pawn,
+      position: copy(position),
+      velocity: copy(velocity),
+      tick,
+      source,
+      searched: false,
+    });
+  }
+
   /** Record a sound from `other` at its current position without marking it visible. */
   private noise(tick: Tick, other: Readonly<PawnState>): void {
     const m = this.memories.get(other.id);
     if (m?.visible) return;
+    this.setHint(other.id, other.position, other.velocity, tick, 'sound');
     if (m) {
       m.position = copy(other.position);
       m.velocity = copy(other.velocity);

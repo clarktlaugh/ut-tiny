@@ -14,6 +14,11 @@
  * | Camp Redeemer | Redeemer about to respawn, skill ≥ Adept                    |
  * | Roam          | default: high-value pickups weighted by distance and visits |
  * | Retreat       | low health and a stronger enemy                             |
+ *
+ * P35: hunting also runs on the perception hint (last seen or heard, up to
+ * `HUNT_SECONDS` old) after the short memory has faded, scoring higher just
+ * after a sighting; roaming prefers pickups near the hint so bots drift
+ * toward the fight instead of away from it.
  */
 import type { WeaponTable } from '../../sim/inventory';
 import { ammoOf, bestWeapon, owns } from '../../sim/inventory';
@@ -29,7 +34,7 @@ import {
   type WorldState,
 } from '../../sim/types';
 import { travelDistance } from './math';
-import type { EnemyMemory } from './perception';
+import type { EnemyHint, EnemyMemory } from './perception';
 import type { SkillProfile } from './skill';
 import type { BotSenses } from './types';
 
@@ -78,6 +83,17 @@ export const VISIT_MEMORY_SECONDS = 25;
 export const PICKUP_HALF_DISTANCE = 25;
 /** Redeemer camping starts this many seconds before it returns. */
 export const CAMP_SECONDS = 15;
+/** A hint this old or younger can still be hunted, s. */
+export const HUNT_SECONDS = 12;
+/** Hunt bonus while a sighting is this recent, s. */
+export const RECENT_SIGHTING_SECONDS = 5;
+export const RECENT_SIGHTING_BONUS = 0.15;
+/** How strongly a fresh hint pulls roaming toward pickups near it. */
+export const ROAM_PULL = 3;
+/** Distance from the hint at which the roam pull halves, m. */
+export const ROAM_PULL_DISTANCE = 20;
+/** Hints older than this no longer pull roaming, s. */
+export const ROAM_PULL_SECONDS = 30;
 
 export type PickupCategory = 'weapon' | 'health' | 'shield' | 'ammo' | 'power';
 
@@ -103,6 +119,8 @@ export interface GoalContext {
   target: EnemyMemory | null;
   /** 0..1 confidence in `target`. */
   targetConfidence: number;
+  /** Longer-lived last seen or heard position of an enemy, from perception. */
+  hint?: Readonly<EnemyHint> | null;
   /** Tick each pickup entity was last taken by this bot. */
   visited: ReadonlyMap<EntityId, Tick>;
   /** Pickups and enemies to ignore for now (unreachable, failed). */
@@ -231,6 +249,8 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
     options.find((o) => o.category === category);
 
   const target = ctx.target;
+  const hint = ctx.hint ?? null;
+  const hintAge = hint ? (ctx.tick - hint.tick) / TICK_RATE : Infinity;
   const enemyBlocked = target ? ctx.isBlacklisted(`enemy:${target.pawn}`) : true;
   const usable = bestWeapon(ctx.self, ctx.weapons) !== null;
   let advantage = 0.5;
@@ -249,9 +269,14 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
         position: target.position,
       });
     } else if (!target.visible && ctx.targetConfidence > 0 && usable) {
+      const recent = hint?.pawn === target.pawn && hintAge < RECENT_SIGHTING_SECONDS;
       goals.push({
         kind: 'hunt',
-        score: w.hunt * (0.4 + 0.5 * ctx.targetConfidence),
+        score:
+          w.hunt *
+          (0.4 +
+            0.5 * ctx.targetConfidence +
+            (recent && hint?.source === 'sight' ? RECENT_SIGHTING_BONUS : 0)),
         enemy: target.pawn,
         position: target.position,
       });
@@ -268,6 +293,26 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
         });
       }
     }
+  }
+
+  // Hunt the hint once the short memory is gone (or names someone else).
+  const hunting = goals.some((g) => g.kind === 'hunt' || g.kind === 'attack');
+  if (
+    !hunting &&
+    usable &&
+    hint &&
+    !hint.searched &&
+    hintAge < HUNT_SECONDS &&
+    !ctx.isBlacklisted(`enemy:${hint.pawn}`)
+  ) {
+    const fresh = 1 - hintAge / HUNT_SECONDS;
+    const recent = hint.source === 'sight' && hintAge < RECENT_SIGHTING_SECONDS;
+    goals.push({
+      kind: 'hunt',
+      score: w.hunt * (0.35 + 0.5 * fresh + (recent ? RECENT_SIGHTING_BONUS : 0)),
+      enemy: hint.pawn,
+      position: { ...hint.position },
+    });
   }
 
   const held = (kind: GoalKind, except: EntityId | undefined): PickupOption | undefined => {
@@ -308,7 +353,7 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
     }
   }
 
-  const roamTo = options[0];
+  const roamTo = roamTarget(options, hint, hintAge);
   if (w.roam > 0) {
     goals.push({
       kind: 'roam',
@@ -329,6 +374,30 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
 
   goals.sort((a, b) => b.score - a.score);
   return goals;
+}
+
+/**
+ * The pickup to roam to: the best-rated one, each weighted up by how close it
+ * lies to a fresh hint of an enemy.
+ */
+export function roamTarget(
+  options: readonly PickupOption[],
+  hint: Readonly<EnemyHint> | null,
+  hintAge: number,
+): PickupOption | undefined {
+  if (!hint || hintAge >= ROAM_PULL_SECONDS) return options[0];
+  const fresh = 1 - hintAge / ROAM_PULL_SECONDS;
+  let best: PickupOption | undefined;
+  let bestKey = -Infinity;
+  for (const o of options) {
+    const d = travelDistance(o.pickup.position, hint.position);
+    const key = o.score * (1 + (ROAM_PULL * fresh) / (1 + d / ROAM_PULL_DISTANCE));
+    if (key > bestKey) {
+      bestKey = key;
+      best = o;
+    }
+  }
+  return best;
 }
 
 /** True when two goals are the same thing (kind and target). */
