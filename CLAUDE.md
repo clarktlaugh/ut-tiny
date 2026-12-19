@@ -20,11 +20,17 @@ Three.js, Rapier, Vitest), hosted on Netlify.
   merge conflict. GitHub skips CI on a conflicted PR.
 - Merge `origin/main` into your branch right before pushing.
 - When your PR merges, close its issue if it is still open (auto-merge does not).
-- **Sign-off means a playable demo on Netlify that works on a phone.** Every demo
-  must also run under `npm run dev` and `npm run preview`. Never add a page that
+- **Hands-off mode** (`docs/DESIGN.md` §18.9): no PR waits for the user. Demo
+  packets still ship a playable demo on Netlify that works on a phone, proven by
+  the preview smoke check. Every demo must also run under `npm run dev` and
+  `npm run preview`. Never add a page that
   only exists on the dev server: Netlify only serves pages in the production
   build. Follow `docs/DESIGN.md` §18.8 and the Worker section of
   `docs/AUTOMATION.md`.
+
+- GitHub access is the `gh api` REST interface only: GraphQL and `gh pr`/`gh issue`
+  porcelain are refused, and the `mcp__github__*` tools are retired.
+  `subscribe_pr_activity` still works for watching your PR.
 
 ## Where the plan is
 
