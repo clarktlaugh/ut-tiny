@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ut-tiny cam overlays (dev fixture)</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #101418;
+      }
+      canvas {
+        display: block;
+        width: 100vw;
+        height: 100vh;
+      }
+      #overlay {
+        position: fixed;
+        inset: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Dev-server fixture for the cam overlay screenshots (like src/render/hud/demo.html):
+      the laundry room from a fixed camera under one overlay state, chosen by ?case=.
+      Not a hub demo and not part of the production build; the overlays ship in the
+      M4 arsenal sandbox (P49).
+    -->
+    <canvas id="feed"></canvas>
+    <div id="overlay"></div>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>

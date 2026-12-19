@@ -5,16 +5,19 @@
  * `createClient` builds a `World` (P29) unless one is given, runs it in a
  * `LocalSession`, takes the local player's input from `PlayerController`
  * (keyboard and mouse with pointer lock) or, on touch devices, the P27 touch
- * controls, mirrors the world with `SceneView`, resolves the view target,
- * draws the first-person view model and plays audio from the tick events. It
- * handles resize, pause on blur and audio resume on the first gesture.
+ * controls, mirrors the world with `SceneView`, resolves the view target
+ * (`ViewTargetController`: pawn eyes, translocator disc cam, Redeemer nose
+ * cam, §5.1), draws the first-person view model and the picture-in-picture
+ * body view while on the disc cam, moves the audio listener with the view
+ * target and plays audio from the tick events. It handles resize, pause on
+ * blur and audio resume on the first gesture.
  *
  * Extra layers (FX, HUD, overlays, debug panels) mount through `use(plugin)`
  * without editing the shell; see `plugins.ts` for FX and HUD adapters.
  */
-import { PCFShadowMap, WebGLRenderer, type PerspectiveCamera, type Scene } from 'three';
+import { Object3D, PCFShadowMap, PerspectiveCamera, WebGLRenderer, type Scene } from 'three';
 import { AudioSystem, ThreeAudioBackend, resumeOnGesture, type AudioBackend } from '../audio';
-import { SettingsStore } from '../app/settings';
+import { SettingsStore, type QualityPreset } from '../app/settings';
 import { PlayerController } from '../controllers/player/playerController';
 import { attachPlayerInput, type PlayerInputBinding } from '../controllers/player/pointerLock';
 import { TouchController } from '../controllers/touch/touchController';
@@ -26,6 +29,7 @@ import { WEAPONS } from '../data/weapons';
 import { LAUNDRY_ROOM } from '../maps/laundry-room';
 import { LoopbackTransport } from '../net/loopback';
 import type { Unsubscribe } from '../net/transport';
+import type { Rect } from '../render/overlays/layout';
 import { SceneView } from '../render/scene/sceneView';
 import type { ViewTarget, ViewTargetResolver, ViewTargetSettings } from '../render/viewTarget';
 import { ViewModel, type ViewModelRenderer } from '../render/viewmodel/viewModel';
@@ -46,9 +50,11 @@ import type {
 } from '../sim/types';
 import {
   DEFAULT_VIEW_TARGET_SETTINGS,
-  DefaultViewTargetResolver,
-  cameraPoseFor,
+  IDLE_CAM_STATUS,
+  ViewTargetController,
+  bodyEyePose,
   findPawn,
+  type CamStatus,
 } from './viewTarget';
 import { cameraFov, defaultPixelRatio, wantsTouch } from './viewport';
 
@@ -67,6 +73,10 @@ export interface ClientRenderer extends ViewModelRenderer {
   setPixelRatio(ratio: number): void;
   setSize(width: number, height: number, updateStyle?: boolean): void;
   dispose(): void;
+  /** Scissored sub-view, used for the picture-in-picture body view when all three exist. */
+  setViewport?(x: number, y: number, width: number, height: number): void;
+  setScissor?(x: number, y: number, width: number, height: number): void;
+  setScissorTest?(enabled: boolean): void;
 }
 
 /** Something that can be shown above the canvas (the touch controls). */
@@ -89,6 +99,8 @@ export interface ClientFrame {
   readonly target: Readonly<ViewTarget>;
   readonly pose: Readonly<Pose>;
   readonly camera: PerspectiveCamera;
+  /** Remote-view status for the cam overlays (launch clock, static burst, body damage, PiP rect). */
+  readonly cam: Readonly<CamStatus>;
 }
 
 /**
@@ -185,6 +197,12 @@ export interface Client {
   readonly pointer: PlayerInputBinding | null;
   /** The view target of the last frame. */
   readonly target: Readonly<ViewTarget> | null;
+  /** Remote-view status of the last frame. */
+  readonly cam: Readonly<CamStatus>;
+  /** Where the audio listener sat on the last frame (the camera, or the body on the disc cam). */
+  readonly listenerPose: Readonly<Pose> | null;
+  /** View-target settings in force (PiP follows the quality preset unless overridden). */
+  readonly viewTargetSettings: Readonly<ViewTargetSettings>;
   /** Resolves after the first frame is drawn. */
   readonly firstFrame: Promise<void>;
   /** Mount a layer. Returns a function that removes it (and calls its `dispose`). */
@@ -251,15 +269,23 @@ class ClientImpl implements Client {
   private readonly win: ClientWindow | undefined;
   private readonly options: ClientOptions;
   private readonly plugins = new Set<ClientPlugin>();
-  private readonly resolver: ViewTargetResolver;
-  private readonly vtSettings: Readonly<ViewTargetSettings>;
+  private readonly viewTarget: ViewTargetController;
+  private vtSettings: Readonly<ViewTargetSettings>;
   private readonly cleanups: (() => void)[] = [];
   private readonly ownsRenderer: boolean;
+  /** Parent of the audio listener; follows the camera or the body (§5.1 listener rule). */
+  private readonly listenerRig = new Object3D();
+  private readonly pipCamera = new PerspectiveCamera(75, 16 / 9, 0.05, 2000);
+  /** Mesh of the entity the camera is attached to, hidden so it does not fill the view. */
+  private hiddenTarget: Object3D | null = null;
+  private size: [number, number] = [1, 1];
   private prev: Readonly<WorldState> | null = null;
   private curr: Readonly<WorldState>;
   private pose: Pose | null = null;
   private lastFrameMs: number | null = null;
   private currentTarget: Readonly<ViewTarget> | null = null;
+  private camStatus: Readonly<CamStatus> = IDLE_CAM_STATUS;
+  private listener: Pose | null = null;
   private resolveFirstFrame!: () => void;
   private framesDrawn = 0;
   private disposed = false;
@@ -270,8 +296,16 @@ class ClientImpl implements Client {
     this.win = options.window ?? globalWindow();
     const doc = options.document ?? globalDocument();
     this.settings = options.settings ?? new SettingsStore();
-    this.resolver = options.viewTargetResolver ?? new DefaultViewTargetResolver();
-    this.vtSettings = options.viewTargetSettings ?? DEFAULT_VIEW_TARGET_SETTINGS;
+    this.viewTarget = new ViewTargetController(options.viewTargetResolver);
+    this.vtSettings = viewTargetSettingsFor(options, this.settings.get().quality);
+    this.cleanups.push(
+      this.settings.subscribe((s) => {
+        this.vtSettings = viewTargetSettingsFor(options, s.quality);
+      }),
+    );
+    this.listenerRig.name = 'listener';
+    this.listenerRig.rotation.order = 'YXZ';
+    this.pipCamera.rotation.order = 'YXZ';
     this.firstFrame = new Promise((resolve) => {
       this.resolveFirstFrame = resolve;
     });
@@ -373,6 +407,18 @@ class ClientImpl implements Client {
     return this.currentTarget;
   }
 
+  get cam(): Readonly<CamStatus> {
+    return this.camStatus;
+  }
+
+  get listenerPose(): Readonly<Pose> | null {
+    return this.listener;
+  }
+
+  get viewTargetSettings(): Readonly<ViewTargetSettings> {
+    return this.vtSettings;
+  }
+
   use(plugin: ClientPlugin): Unsubscribe {
     if (this.disposed) return () => {};
     this.plugins.add(plugin);
@@ -385,6 +431,7 @@ class ClientImpl implements Client {
   resize(): void {
     if (this.disposed) return;
     const [w, h] = this.measure();
+    this.size = [w, h];
     const s = this.settings.get();
     const ratio = this.options.pixelRatio
       ? this.options.pixelRatio()
@@ -449,7 +496,9 @@ class ClientImpl implements Client {
     } else {
       try {
         const three = new ThreeAudioBackend();
-        this.view.camera.add(three.listener);
+        // The listener rides a rig the frame places at the camera or at the body (§5.1).
+        this.listenerRig.add(three.listener);
+        this.view.scene.add(this.listenerRig);
         this.view.scene.add(three.root);
         backend = three;
       } catch {
@@ -471,7 +520,16 @@ class ClientImpl implements Client {
     this.curr = state;
     this.view.handleEvents(events);
     this.viewModel.handleEvents(events, this.localPawn);
+    this.viewTarget.handleEvents(events, state, this.localPawn);
     this.audio?.handleTick(events, state, this.localPawn);
+    for (const e of events) {
+      // Arriving by translocator faces the way the sim chose (along the disc's flight from the
+      // cam, unchanged otherwise); the controller sends absolute angles, so re-base its look.
+      if (e.type === 'teleport' && e.pawn === this.localPawn) {
+        const pawn = findPawn(state, this.localPawn);
+        if (pawn) this.player.setView(pawn.yaw, pawn.pitch);
+      }
+    }
     for (const p of [...this.plugins]) p.tick?.(events, state);
   }
 
@@ -480,22 +538,42 @@ class ClientImpl implements Client {
     const dt = this.lastFrameMs === null ? 0 : Math.min(0.1, (now - this.lastFrameMs) / 1000);
     this.lastFrameMs = now;
     const state = this.curr;
+    const [width, height] = this.size;
 
     this.view.sync(this.prev, state, alpha);
     const pawn = findPawn(state, this.localPawn);
-    const target = this.resolver.resolve(state, this.localPawn, this.vtSettings);
+    const result = this.viewTarget.frame({
+      state,
+      localPawn: this.localPawn,
+      dt,
+      look: this.player.view,
+      positionOf: (id) => this.view.objectFor(id)?.position,
+      width,
+      height,
+      settings: this.vtSettings,
+    });
+    const { target } = result;
     this.currentTarget = target;
+    this.camStatus = result.status;
+    if (result.look) this.player.setView(result.look.yaw, result.look.pitch);
 
     // Hide our own body while looking through its eyes; show it from the disc or warhead.
     const body = this.view.objectFor(this.localPawn);
     if (body) body.visible = target.kind !== 'pawn';
+    // Hide the disc or warhead the camera sits in, so its mesh does not fill the view.
+    const attached =
+      target.kind === 'disc' || target.kind === 'warhead'
+        ? (this.view.objectFor(target.entityId) ?? null)
+        : null;
+    if (this.hiddenTarget && this.hiddenTarget !== attached) this.hiddenTarget.visible = true;
+    if (attached) attached.visible = false;
+    this.hiddenTarget = attached;
 
-    const look = this.player.view;
-    const position = this.view.objectFor(target.entityId)?.position;
-    const pose = cameraPoseFor({ target, state, position, look, previous: this.pose }) ??
-      this.pose ?? { ...this.view.defaultPose() };
+    const pose = result.pose ?? this.pose ?? { ...this.view.defaultPose() };
     this.pose = { position: { ...pose.position }, yaw: pose.yaw, pitch: pose.pitch };
     this.view.setCameraPose(this.pose);
+    this.listener = result.listener ?? this.pose;
+    placeObject(this.listenerRig, this.listener);
 
     const frame: ClientFrame = {
       dt,
@@ -507,15 +585,69 @@ class ClientImpl implements Client {
       target,
       pose: this.pose,
       camera: this.view.camera,
+      cam: this.camStatus,
     };
     for (const p of [...this.plugins]) p.frame?.(frame);
 
     this.viewModel.update(pawn, dt, target.showViewModel);
     this.renderer.autoClear = true;
     this.renderer.render(this.view.scene, this.view.camera);
+    if (result.status.pip && pawn) this.renderPip(result.status.pip, pawn, body, attached);
     this.viewModel.render(this.renderer);
     for (const p of [...this.plugins]) p.afterRender?.(frame);
 
     if (this.framesDrawn++ === 0) this.resolveFirstFrame();
   }
+
+  /**
+   * Picture-in-picture body view (§5.1, §8.3): the scene from the body's eyes,
+   * drawn into a scissored corner of the canvas after the main pass. Needs a
+   * renderer with viewport and scissor control; otherwise the overlay shows
+   * only the body's health bar.
+   */
+  private renderPip(
+    rect: Rect,
+    pawn: Readonly<PawnState>,
+    body: Object3D | undefined,
+    attached: Object3D | null,
+  ): void {
+    const r = this.renderer;
+    if (!r.setViewport || !r.setScissor || !r.setScissorTest || !pawn.alive) return;
+    const [width, height] = this.size;
+    const cam = this.pipCamera;
+    cam.aspect = rect.width / Math.max(1, rect.height);
+    cam.fov = cameraFov(this.settings.get().fov, cam.aspect);
+    cam.updateProjectionMatrix();
+    placeObject(cam, bodyEyePose(pawn, body?.position));
+    cam.updateMatrixWorld();
+
+    // From the body you see the disc, not yourself.
+    if (body) body.visible = false;
+    if (attached) attached.visible = true;
+    const y = height - rect.y - rect.height;
+    r.setScissorTest(true);
+    r.setViewport(rect.x, y, rect.width, rect.height);
+    r.setScissor(rect.x, y, rect.width, rect.height);
+    r.render(this.view.scene, cam);
+    r.setScissorTest(false);
+    r.setViewport(0, 0, width, height);
+    r.setScissor(0, 0, width, height);
+    if (body) body.visible = true;
+    if (attached) attached.visible = false;
+  }
+}
+
+/** PiP follows the quality preset (medium and above, §5.1) unless the caller fixed the settings. */
+function viewTargetSettingsFor(
+  options: ClientOptions,
+  quality: QualityPreset,
+): Readonly<ViewTargetSettings> {
+  if (options.viewTargetSettings) return options.viewTargetSettings;
+  return { ...DEFAULT_VIEW_TARGET_SETTINGS, allowPip: quality !== 'low' };
+}
+
+/** Put an object at a pose, yaw about Y then pitch about X (the camera convention). */
+function placeObject(object: Object3D, pose: Readonly<Pose>): void {
+  object.position.set(pose.position.x, pose.position.y, pose.position.z);
+  object.rotation.set(pose.pitch, pose.yaw, 0);
 }
