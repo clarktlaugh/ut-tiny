@@ -4,6 +4,7 @@ import {
   NO_ENTITY,
   TICK_RATE,
   type EntityState,
+  type MineState,
   type PawnState,
   type PickupState,
   type Vec3,
@@ -11,9 +12,14 @@ import {
 } from '../../sim/types';
 import {
   HUNT_SECONDS,
+  MINE_SKILL,
+  MINE_SPACING,
+  canLayMines,
   chooseGoal,
+  mineSpots,
   pickupValue,
   ratePickups,
+  sameGoal,
   scoreGoals,
   type GoalContext,
 } from './goals';
@@ -270,5 +276,115 @@ describe('goal selection', () => {
     expect(roam(null)).toBe(4);
     expect(roam(hintAt(20, { searched: true }))).toBe(3);
     expect(roam(hintAt(40))).toBe(4);
+  });
+});
+
+describe('mine laying goal (P47)', () => {
+  const miner = pawn(1, v(0, 0.9, 0), {
+    owned: ['teleporter', 'assault', 'mines'],
+    ammo: { assault: 100, mines: 8 },
+  });
+  const mine = (id: number, position: Vec3, owner = 1, armed = true): MineState => ({
+    id,
+    kind: 'mine',
+    position,
+    owner,
+    armed,
+  });
+  const shield = pickup(2, 'superShield', v(20, 1, 0));
+  const vial = pickup(3, 'healthVial', v(-5, 1, 0));
+  const skilled = { profile: skillProfile(MINE_SKILL) };
+
+  it('wants to mine a valuable pickup from Skilled, with mines and ammo, nobody in sight', () => {
+    expect(canLayMines(ctx(miner, [shield], skilled))).toBe(true);
+    expect(canLayMines(ctx(miner, [shield], { profile: skillProfile(MINE_SKILL - 1) }))).toBe(
+      false,
+    );
+    const unarmed = { ...miner, owned: ['teleporter', 'assault'] as const };
+    expect(canLayMines(ctx({ ...unarmed, owned: [...unarmed.owned] }, [shield], skilled))).toBe(
+      false,
+    );
+    expect(canLayMines(ctx({ ...miner, ammo: { mines: 0 } }, [shield], skilled))).toBe(false);
+    const seen: EnemyMemory = {
+      pawn: 2,
+      position: v(0, 0.9, -15),
+      velocity: v(0, 0, 0),
+      tick: 600,
+      visible: true,
+      sightedAt: 500,
+      source: 'sight',
+    };
+    expect(
+      canLayMines(ctx(miner, [shield], { ...skilled, target: seen, targetConfidence: 1 })),
+    ).toBe(false);
+    // Four live mines out: nothing more to lay.
+    const four = [1, 2, 3, 4].map((i) => mine(10 + i, v(40 + i, 0, 40)));
+    expect(canLayMines(ctx(miner, [shield, ...four], skilled))).toBe(false);
+    expect(mineSpots(ctx(miner, [shield, ...four], skilled))).toHaveLength(0);
+  });
+
+  it('rates pickup approaches by value and distance, skipping mined and unreachable ones', () => {
+    const pack = pickup(4, 'healthPack', v(10, 1, 0));
+    const spots = mineSpots(ctx(miner, [shield, vial, pack], skilled));
+    // Vials are not worth a mine; the super shield is worth the extra walk over the pack.
+    expect(spots.map((s) => s.pickup.id)).toEqual([2, 4]);
+    expect(spots[0]!.position).toEqual(shield.position);
+    expect(spots[0]!.value).toBeGreaterThan(spots[1]!.value);
+    // Of two alike, the nearer comes first.
+    const nearPack = pickup(6, 'healthPack', v(3, 1, 0));
+    expect(mineSpots(ctx(miner, [pack, nearPack], skilled)).map((s) => s.pickup.id)).toEqual([
+      6, 4,
+    ]);
+    const mined = mineSpots(
+      ctx(miner, [shield, pack, mine(20, v(10 - (MINE_SPACING - 1), 0, 0))], skilled),
+    );
+    expect(mined.map((s) => s.pickup.id)).toEqual([2]);
+    const theirs = mineSpots(ctx(miner, [shield, pack, mine(20, v(10, 0, 0), 2)], skilled));
+    expect(theirs.map((s) => s.pickup.id)).toEqual([2, 4]);
+    expect(mineSpots(ctx(miner, [shield, pack], { ...skilled, canReach: () => false }))).toEqual(
+      [],
+    );
+  });
+
+  it('prefers a spot near a fresh hint of an enemy', () => {
+    const far = pickup(4, 'healthPack', v(15, 1, 0));
+    const near = pickup(5, 'healthPack', v(-25, 1, 0));
+    const hint: EnemyHint = {
+      pawn: 2,
+      position: v(-30, 0.9, 0),
+      velocity: v(0, 0, 0),
+      tick: 600 - 2 * TICK_RATE,
+      source: 'sight',
+      searched: true,
+    };
+    const cold = mineSpots(ctx(miner, [far, near], skilled));
+    expect(cold[0]!.pickup.id).toBe(4);
+    const warm = mineSpots(ctx(miner, [far, near], { ...skilled, hint }));
+    expect(warm[0]!.pickup.id).toBe(5);
+  });
+
+  it('becomes the goal when it outscores roaming, and holds its spot', () => {
+    // Full health and shield: nothing to pick up, so roaming only has its floor.
+    const pack = pickup(4, 'healthPack', v(10, 1, 0));
+    const nearShield = pickup(5, 'superShield', v(15, 1, 0));
+    const c = ctx({ ...miner, shield: 150 }, [pack, nearShield], skilled);
+    const goal = chooseGoal(c, null);
+    expect(goal?.kind).toBe('layMines');
+    expect(goal?.position).toEqual(nearShield.position);
+    expect(goal?.pickup).toBeUndefined();
+    const elsewhere = { ...goal!, position: pack.position };
+    expect(sameGoal(goal!, elsewhere)).toBe(false);
+    expect(sameGoal(goal!, { ...goal! })).toBe(true);
+    // The spot being walked to stays a candidate even when another now rates higher.
+    const kinds = scoreGoals(c, elsewhere).filter((g) => g.kind === 'layMines');
+    expect(kinds.map((g) => g.position)).toContainEqual(pack.position);
+    expect(chooseGoal(c, elsewhere)?.position).toEqual(pack.position);
+    // Never for a Novice, never with a zero weight.
+    expect(chooseGoal(ctx(miner, [pack], { profile: skillProfile(0) }), null)?.kind).not.toBe(
+      'layMines',
+    );
+    expect(
+      chooseGoal(ctx(miner, [pack], { ...skilled, weights: { layMines: 0 } }), null)?.kind,
+    ).not.toBe('layMines');
   });
 });

@@ -8,16 +8,19 @@ import { Rng } from '../../../sim/rng';
 import {
   Buttons,
   NO_ENTITY,
+  type EntityState,
+  type MineState,
   type PawnState,
   type ProjectileState,
   type Vec3,
   type WeaponId,
+  type WorldState,
 } from '../../../sim/types';
 import { directionFromAngles, eyePosition } from '../../../sim/weapons/core';
 import type { EnemyMemory } from '../perception';
 import { skillProfile } from '../skill';
 import { TARGET_RADIUS } from './aim';
-import { SkilledCombat } from './skilledCombat';
+import { STAND_STILL, SkilledCombat } from './skilledCombat';
 
 export function fakePawn(
   id: number,
@@ -86,6 +89,10 @@ export function fakeProjectile(
   };
 }
 
+export function fakeMine(id: number, owner: number, position: Vec3, armed = true): MineState {
+  return { id, kind: 'mine', position: { ...position }, owner, armed };
+}
+
 export interface RangeOptions {
   skill: number;
   weapon: WeaponId;
@@ -96,6 +103,10 @@ export interface RangeOptions {
   sweep?: number;
   seconds?: number;
   seed?: number;
+  /** Overrides for the shooter's state (health, zoom, ...). */
+  self?: Partial<PawnState>;
+  /** Extra entities the behavior observes each tick (other pawns, mines). */
+  extras?: readonly EntityState[];
 }
 
 export interface RangeResult {
@@ -103,8 +114,12 @@ export interface RangeResult {
   fireTicks: number;
   /** Fire ticks whose view ray passes within `TARGET_RADIUS` of the target center. */
   hitTicks: number;
-  /** Ticks with a move request. */
+  /** Ticks with a move request (a settled stance counts: it is a move of zero). */
   moveTicks: number;
+  /** Ticks spent settled (standing still for a precision shot, P47). */
+  stillTicks: number;
+  /** Ticks with the alt-fire button down (scope toggles, mine detonation). */
+  altTicks: number;
   dodges: number;
   jumps: number;
   firstFireTick: number;
@@ -126,6 +141,7 @@ export function fireAtRange(o: RangeOptions): RangeResult {
       weapon: o.weapon,
       owned: ['teleporter', 'assault', o.weapon],
       ammo: { assault: 200, rocket: 30, sniper: 40, mines: 16, redeemer: 1 },
+      ...o.self,
     },
   );
   const other = fakePawn(2, { x: o.target.x, y: o.target.y, z: o.target.z });
@@ -138,6 +154,8 @@ export function fireAtRange(o: RangeOptions): RangeResult {
     fireTicks: 0,
     hitTicks: 0,
     moveTicks: 0,
+    stillTicks: 0,
+    altTicks: 0,
     dodges: 0,
     jumps: 0,
     firstFireTick: -1,
@@ -145,6 +163,9 @@ export function fireAtRange(o: RangeOptions): RangeResult {
     behavior,
   };
   for (let tick = 1; tick <= ticks; tick++) {
+    if (o.extras) {
+      behavior.observe({ entities: [self, other, ...o.extras] } as unknown as WorldState);
+    }
     other.position.x += other.velocity.x / 60;
     other.position.y += other.velocity.y / 60;
     other.position.z += other.velocity.z / 60;
@@ -163,6 +184,8 @@ export function fireAtRange(o: RangeOptions): RangeResult {
     const fire = (out.buttons & Buttons.Fire) !== 0;
     result.fire.push(fire);
     if (out.move) result.moveTicks++;
+    if (out.move === STAND_STILL) result.stillTicks++;
+    if (out.buttons & Buttons.AltFire) result.altTicks++;
     if (
       out.buttons &
       (Buttons.DodgeLeft | Buttons.DodgeRight | Buttons.DodgeForward | Buttons.DodgeBack)

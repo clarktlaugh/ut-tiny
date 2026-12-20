@@ -14,6 +14,14 @@
  * | Camp Redeemer | Redeemer about to respawn, skill ≥ Adept                    |
  * | Roam          | default: high-value pickups weighted by distance and visits |
  * | Retreat       | low health and a stronger enemy                             |
+ * | Lay mines     | mines in hand, a valuable pickup's approach not yet mined   |
+ *
+ * P47: `layMines` sends a Skilled or better bot carrying mines to the
+ * approach of a valuable pickup it has not mined yet (the chokepoints of this
+ * map are the shelves, rims and alcoves the pickups sit in), preferring spots
+ * near a fresh hint of an enemy; `CombatBotController` throws the mines once
+ * it stands there. The goal disappears by itself once one of the bot's own
+ * mines lies within `MINE_SPACING` of the spot.
  *
  * P35: hunting also runs on the perception hint (last seen or heard, up to
  * `HUNT_SECONDS` old) after the short memory has faded, scoring higher just
@@ -21,11 +29,12 @@
  * toward the fight instead of away from it.
  */
 import type { WeaponTable } from '../../sim/inventory';
-import { ammoOf, bestWeapon, owns } from '../../sim/inventory';
+import { ammoOf, bestWeapon, hasAmmo, owns } from '../../sim/inventory';
 import {
   PAWN_STATS,
   TICK_RATE,
   type EntityId,
+  type MineState,
   type PawnId,
   type PawnState,
   type PickupState,
@@ -33,7 +42,8 @@ import {
   type Vec3,
   type WorldState,
 } from '../../sim/types';
-import { travelDistance } from './math';
+import { DEFAULT_MAX_MINES } from '../../sim/weapons/mines';
+import { distance, travelDistance } from './math';
 import type { EnemyHint, EnemyMemory } from './perception';
 import type { SkillProfile } from './skill';
 import type { BotSenses } from './types';
@@ -47,7 +57,8 @@ export type GoalKind =
   | 'getAmmo'
   | 'campRedeemer'
   | 'roam'
-  | 'retreat';
+  | 'retreat'
+  | 'layMines';
 
 export interface BotGoal {
   kind: GoalKind;
@@ -73,6 +84,7 @@ export const DEFAULT_GOAL_WEIGHTS: Readonly<GoalWeights> = Object.freeze({
   campRedeemer: 0.8,
   roam: 0.6,
   retreat: 1,
+  layMines: 0.8,
 });
 
 /** Score bonus for keeping the current goal. */
@@ -94,6 +106,24 @@ export const ROAM_PULL = 3;
 export const ROAM_PULL_DISTANCE = 20;
 /** Hints older than this no longer pull roaming, s. */
 export const ROAM_PULL_SECONDS = 30;
+
+/** Mine laying (P47): skill level from which bots lay mines at chokepoints. */
+export const MINE_SKILL = 3;
+/** A spot with one of the bot's own mines this close is mined already, m. */
+export const MINE_SPACING = 8;
+/** A hint of an enemy this close to a spot makes it worth mining first, m. */
+export const MINE_HINT_DISTANCE = 30;
+/** Spots far from any fresh hint keep this fraction of their value. */
+export const MINE_COLD_FACTOR = 0.7;
+/** How much a pickup's approach is worth mining, 0..1, by pickup type. */
+export const MINE_SPOT_VALUE: Readonly<Partial<Record<PickupState['type'], number>>> =
+  Object.freeze({
+    superShield: 1,
+    udamage: 1,
+    shieldPack: 0.7,
+    healthPack: 0.6,
+    weapon: 0.5,
+  });
 
 export type PickupCategory = 'weapon' | 'health' | 'shield' | 'ammo' | 'power';
 
@@ -353,6 +383,18 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
     }
   }
 
+  if (w.layMines > 0) {
+    const spots = mineSpots(ctx);
+    const top = spots[0];
+    // Keep the spot being walked to among the candidates, so hysteresis holds it.
+    const at = current?.kind === 'layMines' ? current.position : null;
+    const kept = at ? spots.find((s) => s !== top && distance(s.position, at) < 0.5) : undefined;
+    for (const s of [top, kept]) {
+      if (!s) continue;
+      goals.push({ kind: 'layMines', score: w.layMines * s.score, position: s.position });
+    }
+  }
+
   const roamTo = roamTarget(options, hint, hintAge);
   if (w.roam > 0) {
     goals.push({
@@ -400,10 +442,72 @@ export function roamTarget(
   return best;
 }
 
-/** True when two goals are the same thing (kind and target). */
+/** A place worth mining, before distance. */
+export interface MineSpot {
+  pickup: PickupState;
+  position: Vec3;
+  /** Worth, 0..1, after the hint factor. */
+  value: number;
+  /** Travel estimate, m. */
+  distance: number;
+  score: number;
+}
+
+/** The bot's own live mines in the snapshot. */
+export function ownMines(self: Readonly<PawnState>, state: Readonly<WorldState>): MineState[] {
+  const out: MineState[] = [];
+  for (const e of state.entities) if (e.kind === 'mine' && e.owner === self.id) out.push(e);
+  return out;
+}
+
+/** Whether the bot can and should lay mines at all right now. */
+export function canLayMines(ctx: GoalContext): boolean {
+  const { self } = ctx;
+  if (ctx.profile.level < MINE_SKILL) return false;
+  if (!owns(self, 'mines') || !hasAmmo(self, 'mines', ctx.weapons)) return false;
+  if (ctx.target?.visible) return false;
+  const max = ctx.weapons.mines.primary.maxDeployed ?? DEFAULT_MAX_MINES;
+  return ownMines(self, ctx.state).length < max;
+}
+
+/**
+ * Pickup approaches worth mining, best first: valuable pickups the bot can
+ * reach and has not mined yet, nearer ones and ones near a fresh enemy hint
+ * first. Empty when `canLayMines` is false.
+ */
+export function mineSpots(ctx: GoalContext): MineSpot[] {
+  if (!canLayMines(ctx)) return [];
+  const { self } = ctx;
+  const mines = ownMines(self, ctx.state);
+  const hint = ctx.hint ?? null;
+  const hintFresh = hint !== null && (ctx.tick - hint.tick) / TICK_RATE < ROAM_PULL_SECONDS;
+  const out: MineSpot[] = [];
+  for (const e of ctx.state.entities) {
+    if (e.kind !== 'pickup') continue;
+    const base = MINE_SPOT_VALUE[e.type];
+    if (base === undefined) continue;
+    if (ctx.isBlacklisted(e.id)) continue;
+    if (ctx.canReach && !ctx.canReach(e.position)) continue;
+    if (mines.some((m) => distance(m.position, e.position) < MINE_SPACING)) continue;
+    const warm =
+      hintFresh && hint && travelDistance(hint.position, e.position) < MINE_HINT_DISTANCE;
+    const value = base * (warm ? 1 : MINE_COLD_FACTOR);
+    const dist = travelDistance(self.position, e.position);
+    const score = value / (1 + dist / PICKUP_HALF_DISTANCE);
+    out.push({ pickup: e, position: feetGoal(e), value, distance: dist, score });
+  }
+  out.sort((a, b) => b.score - a.score);
+  return out;
+}
+
+/** True when two goals are the same thing (kind and target; the spot for `layMines`). */
 export function sameGoal(a: Readonly<BotGoal> | null, b: Readonly<BotGoal> | null): boolean {
   if (!a || !b) return false;
-  return a.kind === b.kind && a.enemy === b.enemy && a.pickup === b.pickup;
+  if (a.kind !== b.kind || a.enemy !== b.enemy || a.pickup !== b.pickup) return false;
+  if (a.kind === 'layMines') {
+    return a.position !== null && b.position !== null && distance(a.position, b.position) < 0.5;
+  }
+  return true;
 }
 
 /** Pick the best goal, favouring `current` by `hysteresis`. */

@@ -2,8 +2,17 @@ import { describe, expect, it } from 'vitest';
 import { WEAPONS } from '../../../data/weapons';
 import { Rng } from '../../../sim/rng';
 import { TICK_RATE } from '../../../sim/types';
-import { AimTracker, CENTER_TO_FEET, FEET_AIM_HEIGHT, aimPoint, travelTime } from './aim';
-import { combatTuning } from './tuning';
+import { HEAD_HEIGHT, headshotHeight } from '../../../sim/weapons/core';
+import {
+  AimTracker,
+  CENTER_TO_FEET,
+  FEET_AIM_HEIGHT,
+  HEAD_AIM_OFFSET,
+  HEAD_RADIUS,
+  aimPoint,
+  travelTime,
+} from './aim';
+import { MOVE_NOISE, combatTuning } from './tuning';
 
 const eye = { x: 0, y: 1.6, z: 0 };
 const godlike = combatTuning(7);
@@ -139,5 +148,94 @@ describe('AimTracker', () => {
   it('is deterministic for a seed', () => {
     expect(converge(3, 11)).toEqual(converge(3, 11));
     expect(converge(3, 11)).not.toEqual(converge(3, 12));
+  });
+});
+
+describe('head aim and motion (P47)', () => {
+  it('aims headshot weapons at the middle of the head zone when asked, nothing else', () => {
+    const position = { x: 0, y: 0.9, z: -30 };
+    const still = { x: 0, y: 0, z: 0 };
+    const head = aimPoint({
+      eye,
+      position,
+      velocity: still,
+      grounded: true,
+      mode: WEAPONS.sniper.primary,
+      tuning: godlike,
+      headshot: true,
+    });
+    expect(head.y).toBeCloseTo(0.9 + HEAD_AIM_OFFSET);
+    const line = headshotHeight({ position, crouching: false });
+    expect(head.y).toBeGreaterThan(line);
+    expect(head.y).toBeLessThan(line + HEAD_HEIGHT);
+    expect(HEAD_RADIUS).toBeCloseTo(HEAD_HEIGHT / 2);
+    // Not asked, or no headshot bonus, or a splash weapon: the usual point.
+    const body = aimPoint({
+      eye,
+      position,
+      velocity: still,
+      grounded: true,
+      mode: WEAPONS.sniper.primary,
+      tuning: godlike,
+    });
+    expect(body.y).toBe(0.9);
+    const shock = aimPoint({
+      eye,
+      position,
+      velocity: still,
+      grounded: true,
+      mode: WEAPONS.shock.primary,
+      tuning: godlike,
+      headshot: true,
+    });
+    expect(shock.y).toBe(0.9);
+    const rocket = aimPoint({
+      eye,
+      position,
+      velocity: still,
+      grounded: true,
+      mode: WEAPONS.rocket.primary,
+      tuning: godlike,
+      headshot: true,
+    });
+    expect(rocket.y).toBeLessThan(0.9);
+  });
+
+  it('reports the head as the target size when tracking for a headshot', () => {
+    const tracker = new AimTracker();
+    const point = { x: 0, y: 1.65, z: -30 };
+    const body = tracker.update(0, 0, { eye, point, tuning: godlike, rng: new Rng(1) });
+    const head = new AimTracker().update(0, 0, {
+      eye,
+      point,
+      tuning: godlike,
+      rng: new Rng(1),
+      targetRadius: HEAD_RADIUS,
+    });
+    expect(head.targetAngle).toBeLessThan(body.targetAngle);
+    expect(head.targetAngle).toBeCloseTo(Math.atan2(HEAD_RADIUS, Math.hypot(0.05, 30)), 6);
+  });
+
+  it('wanders more while the shooter moves', () => {
+    const spread = (motion: number) => {
+      const tracker = new AimTracker();
+      const rng = new Rng(5);
+      const point = { x: 0, y: 0.9, z: -30 };
+      let sum = 0;
+      let n = 0;
+      for (let tick = 1; tick <= 20 * TICK_RATE; tick++) {
+        const out = tracker.update(0, 0, { eye, point, tuning: godlike, rng, motion });
+        if (tick > 2 * TICK_RATE) {
+          sum += out.error * out.error;
+          n++;
+        }
+      }
+      return Math.sqrt(sum / n);
+    };
+    const still = spread(0);
+    const running = spread(1);
+    expect(running).toBeGreaterThan(still * 1.5);
+    expect(running).toBeLessThan(still * (1 + MOVE_NOISE) * 1.5);
+    expect(spread(2)).toBeCloseTo(running, 6); // clamped to full speed
   });
 });
