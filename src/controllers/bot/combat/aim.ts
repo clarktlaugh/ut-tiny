@@ -17,12 +17,13 @@
 import type { Rng } from '../../../sim/rng';
 import { TICK_DT, type FireModeDef, type Vec3 } from '../../../sim/types';
 import {
+  HEAD_HEIGHT,
   LOB_GRAVITY,
   anglesFromDirection,
   directionFromAngles,
   wrapAngle,
 } from '../../../sim/weapons/core';
-import type { CombatTuning } from './tuning';
+import { MOVE_NOISE, type CombatTuning } from './tuning';
 
 /** Effective target radius for hit tolerances, m (capsule radius plus a little body). */
 export const TARGET_RADIUS = 0.45;
@@ -32,6 +33,10 @@ export const FEET_AIM_HEIGHT = 0.25;
 export const CENTER_TO_FEET = 0.9;
 /** Aim-noise multiplier per rad/s of target angular speed across the view. */
 export const CROSSING_NOISE = 0.6;
+/** Head aim point above the capsule center, m: the middle of the head zone (P47). */
+export const HEAD_AIM_OFFSET = CENTER_TO_FEET - HEAD_HEIGHT / 2;
+/** Effective head radius for headshot tolerances, m. */
+export const HEAD_RADIUS = HEAD_HEIGHT / 2;
 
 export interface AimPointOptions {
   eye: Readonly<Vec3>;
@@ -41,6 +46,8 @@ export interface AimPointOptions {
   grounded: boolean;
   mode: Readonly<FireModeDef>;
   tuning: Readonly<CombatTuning>;
+  /** Aim at the head zone instead of the capsule center (hitscan with a headshot bonus). */
+  headshot?: boolean;
 }
 
 /** Travel time of a projectile from `eye` to `point`, or 0 for hitscan. */
@@ -54,9 +61,10 @@ export function aimPoint(o: AimPointOptions): Vec3 {
   const { mode, tuning } = o;
   const splash = (mode.splashRadius ?? 0) > 0;
   const feet = splash && tuning.aimAtFeet && o.grounded;
+  const head = !splash && o.headshot === true && (mode.headshotMultiplier ?? 1) > 1;
   const base: Vec3 = {
     x: o.position.x,
-    y: o.position.y - (feet ? CENTER_TO_FEET - FEET_AIM_HEIGHT : 0),
+    y: o.position.y - (feet ? CENTER_TO_FEET - FEET_AIM_HEIGHT : 0) + (head ? HEAD_AIM_OFFSET : 0),
     z: o.position.z,
   };
   const speed = mode.behavior === 'hitscan' ? 0 : (mode.projectileSpeed ?? 0);
@@ -79,6 +87,10 @@ export interface TrackInput {
   point: Readonly<Vec3>;
   tuning: Readonly<CombatTuning>;
   rng: Rng;
+  /** Own movement, 0 (still) .. 1 (full ground speed): widens the wander by `MOVE_NOISE` (P47). */
+  motion?: number;
+  /** Radius the `targetAngle` is computed for; the body by default, the head for headshots. */
+  targetRadius?: number;
 }
 
 export interface TrackOutput {
@@ -138,8 +150,10 @@ export class AimTracker {
     this.lastExactYaw = exact.yaw;
     this.lastExactPitch = exact.pitch;
 
-    // Wander: Ornstein–Uhlenbeck with stationary std = aimNoise × crossing factor.
-    const sigma = tuning.aimNoise * (1 + CROSSING_NOISE * (crossing / dt));
+    // Wander: Ornstein–Uhlenbeck with stationary std = aimNoise × crossing × motion factors.
+    const motion = Math.max(0, Math.min(1, input.motion ?? 0));
+    const sigma =
+      tuning.aimNoise * (1 + CROSSING_NOISE * (crossing / dt)) * (1 + MOVE_NOISE * motion);
     const k = tuning.aimRecovery;
     const kick = sigma * Math.sqrt(2 * k * dt);
     this.wanderYaw += -this.wanderYaw * k * dt + rng.nextGaussian() * kick;
@@ -160,7 +174,7 @@ export class AimTracker {
     const view = directionFromAngles(this.yaw, this.pitch);
     const cos = dist > 1e-6 ? (view.x * d.x + view.y * d.y + view.z * d.z) / dist : 1;
     const error = Math.acos(Math.max(-1, Math.min(1, cos)));
-    const targetAngle = Math.atan2(TARGET_RADIUS, Math.max(dist, 0.1));
+    const targetAngle = Math.atan2(input.targetRadius ?? TARGET_RADIUS, Math.max(dist, 0.1));
     return { yaw: this.yaw, pitch: this.pitch, error, targetAngle };
   }
 }

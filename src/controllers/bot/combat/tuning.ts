@@ -47,6 +47,21 @@ export interface CombatTuning {
   strafeMax: number;
   /** How firmly the bot keeps the weapon's preferred range ring, 0..1. */
   rangeDiscipline: number;
+  /** Aims headshot weapons at the head when the scatter at that distance allows it (P47). */
+  headshots: boolean;
+  /**
+   * Seconds a precision weapon waits for a clean shot (aim inside the head,
+   * or the body for weapons without headshots) before settling for the body.
+   */
+  patience: number;
+  /** Stands still (and zooms a scoped weapon) for long shots with precision weapons. */
+  settles: boolean;
+  /** Longest a settle lasts before the bot strafes again, s. */
+  settleSeconds: number;
+  /** Lays mines at chokepoints and tosses them at pursuers. */
+  laysMines: boolean;
+  /** Mines laid per chokepoint visit. */
+  minesPerSpot: number;
 }
 
 /** The three hand-tuned levels; everything else is interpolated. */
@@ -70,6 +85,12 @@ export const COMBAT_ANCHORS: Readonly<Record<'novice' | 'adept' | 'godlike', Com
       strafeMin: 0.8,
       strafeMax: 1.5,
       rangeDiscipline: 0.2,
+      headshots: false,
+      patience: 0,
+      settles: false,
+      settleSeconds: 0,
+      laysMines: false,
+      minesPerSpot: 0,
     },
     adept: {
       level: 4,
@@ -89,6 +110,12 @@ export const COMBAT_ANCHORS: Readonly<Record<'novice' | 'adept' | 'godlike', Com
       strafeMin: 0.5,
       strafeMax: 1.2,
       rangeDiscipline: 0.7,
+      headshots: true,
+      patience: 0.6,
+      settles: true,
+      settleSeconds: 1.5,
+      laysMines: true,
+      minesPerSpot: 1,
     },
     godlike: {
       level: 7,
@@ -108,6 +135,12 @@ export const COMBAT_ANCHORS: Readonly<Record<'novice' | 'adept' | 'godlike', Com
       strafeMin: 0.4,
       strafeMax: 1,
       rangeDiscipline: 1,
+      headshots: true,
+      patience: 1.2,
+      settles: true,
+      settleSeconds: 2.5,
+      laysMines: true,
+      minesPerSpot: 2,
     },
   });
 
@@ -125,7 +158,12 @@ const NUMERIC_KEYS = [
   'strafeMin',
   'strafeMax',
   'rangeDiscipline',
+  'patience',
+  'settleSeconds',
 ] as const;
+
+/** Skill level from which the M4 tactics apply: head aim, settling, mine laying (P47). */
+export const TACTICS_LEVEL = 3;
 
 const cache = new Map<SkillLevel, CombatTuning>();
 
@@ -143,6 +181,10 @@ export function combatTuning(skill: number | undefined): CombatTuning {
     bursts: level >= 3,
     aimAtFeet: level >= 2,
     loadsRockets: level >= 3,
+    headshots: level >= TACTICS_LEVEL,
+    settles: level >= TACTICS_LEVEL,
+    laysMines: level >= TACTICS_LEVEL,
+    minesPerSpot: level >= 6 ? 2 : level >= TACTICS_LEVEL ? 1 : 0,
   };
   for (const key of NUMERIC_KEYS) out[key] = t === 1 ? hi[key] : lo[key] + (hi[key] - lo[key]) * t;
   cache.set(level, out);
@@ -160,6 +202,11 @@ export interface WeaponRange {
   safe: number;
   /** Relative value at its best distance, 0..1; weapon choice multiplies by range fit and ammo. */
   power: number;
+  /**
+   * A precision weapon (P47): slow, exact shots. The bot waits for a clean
+   * aim, settles for long shots, and its own movement widens the aim wander.
+   */
+  precision?: boolean;
 }
 
 /** Per-weapon ranges; null marks a weapon with no combat use (the translocator). */
@@ -169,12 +216,35 @@ export const WEAPON_RANGES: Readonly<Record<WeaponId, Readonly<WeaponRange> | nu
     assault: { min: 8, max: 18, engage: 60, safe: 0, power: 0.35 },
     mines: { min: 6, max: 12, engage: 20, safe: 5, power: 0.3 },
     rocket: { min: 7, max: 16, engage: 38, safe: 4.4, power: 0.9 },
-    sniper: { min: 18, max: 50, engage: 150, safe: 0, power: 0.6 },
+    /** Long range, patient (P47): the ring starts where rockets stop fitting. */
+    sniper: { min: 20, max: 55, engage: 150, safe: 0, power: 0.6, precision: true },
     shock: { min: 14, max: 40, engage: 120, safe: 0, power: 1 },
-    shockScoped: { min: 14, max: 40, engage: 120, safe: 0, power: 1 },
-    /** Only ever at targets far enough away that the 50 m blast spares the shooter. */
-    redeemer: { min: 55, max: 90, engage: 120, safe: 52, power: 0.9 },
+    /** Same beam, longer ring: at distance it beats the plain shock rifle. */
+    shockScoped: { min: 18, max: 60, engage: 150, safe: 0, power: 1, precision: true },
+    /**
+     * Far targets or clusters only (§9, P47). `safe` is the floor; the real
+     * safe distance comes from the shooter's health (`redeemerSafeDistance`).
+     */
+    redeemer: { min: 45, max: 90, engage: 130, safe: 28, power: 0.95 },
   });
+
+/** Bots settle (stand still, scope in) for precision shots beyond this, m. */
+export const SETTLE_DISTANCE = 25;
+/** Settles are followed by at least this much strafing, s. */
+export const SETTLE_REST = 1;
+/** The aim wander of a moving bot widens by this factor at full ground speed (precision weapons). */
+export const MOVE_NOISE = 1.5;
+/** Head aim is tried while the aim scatter at the distance is under this many head heights. */
+export const HEADSHOT_SLACK = 1.5;
+
+/** Redeemer rules (§9 "fired at clusters or at targets far away"). */
+/** A target at least this far counts as far away, m. */
+export const REDEEMER_FAR = 50;
+/** This many enemies within `CLUSTER_RADIUS` of the target make a cluster. */
+export const REDEEMER_CLUSTER = 2;
+export const CLUSTER_RADIUS = 15;
+/** Own splash the shooter accepts, as a fraction of health + shield. */
+export const REDEEMER_RISK = 0.35;
 
 /**
  * How well a distance suits a weapon, 0..1: 1 inside the ring, fading to
