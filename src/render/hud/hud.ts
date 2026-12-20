@@ -43,6 +43,7 @@ export class Hud {
   private kills: KillFeedEntry[] = [];
   private announcement: AnnouncerMessage | null = null;
   private teleportedAt: Seconds | null = null;
+  private remote = false;
 
   private readonly status: HudNode;
   private readonly feed: HudNode;
@@ -137,6 +138,17 @@ export class Hud {
     }
     const last = announcements[announcements.length - 1];
     if (last) this.announcement = last;
+  }
+
+  /**
+   * A remote cam (disc or warhead) is up: its overlay shows the body's health
+   * and its own labels where the health block, frags and clock, kill feed and
+   * power-up line sit, so those step aside.
+   */
+  setRemoteCam(remote: boolean): void {
+    if (remote === this.remote) return;
+    this.remote = remote;
+    this.root.className = remote ? 'hud remote-cam' : 'hud';
   }
 
   /** Redraw from the current state. Call once per rendered frame. */

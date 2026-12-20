@@ -156,6 +156,17 @@ const ALL = [
   'redeemer',
 ] as const;
 
+describe('remote cam', () => {
+  it('marks the root while a remote cam is up and clears it after', () => {
+    const { hud, root } = make();
+    expect(root.className).toBe('hud');
+    hud.setRemoteCam(true);
+    expect(root.className).toBe('hud remote-cam');
+    hud.setRemoteCam(false);
+    expect(root.className).toBe('hud');
+  });
+});
+
 describe('M4 HUD', () => {
   it('shows all eight weapon slots with ammo and the selected one', () => {
     const { root, hud } = make();

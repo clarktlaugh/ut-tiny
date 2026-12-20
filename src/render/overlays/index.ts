@@ -12,9 +12,11 @@ export {
   LETTERBOX_FRACTION,
   PIP_MARGIN_FRACTION,
   PIP_MIN_WIDTH,
+  PIP_TOP_CLEARANCE,
   PIP_WIDTH_FRACTION,
   letterboxHeight,
   pipRect,
+  type PipCorner,
   type Rect,
 } from './layout';
 export {

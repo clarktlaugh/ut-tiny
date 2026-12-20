@@ -2,6 +2,7 @@
 export const HUD_CSS = `
 .hud{position:absolute;inset:0;pointer-events:none;font:600 16px/1.2 system-ui,sans-serif;color:#fff;text-shadow:0 1px 3px #000}
 .hud [hidden]{display:none}
+.hud.remote-cam .hud-vitals,.hud.remote-cam .hud-status,.hud.remote-cam .hud-feed,.hud.remote-cam .hud-power{visibility:hidden}
 .hud-status{position:absolute;top:12px;left:16px}
 .hud-status .phase{text-transform:capitalize;opacity:.8}
 .hud-feed{position:absolute;top:12px;right:16px;text-align:right;display:flex;flex-direction:column;gap:4px}

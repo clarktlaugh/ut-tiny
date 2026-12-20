@@ -551,6 +551,8 @@ class ClientImpl implements Client {
       width,
       height,
       settings: this.vtSettings,
+      // The touch pad covers the bottom right, so the body view moves to the top left.
+      pipCorner: this.touch ? 'top-left' : 'bottom-right',
     });
     const { target } = result;
     this.currentTarget = target;

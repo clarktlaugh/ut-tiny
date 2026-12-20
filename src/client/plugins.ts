@@ -44,13 +44,18 @@ export function fxPlugin(
 export interface HudLike {
   handleEvents(events: readonly SimEvent[], state: Readonly<WorldState>): void;
   update(state: Readonly<WorldState>): void;
+  /** Called every frame: true while a disc cam or warhead cam overlay owns the screen. */
+  setRemoteCam?(remote: boolean): void;
 }
 
 /** Feeds a HUD tick events and refreshes it after every drawn frame. */
 export function hudPlugin(hud: HudLike, options: { dispose?: () => void } = {}): ClientPlugin {
   return {
     tick: (events, state) => hud.handleEvents(events, state),
-    afterRender: (f) => hud.update(f.state),
+    afterRender: (f) => {
+      hud.setRemoteCam?.(f.target.kind === 'disc' || f.target.kind === 'warhead');
+      hud.update(f.state);
+    },
     ...(options.dispose ? { dispose: options.dispose } : {}),
   };
 }
