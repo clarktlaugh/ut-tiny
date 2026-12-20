@@ -180,6 +180,8 @@ export class SimWorld implements World {
   private sensorBuffer: SensorEvent[] = [];
   private snapshot: WorldState;
   private entityIndex: Map<EntityId, EntityState> | null = null;
+  /** What a failed `step()` threw; the world refuses further steps after one. */
+  private failure: unknown = undefined;
 
   constructor(options: WorldOptions, physics: PhysicsWorld, extras: WorldExtras = {}) {
     this.options = options;
@@ -239,6 +241,19 @@ export class SimWorld implements World {
   // -- World interface ------------------------------------------------------
 
   step(inputs: ReadonlyMap<PawnId, InputCommand>): readonly SimEvent[] {
+    if (this.failure !== undefined) {
+      throw new Error('SimWorld is unusable after a failed step', { cause: this.failure });
+    }
+    try {
+      return this.stepOnce(inputs);
+    } catch (error) {
+      // The tick stopped half-way, so the world state is no longer coherent.
+      this.failure = error;
+      throw error;
+    }
+  }
+
+  private stepOnce(inputs: ReadonlyMap<PawnId, InputCommand>): readonly SimEvent[] {
     const t = this.currentTick + 1;
     const events: SimEvent[] = this.pending.map((e) => ({ ...e, tick: t }) as SimEvent);
     this.pending = [];
@@ -444,9 +459,18 @@ export class SimWorld implements World {
     return this.volumes.inWater(pawn);
   }
 
-  /** Free the Rapier world. The world is unusable afterwards. */
+  /**
+   * Free the Rapier world. The world is unusable afterwards. If a step failed
+   * and left Rapier unable to free the world, the step's error is thrown
+   * rather than Rapier's borrow error, so callers that dispose in a `finally`
+   * do not hide the real failure (P55).
+   */
   dispose(): void {
-    this.physics.dispose();
+    try {
+      this.physics.dispose();
+    } catch (error) {
+      throw this.failure ?? error;
+    }
   }
 
   // -- Internals ------------------------------------------------------------
