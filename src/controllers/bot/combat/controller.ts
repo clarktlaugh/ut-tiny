@@ -5,7 +5,8 @@
  * apart and set off its mines. It also honours a settled stance (P47: the
  * behavior's zero move means "stand still", which the base class would
  * steer into a brake), runs the `MineLayer` at a `layMines` goal, and
- * carries a sensible weapon while nobody is around. Sessions build bots with
+ * carries a sensible weapon while nobody is around (not while the
+ * translocator helper has the disc out, P48). Sessions build bots with
  * `createCombatBot` (see the README).
  */
 import { WEAPONS } from '../../../data/weapons';
@@ -57,7 +58,13 @@ export class CombatBotController extends BotController {
       combatTuning(this.profile.level),
       combat !== null,
     );
-    if (cmd.weapon === 0 && !combat && !this.layer.active && self.pendingWeapon === null) {
+    if (
+      cmd.weapon === 0 &&
+      !combat &&
+      !this.layer.active &&
+      !this.translocator.active &&
+      self.pendingWeapon === null
+    ) {
       // No enemy in mind: carry the weapon worth opening with, not whatever
       // was picked up last (the inventory auto-switches to the Redeemer).
       const slot = idleWeaponSlot(self, this.table);

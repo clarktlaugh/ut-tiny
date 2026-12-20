@@ -20,11 +20,19 @@
  * outside combat the view sweeps side to side around the path (leaning
  * toward the latest hint) so the 120° cone covers more of the room.
  *
+ * P48: Skilled and better bots use the translocator (`TranslocatorUse`): the
+ * path follower may route through `translocate` links while the bot carries
+ * it, and a retreating bot under a stronger enemy's eyes throws the disc
+ * away and teleports out. Camping (a pickup goal reached before the pickup
+ * is back, the Redeemer above all) paces around the spot instead of standing
+ * still, and a pickup that appears under a waiting bot is stepped onto.
+ *
  * Determinism: all randomness is a seeded `Rng` per bot.
  */
 import { WEAPONS } from '../../data/weapons';
 import type { NavMesh } from '../../nav';
 import type { WeaponTable } from '../../sim/inventory';
+import { owns } from '../../sim/inventory';
 import {
   DEFAULT_MOVEMENT,
   fallDamage,
@@ -52,6 +60,7 @@ import {
 import { wrapAngle } from '../../sim/weapons/core';
 import { BasicCombat, type CombatBehavior, type CombatOutput } from './combat';
 import {
+  CAMP_SECONDS,
   HUNT_SECONDS,
   chooseGoal,
   type BotGoal,
@@ -59,11 +68,17 @@ import {
   type GoalWeights,
 } from './goals';
 import { padHazards } from './hazards';
-import { copy, horizontalDistance } from './math';
+import { copy, horizontalDirection, horizontalDistance } from './math';
 import { PathFollower, feetOf, type FollowStep } from './pathFollower';
 import { Perception, type EnemyMemory } from './perception';
 import type { RoutePlanner } from './routeGraph';
 import { skillProfile, type SkillProfile } from './skill';
+import {
+  ESCAPE_COOLDOWN,
+  TRANSLOCATOR_SKILL,
+  TranslocatorUse,
+  type TranslocateRequest,
+} from './translocate';
 import type { BotSenses } from './types';
 
 export interface BotOptions {
@@ -93,8 +108,8 @@ export const BLACKLIST_SECONDS = 20;
 export const PATH_TURN_RATE = 8;
 /** Within this distance of a pickup, its disappearance counts as our visit, m. */
 export const VISIT_RADIUS = 2;
-/** Ticks to stand at an arrived-at pickup that is still there before giving it up. */
-export const ARRIVAL_GRACE = 30;
+/** Ticks at an available pickup (stepping onto it) that is still there before giving it up. */
+export const ARRIVAL_GRACE = 90;
 /** View sweep while walking: half-angle, rad, and seconds per full side-to-side cycle. */
 export const SWEEP_AMPLITUDE = 0.9;
 export const SWEEP_PERIOD = 2.4;
@@ -110,6 +125,14 @@ export const SCAN_RATE = 2.5;
  */
 export const ESCAPE_SLACK_SECONDS = 4;
 export const ESCAPE_HEALTH_MARGIN = 1;
+/** Waiting at a pickup that is still away, the bot paces within this of it, m. */
+export const CAMP_RADIUS = 2.5;
+/** Pace speed as a fraction of ground speed, and seconds per leg. */
+export const CAMP_PACE = 0.45;
+export const CAMP_LEG_MIN = 0.5;
+export const CAMP_LEG_MAX = 0.9;
+/** An available pickup farther than this from the bot's center is stepped onto, m. */
+export const PICKUP_STEP_DISTANCE = 0.4;
 
 interface Escape {
   /** Where to land, below and outside the region. */
@@ -180,6 +203,14 @@ export class BotController implements Controller {
   /** Phase offset of the view sweep, so bots do not sweep in step. */
   private readonly sweepPhase: number;
   private escape: Escape | null = null;
+  /** Translocator throws and teleports (P48). */
+  readonly translocator: TranslocatorUse;
+  /** The escape in progress, kept stable while the helper runs. */
+  private escaping: { heading: Vec3; threat: Vec3 } | null = null;
+  private escapeReadyTick = 0;
+  /** Pacing while camping. */
+  private paceDir: Vec3 | null = null;
+  private paceFlipTick = 0;
 
   constructor(options: BotOptions) {
     this.pawnId = options.pawnId;
@@ -205,6 +236,11 @@ export class BotController implements Controller {
     });
     this.combat = options.combat ?? new BasicCombat();
     this.sweepPhase = this.rng.nextRange(0, 2 * Math.PI);
+    this.translocator = new TranslocatorUse({
+      nav: this.nav,
+      senses: this.senses,
+      weapons: this.weapons,
+    });
   }
 
   /** The goal being pursued, for tests and debug overlays. */
@@ -242,6 +278,10 @@ export class BotController implements Controller {
     this.perception.update(tick, self, state);
     const target = this.perception.target(tick, self);
     const confidence = target ? this.perception.confidence(target, tick) : 0;
+    this.follower.setLinkAllowed(
+      'translocate',
+      this.profile.level >= TRANSLOCATOR_SKILL && owns(self, 'teleporter'),
+    );
 
     // Decisions wait for the ground: mid-air the mesh is out of reach, so
     // every pickup would look unreachable and a pad flight would lose its goal.
@@ -284,16 +324,22 @@ export class BotController implements Controller {
       this.blacklistGoal(tick);
       this.nextDecisionTick = tick;
     } else if (step?.status === 'arrived') {
-      if (this.arrivedTick < 0) this.arrivedTick = tick;
+      // Waiting for a pickup that is away: the arrival clock starts once it is back.
+      const p = this.goalPickup(state);
+      if (this.arrivedTick < 0 || (p !== null && !p.available)) this.arrivedTick = tick;
       this.nextDecisionTick = tick;
       if (this.goal?.kind === 'hunt') this.perception.searched(this.goal.enemy ?? 0);
-      // Standing at a pickup that is still there: it is out of reach from here.
-      if (this.goal?.pickup !== undefined && tick - this.arrivedTick >= ARRIVAL_GRACE) {
-        this.blacklistGoal(tick);
-      }
+      // Standing at an available pickup that is still there after stepping
+      // onto it: it is out of reach from here.
+      if (p?.available && tick - this.arrivedTick >= ARRIVAL_GRACE) this.blacklistGoal(tick);
     } else {
       this.arrivedTick = -1;
     }
+    // At a pickup goal: step onto a pickup that is there, pace around one that is not.
+    const hold =
+      step?.status === 'arrived' && !fighting && !escape
+        ? this.holdAtPickup(tick, self, state)
+        : null;
 
     // View.
     if (combat) {
@@ -310,7 +356,7 @@ export class BotController implements Controller {
       ? combat?.move
         ? this.follower.steer(self, combat.move)
         : null
-      : (step?.move ?? null);
+      : (hold ?? step?.move ?? null);
     let moveX = 0;
     let moveY = 0;
     if (move) {
@@ -324,7 +370,7 @@ export class BotController implements Controller {
     if (step?.jump) buttons |= Buttons.Jump;
     if (step?.dodge) buttons |= dodgeButton(step.dodge, this.yaw);
 
-    return {
+    const cmd: InputCommand = {
       seq: this.seq,
       moveX,
       moveY,
@@ -333,6 +379,136 @@ export class BotController implements Controller {
       buttons,
       weapon: combat?.weapon ?? 0,
     };
+    return this.translocate(tick, self, state, step, target, cmd, move);
+  }
+
+  // -- Translocator -------------------------------------------------------------
+
+  /**
+   * Let the translocator helper take the command over when the follower
+   * stands at a `translocate` link or the bot wants out of a losing fight.
+   */
+  private translocate(
+    tick: Tick,
+    self: Readonly<PawnState>,
+    state: Readonly<WorldState>,
+    step: FollowStep | null,
+    target: EnemyMemory | null,
+    cmd: InputCommand,
+    move: Readonly<Vec3> | null,
+  ): InputCommand {
+    let request: TranslocateRequest | null = null;
+    if (step?.translocate) {
+      request = { mode: 'link', target: step.translocate };
+      this.escaping = null;
+    } else if (this.translocator.mode !== 'link') {
+      const escaping = this.wantsEscape(tick, self, target);
+      if (escaping) request = { mode: 'escape', target: escaping.heading, threat: escaping.threat };
+    }
+    if (!request) {
+      if (this.translocator.active) this.translocator.reset();
+      return cmd;
+    }
+    let out = this.translocator.update(tick, self, state, request, cmd);
+    this.yaw = out.yaw;
+    this.pitch = out.pitch;
+    // The axes were relative to the view the helper just turned: re-project.
+    if (move && out.yaw !== cmd.yaw && (out.moveX !== 0 || out.moveY !== 0)) {
+      const f = forwardVector(out.yaw);
+      const r = rightVector(out.yaw);
+      out = {
+        ...out,
+        moveY: move.x * f.x + move.z * f.z,
+        moveX: move.x * r.x + move.z * r.z,
+      };
+    }
+    const status = this.translocator.status;
+    if (request.mode === 'link') {
+      if (status === 'failed') this.follower.abandonLink();
+    } else if (status === 'teleported' || status === 'failed') {
+      this.escaping = null;
+      this.escapeReadyTick = tick + Math.round(ESCAPE_COOLDOWN * TICK_RATE);
+      if (status === 'teleported') {
+        this.follower.reset();
+        this.nextDecisionTick = tick;
+      }
+    }
+    return out;
+  }
+
+  /**
+   * The escape to run, if any: a Skilled or better bot with the translocator
+   * that is retreating from a visible enemy, until the helper is done with
+   * the one it started.
+   */
+  private wantsEscape(
+    tick: Tick,
+    self: Readonly<PawnState>,
+    target: EnemyMemory | null,
+  ): { heading: Vec3; threat: Vec3 } | null {
+    if (this.escaping) {
+      if (target) this.escaping.threat = copy(target.position);
+      return this.escaping;
+    }
+    if (this.profile.level < TRANSLOCATOR_SKILL || !TranslocatorUse.canUse(self)) return null;
+    if (this.goal?.kind !== 'retreat' || !target?.visible) return null;
+    if (tick < this.escapeReadyTick || !self.grounded) return null;
+    this.escaping = {
+      heading: this.goal.position ? copy(this.goal.position) : copy(self.position),
+      threat: copy(target.position),
+    };
+    return this.escaping;
+  }
+
+  /** Debug: whether a translocator escape is in progress. */
+  get isEscaping(): boolean {
+    return this.escaping !== null;
+  }
+
+  // -- Waiting at pickups ---------------------------------------------------------
+
+  private goalPickup(state: Readonly<WorldState>): PickupState | null {
+    const id = this.goal?.pickup;
+    if (id === undefined) return null;
+    const p = state.entities.find((e) => e.id === id);
+    return p?.kind === 'pickup' ? p : null;
+  }
+
+  /**
+   * Move for a bot that has arrived at its pickup goal: onto the pickup when
+   * it is there (arrival tolerance is wider than the trigger), else pacing
+   * within `CAMP_RADIUS` of the spot so a camper is not a sitting duck (and
+   * not "stuck" to anyone watching).
+   */
+  private holdAtPickup(
+    tick: Tick,
+    self: Readonly<PawnState>,
+    state: Readonly<WorldState>,
+  ): Vec3 | null {
+    const p = this.goalPickup(state);
+    if (!p) return null;
+    const toward = horizontalDirection(self.position, p.position);
+    const d = horizontalDistance(self.position, p.position);
+    if (p.available) return d > PICKUP_STEP_DISTANCE ? toward : null;
+    if (d > CAMP_RADIUS) return toward;
+    if (!this.paceDir || tick >= this.paceFlipTick) {
+      const prev = this.paceDir;
+      const f = forwardVector(this.rng.nextRange(0, 2 * Math.PI));
+      let dir: Vec3 | null = prev ? { x: -prev.x, y: 0, z: -prev.z } : { x: f.x, y: 0, z: f.z };
+      if (dir && !this.canStep(self, dir)) dir = { x: -dir.x, y: 0, z: -dir.z };
+      if (dir && !this.canStep(self, dir)) dir = null;
+      this.paceDir = dir;
+      this.paceFlipTick =
+        tick + Math.round(this.rng.nextRange(CAMP_LEG_MIN, CAMP_LEG_MAX) * TICK_RATE);
+    }
+    const dir = this.paceDir;
+    if (!dir) return null;
+    if (!this.canStep(self, dir)) {
+      this.paceDir = { x: -dir.x, y: 0, z: -dir.z };
+      this.paceFlipTick = tick + Math.round(CAMP_LEG_MIN * TICK_RATE);
+      return null;
+    }
+    return { x: dir.x * CAMP_PACE, y: 0, z: dir.z * CAMP_PACE };
   }
 
   // -- Lifecycle ----------------------------------------------------------------
@@ -343,6 +519,8 @@ export class BotController implements Controller {
       this.follower.clear();
       this.perception.clear();
       this.combat.reset();
+      this.translocator.reset();
+      this.escaping = null;
       this.goal = null;
     }
     const fire = tick >= self.respawnAt && tick % 2 === 0 ? Buttons.Fire : 0;
@@ -413,9 +591,9 @@ export class BotController implements Controller {
     if (g.pickup !== undefined) {
       const p = state.entities.find((e) => e.id === g.pickup);
       if (p?.kind !== 'pickup') return false;
-      if (!p.available && !(this.profile.pickupTiming && (p.respawnAt - tick) / TICK_RATE < 10)) {
-        return false;
-      }
+      const wait = (p.respawnAt - tick) / TICK_RATE;
+      const window = g.kind === 'campRedeemer' ? CAMP_SECONDS : 10;
+      if (!p.available && !(this.profile.pickupTiming && wait < window)) return false;
       if (this.isBlacklisted(p.id, tick)) return false;
     }
     if (g.kind === 'hunt' && g.enemy !== undefined) {
