@@ -38,6 +38,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P52 world meshes for M4 entities (#106): PR open, `packet/52-world-meshes`. `entityViews.ts` draws weapon pickups (spin/bob via `pickupMotion`), mines (seated `MINE_REST_DROP` below the sim position), discs and warheads (nose along velocity) with `WorldModelLibrary`, owned by `EntityAssets`. `SceneView` still calls `placeEntityView` without a time, so pickups animate on the wall clock until a packet that owns `sceneView.ts` passes sim time.
 - P53 robust bot encounter-rate test (#115): PR open, `packet/53-robust-encounter-test`. The P35 test pools 40 duels instead of 10 (16.3 s per contact on `main`, 17.0–17.2 s with the basket slats 0.25 m thicker or thinner); the test takes ~3 min instead of ~45 s.
 - P58 HUD and PiP under the remote cams on phones (#123): PR open, `packet/58-hud-pip-layout`. `Hud.setRemoteCam` (driven by `hudPlugin` from `frame.target.kind`) hides the health block, frags/clock, kill feed and power line under the disc and nose cams; with touch controls the client puts the PiP top left (`pipRect(..., 'top-left')`), below the cam title. Desktop layout unchanged. The demo's `as-remote` HUD rules can go in a demo touch-up.
+- P57 refire cooldown across switches (#122): PR open, `packet/57-refire-cooldown`. When the held weapon changes, `nextFireTick` is clamped to that tick, so the incoming weapon is ready as soon as it is up; both modes of one weapon still share a cooldown.
 
 ## Known issues
 

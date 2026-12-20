@@ -128,7 +128,12 @@ export class WeaponSystem implements WeaponServices {
       this.resetState(state, null);
       return events;
     }
-    if (pawn.weapon !== state.heldWeapon) this.resetState(state, pawn.weapon);
+    if (pawn.weapon !== state.heldWeapon) {
+      this.resetState(state, pawn.weapon);
+      // The incoming weapon is ready when it is up: the old weapon's refire
+      // cooldown does not outlast the switch (the switch time already cost it).
+      state.nextFireTick = Math.min(state.nextFireTick, tick);
+    }
     coolHeat(state);
 
     // Guiding a projectile: the body is frozen; Fire detonates (§5.1).
