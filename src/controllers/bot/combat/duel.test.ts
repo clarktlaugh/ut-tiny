@@ -8,16 +8,17 @@
  *   P22 aim; the P50 aim retune brought it to 8.6, about the ceiling of
  *   combat tuning. P56 adds the rest: a bot whose guns are all empty breaks
  *   off to rearm instead of hugging its enemy with the translocator, a
- *   Novice sees 80 m and hears 60 m (was 40 m and 25 m), so it stops roaming
+ *   Novice sees 90 m and hears 65 m (was 40 m and 25 m), so it stops roaming
  *   past fights, and a bot with only its spawn gun grabs a nearby upgrade.
- *   Measured 13.4 on seeds 1–10 (13.0 on seeds 1–40).
+ *   Measured 14.4 on seeds 1–10 (13.0 on seeds 1–40; single blocks of ten
+ *   swing about ±1.5).
  */
 import { describe, expect, it } from 'vitest';
 import { LAUNDRY_ROOM } from '../../../maps/laundry-room';
 import { NavMesh, bakeNavMesh } from '../../../nav';
 import { describeSeries, runSeries } from './duel';
 
-/** Floor for the Novice vs Novice frags per match (P56 measured 13.4; P50 8.6, P35 2.2). */
+/** Floor for the Novice vs Novice frags per match (P56 measured 14.4; P50 8.6, P35 2.2). */
 const NOVICE_FRAGS = 12;
 
 describe('bot duel acceptance (laundry room)', () => {

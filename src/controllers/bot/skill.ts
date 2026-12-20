@@ -45,9 +45,9 @@ export function clampSkill(skill: number | undefined): SkillLevel {
 }
 
 /** Vision range at Novice and at Godlike, m (P56). */
-export const VISION_RANGE: readonly [number, number] = [80, 110];
+export const VISION_RANGE: readonly [number, number] = [90, 110];
 /** Hearing radius at Novice and at Godlike, m (P56). */
-export const HEARING_RANGE: readonly [number, number] = [60, 80];
+export const HEARING_RANGE: readonly [number, number] = [65, 85];
 
 /** Linear from `range[0]` at Novice to `range[1]` at Godlike. */
 function byLevel(range: readonly [number, number], level: SkillLevel): number {
@@ -61,7 +61,7 @@ function byLevel(range: readonly [number, number], level: SkillLevel): number {
  * P56: perception starts high and rises gently. With the old 40 m vision and
  * 25 m hearing a Novice in the laundry room (120 × 100 m) noticed an
  * enemy only once it was close, and spent most of a duel roaming: Novice vs
- * Novice averaged 8–9 frags per 4-minute match. At 80 m vision and 60 m
+ * Novice averaged 8–9 frags per 4-minute match. At 90 m vision and 65 m
  * hearing (with the P56 goal fixes) it is about 13. Skill still shows in aim, reaction, links,
  * pickup timing and combat tuning; Godlike keeps its 110 m vision.
  */
