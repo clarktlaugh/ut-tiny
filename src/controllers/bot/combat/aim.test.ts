@@ -57,9 +57,9 @@ describe('aimPoint', () => {
       mode: WEAPONS.rocket.primary,
     };
     const full = aimPoint({ ...args, tuning: { ...godlike, aimAtFeet: false } });
-    const quarter = aimPoint({ ...args, tuning: { ...novice, aimAtFeet: false } });
-    expect(quarter.x).toBeGreaterThan(0);
-    expect(quarter.x).toBeLessThan(full.x * 0.4);
+    const half = aimPoint({ ...args, tuning: { ...novice, aimAtFeet: false, leadFraction: 0.5 } });
+    expect(half.x).toBeGreaterThan(full.x * 0.35);
+    expect(half.x).toBeLessThan(full.x * 0.65);
   });
 
   it('puts splash weapons at the feet of a grounded target when the skill does, not otherwise', () => {
@@ -132,6 +132,50 @@ describe('AimTracker', () => {
     expect(tail(4)).toBeLessThan(tail(0));
     expect(first(7, 0.1)).toBeLessThan(first(4, 0.1));
     expect(first(4, 0.1)).toBeLessThan(first(0, 0.1));
+  });
+
+  /**
+   * A target strafing across the view at `omega` rad/s on a 15 m circle.
+   * Returns the mean signed yaw lag (positive = behind the target) and the
+   * target's angular size, both over the last two seconds, averaged over seeds.
+   */
+  function crossing(level: number, omega = 0.7) {
+    const tuning = combatTuning(level);
+    const radius = 15;
+    let lag = 0;
+    let n = 0;
+    let targetAngle = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const tracker = new AimTracker();
+      const rng = new Rng(seed);
+      let yaw = 0;
+      let pitch = 0;
+      for (let tick = 1; tick <= 4 * TICK_RATE; tick++) {
+        const a = (omega * tick) / TICK_RATE;
+        // Yaw a is the direction (-sin a, 0, -cos a): view yaw grows with a.
+        const point = { x: -Math.sin(a) * radius, y: eye.y, z: -Math.cos(a) * radius };
+        const out = tracker.update(yaw, pitch, { eye, point, tuning, rng });
+        yaw = out.yaw;
+        pitch = out.pitch;
+        if (tick > 2 * TICK_RATE) {
+          lag += Math.atan2(Math.sin(a - yaw), Math.cos(a - yaw));
+          n++;
+          targetAngle = out.targetAngle;
+        }
+      }
+    }
+    return { lag: lag / n, targetAngle };
+  }
+
+  it('keeps even a Novice within about a body width of a strafing target (P50)', () => {
+    // The P22 model fed only the projectile lead fraction forward, so a Novice
+    // trailed a 0.7 rad/s strafe by ~0.35 rad, ten body widths at 15 m.
+    const novice = crossing(0);
+    expect(Math.abs(novice.lag)).toBeLessThan(1.5 * novice.targetAngle);
+    for (let level = 1; level <= 7; level++) {
+      expect(Math.abs(crossing(level).lag)).toBeLessThan(Math.abs(crossing(level - 1).lag) + 1e-3);
+    }
+    expect(Math.abs(crossing(7).lag)).toBeLessThan(0.25 * novice.targetAngle);
   });
 
   it('reports the angular size of the target', () => {

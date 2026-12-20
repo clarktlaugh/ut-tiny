@@ -8,7 +8,7 @@
  *   for the drop of lobbed projectiles.
  * - `AimTracker` moves the view toward that point instead of snapping: a
  *   rate-limited first-order chase with the target's angular motion fed
- *   forward by the skill's lead fraction (so a poor shot trails a crossing
+ *   forward by the skill's track fraction (so a poor shot trails a crossing
  *   target and a good one stays on it), plus a smooth random wander whose
  *   stationary standard deviation is the skill's `aimNoise`, widened while the
  *   target crosses the view quickly. It reports the angular error so the
@@ -143,7 +143,7 @@ export class AimTracker {
     }
 
     // How the exact aim moved this tick: widens the wander, and the skill's
-    // lead fraction feeds it forward so a good shot tracks without lag.
+    // track fraction feeds it forward so a good shot tracks without lag.
     const movedYaw = wrapAngle(exact.yaw - this.lastExactYaw);
     const movedPitch = exact.pitch - this.lastExactPitch;
     const crossing = Math.hypot(movedYaw, movedPitch);
@@ -159,16 +159,22 @@ export class AimTracker {
     this.wanderYaw += -this.wanderYaw * k * dt + rng.nextGaussian() * kick;
     this.wanderPitch += -this.wanderPitch * k * dt + rng.nextGaussian() * kick;
 
-    // Chase the wandered goal: first-order convergence under a turn-rate cap.
+    // Follow the target's motion by the track fraction, then chase what is
+    // left of the gap to the wandered goal: first-order convergence under a
+    // turn-rate cap. Chasing from the followed view (not the old one) keeps a
+    // full follow from overshooting by a tick of motion, and leaves a crossing
+    // target at ω rad/s trailing by about ω × (1 − trackFraction) / aimRecovery.
     const goalYaw = exact.yaw + this.wanderYaw;
     const goalPitch = exact.pitch + this.wanderPitch;
     const smooth = 1 - Math.exp(-k * dt);
     const maxStep = tuning.turnRate * dt;
-    const dy = wrapAngle(goalYaw - this.yaw);
-    const dp = goalPitch - this.pitch;
-    const ff = tuning.leadFraction;
-    this.yaw = wrapAngle(this.yaw + clamp(dy * smooth + movedYaw * ff, maxStep));
-    this.pitch += clamp(dp * smooth + movedPitch * ff, maxStep);
+    const ff = tuning.trackFraction;
+    const followYaw = movedYaw * ff;
+    const followPitch = movedPitch * ff;
+    const dy = wrapAngle(goalYaw - (this.yaw + followYaw));
+    const dp = goalPitch - (this.pitch + followPitch);
+    this.yaw = wrapAngle(this.yaw + clamp(followYaw + dy * smooth, maxStep));
+    this.pitch += clamp(followPitch + dp * smooth, maxStep);
     this.pitch = Math.max(-1.5, Math.min(1.5, this.pitch));
 
     const view = directionFromAngles(this.yaw, this.pitch);
