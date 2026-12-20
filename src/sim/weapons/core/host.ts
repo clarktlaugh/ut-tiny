@@ -116,7 +116,10 @@ export interface LoadingState {
 
 /** Sim-private fire-control state for one pawn (not part of the snapshot). */
 export interface PawnWeaponState {
-  /** First tick the held weapon may fire again; shared by both modes. */
+  /**
+   * First tick the held weapon may fire again; shared by both modes. A weapon
+   * change clamps it to that tick, so a cooldown never outlasts a switch.
+   */
   nextFireTick: Tick;
   loading: LoadingState | null;
   /** Spread heat 0..1: grows per shot, cools while not firing. */
