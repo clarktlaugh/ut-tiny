@@ -5,7 +5,7 @@
  * - P22: Godlike beats Novice in at least 90 % of 20 matches.
  * - P50: Novice bots that find each other finish the fight. P35 measured
  *   2.2 frags per 4-minute Novice match (seeds 1–10) with the P22 aim; the
- *   P50 aim retune brings it to about 9. The issue's target of 12 is out of
+ *   P50 aim retune brings it to 8.6. The issue's target of 12 is out of
  *   reach from combat tuning alone: even Godlike combat tuning on a Novice
  *   profile averages about 10, because the rest is perception, navigation
  *   and what a bot does with an empty magazine (follow-up P56, #119).
@@ -15,7 +15,7 @@ import { LAUNDRY_ROOM } from '../../../maps/laundry-room';
 import { NavMesh, bakeNavMesh } from '../../../nav';
 import { describeSeries, runSeries } from './duel';
 
-/** Floor for the Novice vs Novice frags per match (measured ≈ 9.1, P35 had 2.2). */
+/** Floor for the Novice vs Novice frags per match (measured 8.6, P35 had 2.2). */
 const NOVICE_FRAGS = 7;
 
 describe('bot duel acceptance (laundry room)', () => {
