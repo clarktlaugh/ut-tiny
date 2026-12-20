@@ -71,8 +71,13 @@ describe('laundry room navmesh', () => {
       'fireTranslocator',
       'teleport',
     ]);
+    // Since P51 the clothesline has drop links down to the machines, so the shelf is
+    // also reachable the long way round (down, then the dryer corner pad), never on foot.
     const noTl = new Set<NavLinkKind>(['pad', 'jump', 'doubleJump', 'drop']);
-    expect(mesh.findPath(L.clotheslineMid!, L.shelf!, { allowedLinks: noTl })).toBeNull();
+    const around = mesh.findPath(L.clotheslineMid!, L.shelf!, { allowedLinks: noTl });
+    expect(linkKinds(around)).not.toContain('translocate');
+    expect(linkKinds(around)).toContain('drop');
+    expect(mesh.findPath(L.clotheslineMid!, L.shelf!, onFoot)).toBeNull();
   });
 
   it('needs links for the shelf and the towel on the clothesline', () => {
@@ -81,9 +86,10 @@ describe('laundry room navmesh', () => {
       expect(mesh.findPath(v(-50, 0, -40), goal, onFoot)).toBeNull();
       expect(mesh.findPath(v(-50, 0, -40), goal)).not.toBeNull();
     }
-    // The towel sits 0.6 m above the beam (more than a step) and the map has
-    // no towel → beam drop link yet, so the beam itself is cut off.
-    expect(mesh.findPath(towel, L.clotheslineMid!)).toBeNull();
+    // The towel sits 0.6 m above the beam (more than a step), so walking between
+    // them takes a drop link (P51); on foot the beam stays cut off.
+    expect(mesh.findPath(towel, L.clotheslineMid!, onFoot)).toBeNull();
+    expect(linkKinds(mesh.findPath(towel, L.clotheslineMid!))).toContain('drop');
   });
 
   it('keeps nodes an agent radius (to half a cell) from the walls and out of the sump', () => {

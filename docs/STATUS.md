@@ -17,6 +17,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 
 - P25 docs refresh (#27): PR open, `packet/25-docs-refresh`.
 - P35 bot encounter rate (#78): PR open, `packet/35-bot-encounter-rate`. Novice duels now meet every ~16 s of searching (was ~66 s); Novice frags stay low until P50 (#96) fixes low-skill aim. Follow-up P51 (#97): laundry room dead-end ledges.
+- P51 laundry room dead-end ledges (#97): PR open, `packet/51-laundry-ledges`. `drop`/`jump` exit links from the shelf (via a new wall bracket and the hose ribs), shelf props, washer lid, drum, pile steps, basket rims, iron, towel/beam (via two new right-wall ledges) back to the main floor; vent plate trimmed so no 0.5 m ledge remains; basket slats 2.5 m thick so their rims are plannable. Edits three tests outside the packet's owned paths whose old "no way down" assumption no longer holds.
 - P36 Sniper Rifle behavior and zoom (#81): PR open, `packet/36-sniper`.
 - M4 filed and ready: P36–P49 (#81–#94), ending in the arsenal sandbox demo P49 (#94).
 - P38 proximity mines behavior (#83): PR open, `packet/38-mines`.

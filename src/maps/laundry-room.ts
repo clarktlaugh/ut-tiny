@@ -331,6 +331,36 @@ const shelf: Brush[] = [
   box('metal-bracket', v(20, SHELF.topY - SHELF.thick - 3, -47), v(1, 6, 6)),
 ];
 
+/** Wall vent over the hose landing, flush with the last rib (rib 4 spans x 53..59). */
+const VENT = { minX: 53, maxX: 59 };
+
+/**
+ * Catch ledges that break the long falls into drops of about 11 m (3 hp or
+ * less of fall damage, §4), so nav `drop` links can walk bots down:
+ *  - right-wall bracket 11 m under the shelf end, 11 m over the last hose rib;
+ *  - two wall shelves below the clothesline's right end (beam 60.6 → 49 → 38 → dryer top).
+ */
+const LEDGE_A = { minX: 54, maxX: 60, minZ: -9, maxZ: 3, topY: 49 };
+const LEDGE_B = { minX: 54, maxX: 60, minZ: -20, maxZ: -12, topY: 38 };
+const SHELF_CATCH = { minX: 57.4, maxX: ROOM.hx, minZ: -50, maxZ: -45, topY: 61 };
+const catchLedges: Brush[] = [
+  span(
+    'metal-bracket',
+    v(SHELF_CATCH.minX, SHELF_CATCH.topY - 1, SHELF_CATCH.minZ),
+    v(SHELF_CATCH.maxX, SHELF_CATCH.topY, SHELF_CATCH.maxZ),
+  ),
+  span(
+    'metal-bracket',
+    v(LEDGE_A.minX, LEDGE_A.topY - 1, LEDGE_A.minZ),
+    v(LEDGE_A.maxX, LEDGE_A.topY, LEDGE_A.maxZ),
+  ),
+  span(
+    'metal-bracket',
+    v(LEDGE_B.minX, LEDGE_B.topY - 1, LEDGE_B.minZ),
+    v(LEDGE_B.maxX, LEDGE_B.topY, LEDGE_B.maxZ),
+  ),
+];
+
 /** Rib roof segments over the hose slot, with gaps between them for light. */
 const hoseRibs: Brush[] = [0, 1, 2, 3, 4].map((k) => {
   const cx = 16 + 10 * k;
@@ -349,12 +379,15 @@ const hose: Brush[] = [
   ),
   // Landing at the top, against the right wall, below the wall vent.
   span('metal-hose', v(HOSE.endX, 0, -ROOM.hz), v(ROOM.hx, HOSE.rise, MACHINE.back)),
+  // The vent plate stays inside the last rib's x range (53..59) so its 0.5 m
+  // top edge is buried in the rib and no ledge is left for a pawn to wedge on.
   span(
     'metal-vent',
-    v(HOSE.endX - 6, HOSE.rise + 0.5, -ROOM.hz),
-    v(ROOM.hx, HOSE.rise + 8, -ROOM.hz + 0.5),
+    v(VENT.minX, HOSE.rise + 0.5, -ROOM.hz),
+    v(VENT.maxX, HOSE.rise + 8, -ROOM.hz + 0.5),
   ),
   ...hoseRibs,
+  ...catchLedges,
 ];
 
 const tableLegs: Brush[] = [
@@ -374,13 +407,16 @@ const basketSlat = (min: Vec3, max: Vec3): Brush[] => [
   ),
 ];
 
+/** Slat thickness: wide enough that the rim tops are a walkable strip bots can plan across. */
+const BASKET_WALL = 2.5;
+
 const basket: Brush[] = [
-  ...basketSlat(v(BASKET.minX, 0, BASKET.maxZ - 1), v(BASKET.maxX, 0, BASKET.maxZ)),
-  ...basketSlat(v(BASKET.minX, 0, BASKET.minZ), v(BASKET.minX + 1, 0, BASKET.maxZ)),
-  ...basketSlat(v(BASKET.maxX - 1, 0, BASKET.minZ), v(BASKET.maxX, 0, BASKET.maxZ)),
+  ...basketSlat(v(BASKET.minX, 0, BASKET.maxZ - BASKET_WALL), v(BASKET.maxX, 0, BASKET.maxZ)),
+  ...basketSlat(v(BASKET.minX, 0, BASKET.minZ), v(BASKET.minX + BASKET_WALL, 0, BASKET.maxZ)),
+  ...basketSlat(v(BASKET.maxX - BASKET_WALL, 0, BASKET.minZ), v(BASKET.maxX, 0, BASKET.maxZ)),
   // Front wall split around the doorway.
-  ...basketSlat(v(BASKET.minX, 0, BASKET.minZ), v(BASKET.doorMinX, 0, BASKET.minZ + 1)),
-  ...basketSlat(v(BASKET.doorMaxX, 0, BASKET.minZ), v(BASKET.maxX, 0, BASKET.minZ + 1)),
+  ...basketSlat(v(BASKET.minX, 0, BASKET.minZ), v(BASKET.doorMinX, 0, BASKET.minZ + BASKET_WALL)),
+  ...basketSlat(v(BASKET.doorMaxX, 0, BASKET.minZ), v(BASKET.maxX, 0, BASKET.minZ + BASKET_WALL)),
 ];
 
 const table: Brush[] = [
@@ -569,6 +605,64 @@ const pickups: PickupPlacement[] = [
   pick('ammo', v(29, MACHINE.height + 1, -32), 'sniper'),
 ];
 
+/**
+ * Ways down from every dead-end region (P51), all one-way `drop`/`jump` links
+ * with landings 11 m or less below the takeoff unless noted. Together they give
+ * every walking region a route back to the main floor.
+ */
+function exitLinks(): NavLinkDef[] {
+  const out: NavLinkDef[] = [];
+  // Shelf end → wall bracket → last hose rib → hose landing.
+  out.push(
+    link('drop', v(56.4, SHELF.topY, -47.5), v(58.3, SHELF_CATCH.topY, -47.5)),
+    link('drop', v(57.9, SHELF_CATCH.topY, -47.5), v(56.5, 50, -47.5)),
+    link('drop', v(58.5, 50, -46), v(59.4, HOSE.rise, -46)),
+  );
+  // Hose ribs 0..3: off the uphill end onto the ramp between ribs.
+  for (const k of [0, 1, 2, 3]) {
+    const cx = 16 + 10 * k;
+    const roof = hoseFloorY(cx + 3) + 10;
+    out.push(link('drop', v(cx + 2.5, roof, HOSE.cz), v(cx + 4.5, hoseFloorY(cx + 4.5), HOSE.cz)));
+  }
+  // Things standing on the shelf → shelf top.
+  out.push(
+    link('drop', v(-4, 80, -42.7), v(-4, SHELF.topY, -41)),
+    link('drop', v(-20, 84, -43.6), v(-20, SHELF.topY, -41.2)),
+    link('drop', v(45, 84, -43.6), v(45, SHELF.topY, -41.2)),
+  );
+  // Washer lid top (20 m, about 50 hp) → washer top; drum floor → washer rim.
+  out.push(
+    link('drop', v(20, 54, -42.8), v(20, MACHINE.height, -41)),
+    link('jump', v(14.8, DRUM.floorY, -32), v(12.5, MACHINE.height, -32)),
+  );
+  // Clothes pile: one step down at a time, then the floor.
+  out.push(
+    link('drop', v(-52.4, 1, -1.1), v(-54.6, 0, -1.1)),
+    link('drop', v(-50.3, 2, -1.1), v(-51.7, 1, -1.1)),
+    link('drop', v(-45.4, 3, -1.1), v(-46.6, 2, -1.1)),
+    link('drop', v(-41.9, 4, -1.1), v(-43.1, 3, -1.1)),
+  );
+  // Drain pipe by the sink, the iron plate, the basket rims, the faucet.
+  out.push(
+    link('drop', v(-40, 3, 26.6), v(-40, 0, 24.8)),
+    link('drop', v(-18, 31.5, 32.8), v(-18, TABLE.topY, 35.8)),
+    link('drop', v(12.6, 34, 36), v(9.5, TABLE.topY, 36)),
+    link('drop', v(12.6, 42, 36), v(9.5, TABLE.topY, 36)),
+    link('drop', v(SINK.cx, 46, 48.4), v(SINK.cx - 4, SINK.basinY, 45.5)),
+  );
+  // Clothesline: towel ↔ beam (0.6 m steps), beam end → ledge A → ledge B → dryer top.
+  out.push(
+    link('drop', v(12.6, TOWEL_TOP, 0), v(11.2, LINE_TOP, 0)),
+    link('drop', v(27.4, TOWEL_TOP, 0), v(28.8, LINE_TOP, 0)),
+    link('jump', v(11.4, LINE_TOP, 0), v(13, TOWEL_TOP, 0)),
+    link('jump', v(28.6, LINE_TOP, 0), v(27, TOWEL_TOP, 0)),
+    link('drop', v(58, LINE_TOP, 0), v(58, LEDGE_A.topY, -2.5)),
+    link('drop', v(57, LEDGE_A.topY, LEDGE_A.minZ + 0.6), v(57, LEDGE_B.topY, LEDGE_B.maxZ - 0.6)),
+    link('drop', v(57, LEDGE_B.topY, LEDGE_B.minZ + 0.6), v(57, MACHINE.height, -21.5)),
+  );
+  return out;
+}
+
 const navLinks: NavLinkDef[] = [
   link('pad', v(11, 0, -8), v(11, MACHINE.height, -28)),
   link('pad', v(38, 0, -8), v(38, MACHINE.height, -31)),
@@ -583,6 +677,7 @@ const navLinks: NavLinkDef[] = [
   link('drop', v(59, HOSE.rise, -45), v(59, MACHINE.height, -42)),
   link('drop', v(-36, 5, 2), v(-30, 0, 2)),
   link('translocate', v(10, LINE_TOP, 0), v(14, SHELF.topY, -44)),
+  ...exitLinks(),
 ];
 
 const cameras: CameraDef[] = [
