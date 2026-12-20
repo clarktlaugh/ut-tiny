@@ -7,6 +7,13 @@
  * `InputCommand` relative to the yaw it chooses, so looking stays decoupled
  * from moving.
  *
+ * P48: a `translocate` link is traversed by standing at its start and
+ * reporting the far end in `FollowStep.translocate`; the controller's
+ * `TranslocatorUse` throws and teleports, and the landing is judged like any
+ * other link flight. Links the disc cannot reach at all (`discCanReach` from
+ * the start node's eye height) are blocked for good at construction, and
+ * blocked links are excluded from planning rather than failing the path.
+ *
  * Robustness: progress toward the current waypoint is watched and a stalled
  * pawn gets a nudge (replan, hop, sidestep); after `MAX_NUDGES` the goal is
  * reported unreachable. A link that fails to land the pawn on its far side
@@ -18,9 +25,11 @@ import { DEFAULT_MOVEMENT, feetOffset, type MovementConfig } from '../../sim/mov
 import { PAWN_CAPSULE } from '../../sim/physics';
 import type { Rng } from '../../sim/rng';
 import { TICK_RATE, type NavLinkKind, type PawnState, type Tick, type Vec3 } from '../../sim/types';
+import { EYE_HEIGHT } from '../../sim/weapons/core';
 import { copy, horizontalDirection, horizontalDistance } from './math';
 import { detourAround, firstHit, hazardAt, type Hazard } from './hazards';
 import { routeGraphFor, type RoutePlanner } from './routeGraph';
+import { DISC_BALLISTICS, LANDING_LIFT, discCanReach, type DiscBallistics } from './translocate';
 
 /** A plain waypoint is reached within this horizontal distance, m. */
 export const WAYPOINT_REACH = 0.6;
@@ -44,6 +53,8 @@ export const MAX_NUDGES = 3;
 export const NUDGE_SECONDS = 0.4;
 /** Seconds a link may take before it counts as failed. */
 export const LINK_TIMEOUT_SECONDS = 5;
+/** A translocate link gets longer: switch, aim, throw, flight, maybe a rethrow (P48). */
+export const TRANSLOCATE_TIMEOUT_SECONDS = 14;
 /** Link failures before the link is blocked. */
 export const LINK_FAILURES_TO_BLOCK = 2;
 /** Seconds a blocked link stays blocked. */
@@ -71,6 +82,11 @@ export interface FollowStep {
   /** A point to look toward when nothing more important needs the view. */
   lookAt: Vec3 | null;
   status: FollowStatus;
+  /**
+   * Standing at the start of a `translocate` link: the far end the disc
+   * must land on (feet level). The controller's translocator takes over.
+   */
+  translocate?: Vec3 | null;
 }
 
 export interface PathFollowerOptions {
@@ -80,6 +96,8 @@ export interface PathFollowerOptions {
   planner?: RoutePlanner;
   /** Jump pad triggers to walk around unless a link uses them (`padHazards`). */
   hazards?: readonly Hazard[];
+  /** Disc throw numbers for judging `translocate` links; the sim's by default. */
+  ballistics?: Readonly<DiscBallistics>;
 }
 
 interface LinkTraversal {
@@ -117,7 +135,7 @@ export class PathFollower {
   private readonly nav: NavMesh;
   private readonly planner: RoutePlanner;
   private readonly hazards: readonly Hazard[];
-  private readonly allowedLinks: ReadonlySet<NavLinkKind>;
+  private readonly allowedLinks: Set<NavLinkKind>;
   private readonly movement: Readonly<MovementConfig>;
   private goal: Vec3 | null = null;
   private plannedGoal: Vec3 | null = null;
@@ -139,6 +157,8 @@ export class PathFollower {
   private status: FollowStatus = 'idle';
   private readonly linkFailures = new Map<number, number>();
   private readonly blockedLinks = new Map<number, Tick>();
+  /** The controller gave up on the current link (translocation failed). */
+  private linkAbort = false;
   /** Regions reachable from a start region, cached until the blocked links change. */
   private readonly reachCache = new Map<number, Set<number>>();
   private reachVersion = 0;
@@ -148,8 +168,43 @@ export class PathFollower {
     this.nav = nav;
     this.hazards = options.hazards ?? [];
     this.planner = options.planner ?? routeGraphFor(nav, { hazards: this.hazards });
-    this.allowedLinks = options.allowedLinks;
+    this.allowedLinks = new Set(options.allowedLinks);
     this.movement = options.movement ?? DEFAULT_MOVEMENT;
+    const b = options.ballistics ?? DISC_BALLISTICS;
+    for (const l of nav.data.links) {
+      if (l.kind !== 'translocate') continue;
+      const from = nav.position(l.from);
+      const to = nav.position(l.to);
+      const eye = { x: from.x, y: from.y + EYE_HEIGHT, z: from.z };
+      const aim = { x: to.x, y: to.y + LANDING_LIFT, z: to.z };
+      if (!discCanReach(eye, aim, b)) this.blockedLinks.set(l.index, Infinity);
+    }
+  }
+
+  /**
+   * Allow or forbid a link kind from now on (P48: `translocate` only while
+   * the bot carries the translocator). Changing it invalidates the reach
+   * cache; the current path is kept until the next plan.
+   */
+  setLinkAllowed(kind: NavLinkKind, allowed: boolean): void {
+    if (this.allowedLinks.has(kind) === allowed) return;
+    if (allowed) this.allowedLinks.add(kind);
+    else this.allowedLinks.delete(kind);
+    this.reachVersion++;
+    if (!allowed && this.path?.waypoints.some((w) => w.link?.kind === kind)) this.planDue = true;
+  }
+
+  /** Links the disc can never reach, blocked for good at construction (`MapDef.navLinks` indices). */
+  get unreachableLinks(): number[] {
+    return [...this.blockedLinks].filter(([, until]) => until === Infinity).map(([i]) => i);
+  }
+
+  /**
+   * The controller could not complete the current `translocate` link: count
+   * it as a failed traversal next tick (twice blocks the link for a while).
+   */
+  abandonLink(): void {
+    if (this.link) this.linkAbort = true;
   }
 
   /** Where the follower is heading (feet position), or null. */
@@ -265,6 +320,7 @@ export class PathFollower {
     this.falseArrivals = 0;
     this.nudgeDir = null;
     this.inFlight = false;
+    this.linkAbort = false;
   }
 
   /** Forget the path (keep the goal), e.g. after a respawn or teleport. */
@@ -277,6 +333,7 @@ export class PathFollower {
     this.falseArrivals = 0;
     this.nudgeDir = null;
     this.inFlight = false;
+    this.linkAbort = false;
     if (this.goal) this.status = 'moving';
   }
 
@@ -561,8 +618,12 @@ export class PathFollower {
       this.status = 'unreachable';
       return false;
     }
-    const path = this.planner.findPath(feet, this.goal, { allowedLinks: this.allowedLinks });
-    if (!path || path.waypoints.some((w) => w.link && this.isBlocked(w.link.index, tick))) {
+    const excludeLinks = new Set(this.blocked(tick));
+    const path = this.planner.findPath(feet, this.goal, {
+      allowedLinks: this.allowedLinks,
+      excludeLinks,
+    });
+    if (!path || path.waypoints.some((w) => w.link && excludeLinks.has(w.link.index))) {
       this.path = null;
       this.status = 'unreachable';
       return false;
@@ -646,11 +707,19 @@ export class PathFollower {
     }
     const end = wp.position;
     const grounded = pawn.grounded;
+    const translocate = L.kind === 'translocate';
+    if (this.linkAbort) {
+      this.linkAbort = false;
+      return this.linkFailed(tick, feet, L.index, pawn, rng);
+    }
     const step: FollowStep = {
       // A pad arc is left alone until its apex: steering while rising drags the
-      // pawn under whatever the pad is meant to clear.
+      // pawn under whatever the pad is meant to clear. A translocation is
+      // thrown from a standstill.
       move: grounded
-        ? horizontalDirection(feet, end)
+        ? translocate
+          ? null
+          : horizontalDirection(feet, end)
         : L.kind === 'pad' && pawn.velocity.y > 0
           ? null
           : this.landingControl(pawn, feet, end),
@@ -659,6 +728,8 @@ export class PathFollower {
       lookAt: lookPoint(end),
       status: 'moving',
     };
+    if (translocate && grounded && !L.airborne) step.translocate = copy(end);
+    const timeout = translocate ? TRANSLOCATE_TIMEOUT_SECONDS : LINK_TIMEOUT_SECONDS;
 
     if (!L.airborne) {
       if (!grounded) {
@@ -676,7 +747,7 @@ export class PathFollower {
           const scale = wanted / this.movement.groundSpeed;
           step.move = { x: step.move.x * scale, y: 0, z: step.move.z * scale };
         }
-      } else if (tick - L.startTick > LINK_TIMEOUT_SECONDS * TICK_RATE) {
+      } else if (tick - L.startTick > timeout * TICK_RATE) {
         return this.linkFailed(tick, feet, L.index, pawn, rng);
       }
       // Reaching the far side on foot (a short drop that is really a step) also counts.

@@ -24,6 +24,14 @@ export interface CombatTuning {
   turnRate: number;
   /** Fraction of the exact projectile lead applied, 0..1. */
   leadFraction: number;
+  /**
+   * Fraction of the target's angular motion the hand follows each tick, 0..1
+   * (P50). What is left over is chased at `aimRecovery`, so a target crossing
+   * the view at ω rad/s trails by about ω × (1 − trackFraction) / aimRecovery.
+   * Separate from `leadFraction`: following what you see is easier than
+   * leading a projectile.
+   */
+  trackFraction: number;
   /** Fire once the aim is within this many target radii of the aim point. */
   fireTolerance: number;
   /** ...or within this absolute angle, rad: how freely a poor shot sprays. */
@@ -69,12 +77,13 @@ export const COMBAT_ANCHORS: Readonly<Record<'novice' | 'adept' | 'godlike', Com
   Object.freeze({
     novice: {
       level: 0,
-      aimNoise: 0.1,
-      aimRecovery: 1.5,
+      aimNoise: 0.04,
+      aimRecovery: 3.5,
       turnRate: 3,
-      leadFraction: 0.25,
-      fireTolerance: 5,
-      fireSlack: 0.12,
+      leadFraction: 0.5,
+      trackFraction: 0.85,
+      fireTolerance: 2.5,
+      fireSlack: 0.04,
       bursts: false,
       aimAtFeet: false,
       loadsRockets: false,
@@ -98,6 +107,7 @@ export const COMBAT_ANCHORS: Readonly<Record<'novice' | 'adept' | 'godlike', Com
       aimRecovery: 4,
       turnRate: 9,
       leadFraction: 0.8,
+      trackFraction: 0.92,
       fireTolerance: 2,
       fireSlack: 0.03,
       bursts: true,
@@ -123,6 +133,7 @@ export const COMBAT_ANCHORS: Readonly<Record<'novice' | 'adept' | 'godlike', Com
       aimRecovery: 12,
       turnRate: 24,
       leadFraction: 1,
+      trackFraction: 1,
       fireTolerance: 1.2,
       fireSlack: 0.005,
       bursts: true,
@@ -149,6 +160,7 @@ const NUMERIC_KEYS = [
   'aimRecovery',
   'turnRate',
   'leadFraction',
+  'trackFraction',
   'fireTolerance',
   'fireSlack',
   'dodgeChance',
