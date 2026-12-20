@@ -1,8 +1,9 @@
 /**
  * P48 acceptance, translocator half: the disc ballistics, a Skilled bot that
  * reaches a Redeemer shelf only a translocate link connects (throw, teleport,
- * pick up), the laundry room's out-of-reach link being refused rather than
- * attempted, and a low-health bot escaping a stronger enemy by disc.
+ * pick up), the laundry room's link being within reach since P54 (the
+ * headless run is in src/maps/laundryTranslocator.test.ts), and a low-health
+ * bot escaping a stronger enemy by disc.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { PICKUPS } from '../../data/pickups';
@@ -66,8 +67,8 @@ const LINK_END = v(12, SHELF_Y, -8);
  * 40 × 40 m floor under a high ceiling, a shelf 8 m up that only a
  * translocate link reaches, with a Redeemer on it.
  */
-function arena(): MapDef {
-  const navLinks: NavLinkDef[] = [{ kind: 'translocate', from: LINK_START, to: LINK_END }];
+function arena(linkStart: Vec3 = LINK_START): MapDef {
+  const navLinks: NavLinkDef[] = [{ kind: 'translocate', from: linkStart, to: LINK_END }];
   return {
     name: 'shelf-arena',
     scale: 40,
@@ -227,30 +228,73 @@ describe('a Skilled bot on the shelf arena', () => {
   }, 120_000);
 });
 
-describe('the laundry room translocate link', () => {
-  it('is out of the disc’s reach from the clothesline, so the follower blocks it', () => {
-    const nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
-    const index = LAUNDRY_ROOM.navLinks.findIndex((l) => l.kind === 'translocate');
-    expect(index).toBeGreaterThanOrEqual(0);
-    const link = LAUNDRY_ROOM.navLinks[index]!;
+describe('an out-of-reach translocate link', () => {
+  it('is blocked by the follower for good, so the shelf behind it is unreachable', () => {
+    // The arena link moved to the far corner: 40.5 m across at +6.7 m, past
+    // the 33.9 m the disc reaches at that rise.
+    const map = arena(v(-19, 0, 18));
+    const nav = new NavMesh(bakeNavMesh(map));
+    const link = map.navLinks[0]!;
     const eye = v(link.from.x, link.from.y + EYE_HEIGHT, link.from.z);
-    expect(launchPitches(eye, v(link.to.x, link.to.y + LANDING_LIFT, link.to.z))).toEqual([]);
-    // How far the disc would go at that rise, for the follow-up map packet.
-    const rise = link.to.y + LANDING_LIFT - eye.y;
-    const g = DISC_BALLISTICS.gravity;
-    const v2 = DISC_BALLISTICS.speed ** 2;
-    const reach = Math.sqrt(Math.max(0, (v2 * v2 - 2 * g * rise * v2) / (g * g)));
-    console.log(
-      `clothesline → shelf link spans ${Math.hypot(link.to.x - link.from.x, link.to.z - link.from.z).toFixed(1)} m ` +
-        `horizontally at +${rise.toFixed(1)} m; the disc reaches ${reach.toFixed(1)} m at that rise`,
-    );
+    const target = v(link.to.x, link.to.y + LANDING_LIFT, link.to.z);
+    expect(launchPitches(eye, target)).toEqual([]);
+    expect(discCanReach(eye, target)).toBe(false);
     const follower = new PathFollower(nav, { allowedLinks: skillProfile(3).allowedLinks });
-    expect(follower.unreachableLinks).toEqual([index]);
-    expect(follower.canReach(LAUNDRY_LANDMARKS.clotheslineMid!, LAUNDRY_LANDMARKS.shelf!, 0)).toBe(
-      false,
-    );
+    expect(follower.unreachableLinks).toEqual([0]);
+    expect(follower.blocked(0)).toEqual([0]);
+    expect(follower.canReach(link.from, link.to, 0)).toBe(false);
+    // The same link within reach is kept (the shelf-arena test above uses it).
+    const near = new PathFollower(new NavMesh(bakeNavMesh(arena())), {
+      allowedLinks: skillProfile(3).allowedLinks,
+    });
+    expect(near.unreachableLinks).toEqual([]);
+  });
+});
+
+describe('the laundry room translocate link', () => {
+  it('is blocked by the follower exactly when the disc cannot reach it', () => {
+    const nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
+    const links = LAUNDRY_ROOM.navLinks
+      .map((link, index) => ({ link, index }))
+      .filter(({ link }) => link.kind === 'translocate');
+    expect(links.length).toBeGreaterThan(0);
+    const allowedLinks = skillProfile(3).allowedLinks;
+    const follower = new PathFollower(nav, { allowedLinks });
+    const onFoot = { allowedLinks: new Set([...allowedLinks].filter((k) => k !== 'translocate')) };
+    const shelf = LAUNDRY_LANDMARKS.shelf!;
+    const outOfReach: number[] = [];
+    for (const { link, index } of links) {
+      const eye = v(link.from.x, link.from.y + EYE_HEIGHT, link.from.z);
+      const target = v(link.to.x, link.to.y + LANDING_LIFT, link.to.z);
+      const pitches = launchPitches(eye, target);
+      // How far the disc goes at that rise, for the map packets.
+      const rise = target.y - eye.y;
+      const g = DISC_BALLISTICS.gravity;
+      const v2 = DISC_BALLISTICS.speed ** 2;
+      const reach = Math.sqrt(Math.max(0, (v2 * v2 - 2 * g * rise * v2) / (g * g)));
+      const span = Math.hypot(link.to.x - link.from.x, link.to.z - link.from.z);
+      console.log(
+        `translocate link ${index} spans ${span.toFixed(1)} m horizontally at +${rise.toFixed(1)} m; ` +
+          `the disc reaches ${reach.toFixed(1)} m at that rise: ${pitches.length ? 'in reach' : 'out of reach'}`,
+      );
+      if (pitches.length) {
+        expect(pitches).toHaveLength(2);
+        expect(discCanReach(eye, target)).toBe(true);
+        // A link within reach carries a bot from its start onto the shelf.
+        expect(follower.canReach(link.from, shelf, 0)).toBe(true);
+      } else {
+        outOfReach.push(index);
+        expect(discCanReach(eye, target)).toBe(false);
+        // Blocked, the link must not connect its start to the shelf: when
+        // nothing else does either, the follower reports the shelf unreachable.
+        if (nav.findPath(link.from, shelf, onFoot) === null)
+          expect(follower.canReach(link.from, shelf, 0)).toBe(false);
+      }
+    }
+    // The follower blocks the unreachable links for good, and only those.
+    expect(follower.unreachableLinks).toEqual(outOfReach);
     // The shelf is still reachable on foot and pads from the floor (R4).
-    expect(follower.canReach(v(-50, 0, -40), LAUNDRY_LANDMARKS.shelf!, 0)).toBe(true);
+    expect(follower.canReach(v(-50, 0, -40), shelf, 0)).toBe(true);
   });
 });
 
