@@ -208,19 +208,68 @@ describe('PhysicsWorld after a Rapier panic', () => {
     );
   });
 
-  it('rethrows the original panic, not the borrow error, when a rebuild does not help', async () => {
+  it('rethrows the original panic, not the borrow error, when a rebuild does not help a step', async () => {
     const pw = await world();
     pw.addActor(1, { x: 0, y: 1, z: 0 });
     pw.step();
-    panicOn('castRayAndGetNormal', () => true);
-    const thrown = caught(() => pw.raycast({ x: -5, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 30));
+    panicOn('step', () => true);
+    const thrown = caught(() => pw.step());
     expect(thrown).toBeInstanceOf(WebAssembly.RuntimeError);
     expect(pw.failure).toBe(thrown);
-    const later = caught(() => pw.step()) as Error;
+    const later = caught(() =>
+      pw.raycast({ x: -5, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 30),
+    ) as Error;
     expect(later.message).toContain('unusable after a Rapier failure');
     expect(later.cause).toBe(thrown);
     worlds.pop();
     expect(caught(() => pw.dispose())).toBe(thrown);
+  });
+
+  it('answers no hit, not a fatal error, when a query fails on every nudge (P60)', async () => {
+    const pw = await world();
+    pw.addActor(1, { x: 0, y: 1, z: 0 });
+    pw.step();
+    const ray = (): unknown => pw.raycast({ x: -5, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 30);
+    const spy = panicOn('castRayAndGetNormal', () => true);
+    expect(ray()).toBeNull();
+    expect(spy.calls()).toBe(6); // plain, plain on a rebuilt world, four nudges
+    expect(pw.rebuilds).toBe(6);
+    expect(pw.queryFailures).toBe(1);
+    expect(pw.droppedQueries).toBe(1);
+    expect(pw.failure).toBeUndefined();
+    // The same query is answered from the memo, without panicking again.
+    expect(ray()).toBeNull();
+    expect(spy.calls()).toBe(6);
+    expect(pw.queryFailures).toBe(2);
+    vi.restoreAllMocks();
+    expect(pw.raycast({ x: -5, y: 1, z: 0 }, { x: 1, y: 0, z: 0 }, 30.5)?.distance).toBeCloseTo(
+      4.6,
+      5,
+    );
+    pw.step();
+  });
+
+  it('answers castShape and overlap with a nudge when the plain query keeps failing (P60)', async () => {
+    const pw = await world();
+    pw.addActor(1, { x: 0, y: 1, z: 0 });
+    pw.step();
+    panicOn('castShape', (n) => n <= 2);
+    const hit = pw.castShape(
+      { type: 'sphere', radius: 0.5 },
+      { x: -5, y: 1, z: 0 },
+      { x: 1, y: 0, z: 0 },
+      30,
+    );
+    expect(hit?.collider).toEqual({ kind: 'actor', entity: 1 });
+    expect(hit?.distance).toBeCloseTo(4.1 - 1e-4, 4);
+    vi.restoreAllMocks();
+    panicOn('intersectionsWithShape', (n) => n <= 2);
+    expect(pw.overlap({ type: 'sphere', radius: 0.5 }, { x: 0, y: 1, z: 0 })).toEqual([
+      { kind: 'actor', entity: 1 },
+    ]);
+    expect(pw.queryFailures).toBe(2);
+    expect(pw.droppedQueries).toBe(0);
+    expect(pw.rebuilds).toBe(4);
   });
 
   it('leaves ordinary errors alone', async () => {
@@ -231,13 +280,59 @@ describe('PhysicsWorld after a Rapier panic', () => {
   });
 });
 
+describe('the laundry room ray that panics Rapier deterministically (P60)', () => {
+  // Found by P56 in a Novice line-of-sight check. Rapier 0.21 panics in its
+  // broad-phase ray traversal on this exact ray, on a fresh world as well.
+  const origin = { x: -12.790217367808697, y: 13.015324532478047, z: -2.6830551933539444 };
+  const direction = { x: 34.340040334517845, y: 17.894646605893737, z: 35.55306094204978 };
+  const maxDistance = 52.56878246331412;
+
+  it('panics a raw Rapier query (control)', async () => {
+    const sim = await createWorld(worldOptions({ seed: 1 }));
+    const pw = sim.physics;
+    const length = Math.hypot(direction.x, direction.y, direction.z);
+    const dir = { x: direction.x / length, y: direction.y / length, z: direction.z / length };
+    const thrown = caught(() =>
+      pw.world.castRayAndGetNormal(new pw.rapier.Ray(origin, dir), maxDistance, true),
+    );
+    expect(thrown).toBeInstanceOf(WebAssembly.RuntimeError);
+  });
+
+  it('answers the ray without throwing, and the world keeps working', async () => {
+    const sim = await createWorld(worldOptions({ seed: 1 }));
+    const pw = sim.physics;
+    const hit = pw.raycast(origin, direction, maxDistance, { mask: HitMask.World });
+    // The nudged ray hits brush 33's underside at ~44.02 m.
+    expect(hit?.collider).toEqual({ kind: 'brush', index: 33 });
+    expect(hit?.distance).toBeCloseTo(44.02, 1);
+    expect(hit?.normal.y).toBeCloseTo(-1, 5);
+    expect(pw.queryFailures).toBe(1);
+    expect(pw.droppedQueries).toBe(0);
+    expect(pw.failure).toBeUndefined();
+    const rebuilds = pw.rebuilds;
+    expect(rebuilds).toBeGreaterThanOrEqual(2);
+
+    // Asked again, it goes straight to the nudge: same answer, no new panic.
+    expect(pw.raycast(origin, direction, maxDistance, { mask: HitMask.World })).toEqual(hit);
+    expect(pw.rebuilds).toBe(rebuilds);
+    expect(pw.queryFailures).toBe(2);
+
+    // Other queries and steps still work.
+    expect(pw.raycast({ x: 0, y: 5, z: 0 }, { x: 0, y: -1, z: 0 }, 50)).not.toBeNull();
+    sim.addPlayer('a', { name: 'A', isBot: true, skill: 0 });
+    for (let i = 0; i < 60; i++) sim.step(new Map());
+    expect(pw.failure).toBeUndefined();
+    sim.dispose();
+  });
+});
+
 describe('SimWorld after a Rapier panic', () => {
   it('dispose rethrows the step error, not the borrow error', async () => {
     const sim = await createWorld(worldOptions({ seed: 7 }));
     sim.addPlayer('a', { name: 'A', isBot: true, skill: 0 });
     for (let i = 0; i < 90; i++) sim.step(new Map());
-    // Every sweep panics, so the mover's first sweep in the next step is fatal.
-    panicOn('castShape', () => true);
+    // Every physics step panics, so the next one is fatal (queries no longer are, P60).
+    panicOn('step', () => true);
     const thrown = caught(() => sim.step(new Map()));
     expect(thrown).toBeInstanceOf(WebAssembly.RuntimeError);
     expect((caught(() => sim.step(new Map())) as Error).cause).toBe(thrown);

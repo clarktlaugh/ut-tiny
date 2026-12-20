@@ -24,6 +24,17 @@
  * that survives the rebuild is fatal: it is kept in `failure`, rethrown, and
  * rethrown again by `dispose()` in place of the borrow error that freeing
  * the poisoned world would raise.
+ *
+ * Queries that keep failing (P60): Rapier 0.21 panics deterministically on
+ * some rays (a numerical edge case in its broad-phase ray traversal), so a
+ * fresh world fails the same way. Queries (`raycast`, `castShape`, `overlap`)
+ * therefore do not turn such a failure fatal: after the rebuilt world fails
+ * the identical query too, the query is retried with its origin nudged by
+ * 0.1-1 mm (rebuilding after each failure) and, if every nudge fails, answers
+ * no hit. Both outcomes are counted (`queryFailures`, `droppedQueries`), and
+ * the answer is remembered per exact query so a repeated bad query skips
+ * straight to it instead of panicking (and leaking a poisoned world) again.
+ * Steps and changes stay fatal as before.
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Box3, Brush, EntityId, MapDef, PropRef, Quat, Vec3 } from '../types';
@@ -206,6 +217,51 @@ export function isRapierFailure(error: unknown): boolean {
   );
 }
 
+/**
+ * Origin offsets for a query that a fresh world still fails (P60): the plain
+ * query twice (the first try may have failed only because an earlier panic
+ * poisoned the world), then nudges large enough to change the f32 value of
+ * coordinates up to a few hundred meters and small enough not to matter.
+ */
+const QUERY_OFFSETS: readonly Vec3[] = [
+  { x: 0, y: 0, z: 0 },
+  { x: 0, y: 0, z: 0 },
+  { x: 1e-4, y: 0, z: 0 },
+  { x: 0, y: 1e-4, z: 0 },
+  { x: 0, y: 0, z: 1e-4 },
+  { x: -1e-3, y: 1e-3, z: -1e-3 },
+];
+
+/** Index past `QUERY_OFFSETS`: the query is answered with its miss value. */
+const DROP_QUERY = QUERY_OFFSETS.length;
+
+/** Most remembered bad queries; the memo is cleared when it fills. */
+const QUERY_MEMO_LIMIT = 256;
+
+function offset(v: Vec3, by: Vec3): Vec3 {
+  return { x: v.x + by.x, y: v.y + by.y, z: v.z + by.z };
+}
+
+function vecKey(v: Vec3): string {
+  return `${v.x},${v.y},${v.z}`;
+}
+
+function optionsKey(options: QueryOptions & { rotation?: Quat }): string {
+  const r = options.rotation;
+  return `${options.mask ?? ''}|${options.ignoreActor ?? ''}|${r ? `${r.x},${r.y},${r.z},${r.w}` : ''}`;
+}
+
+function shapeKey(shape: QueryShape): string {
+  switch (shape.type) {
+    case 'sphere':
+      return `s${shape.radius}`;
+    case 'capsule':
+      return `c${shape.radius},${shape.halfHeight}`;
+    case 'box':
+      return `b${vecKey(shape.halfExtents)}`;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // PhysicsWorld
 // ---------------------------------------------------------------------------
@@ -224,6 +280,10 @@ export class PhysicsWorld {
   private disposed = false;
   private fatal: unknown = undefined;
   private rebuildCount = 0;
+  private queryFailureCount = 0;
+  private droppedQueryCount = 0;
+  /** Bad queries by key: the index in `QUERY_OFFSETS` that answered, or `DROP_QUERY`. */
+  private readonly queryMemo = new Map<string, number>();
 
   private constructor(rapier: Rapier) {
     this.rapier = rapier;
@@ -241,6 +301,19 @@ export class PhysicsWorld {
   /** How many times the Rapier world was rebuilt after a failure. */
   get rebuilds(): number {
     return this.rebuildCount;
+  }
+
+  /**
+   * Queries that failed even on a rebuilt world and were answered with a
+   * nudged origin or no hit (P60), including repeats answered from the memo.
+   */
+  get queryFailures(): number {
+    return this.queryFailureCount;
+  }
+
+  /** Of `queryFailures`, those where every nudge failed too, answered with no hit. */
+  get droppedQueries(): number {
+    return this.droppedQueryCount;
   }
 
   /** The Rapier failure that a rebuild could not get past, if any. The world is unusable then. */
@@ -520,7 +593,11 @@ export class PhysicsWorld {
     maxDistance: number,
     options: QueryOptions = {},
   ): RayHit | null {
-    return this.guard(() => this.raycastOnce(origin, direction, maxDistance, options));
+    return this.query(
+      (by) => this.raycastOnce(offset(origin, by), direction, maxDistance, options),
+      null,
+      () => `r|${vecKey(origin)}|${vecKey(direction)}|${maxDistance}|${optionsKey(options)}`,
+    );
   }
 
   /**
@@ -534,7 +611,12 @@ export class PhysicsWorld {
     maxDistance: number,
     options: QueryOptions & { rotation?: Quat } = {},
   ): ShapeHit | null {
-    return this.guard(() => this.castShapeOnce(shape, origin, direction, maxDistance, options));
+    return this.query(
+      (by) => this.castShapeOnce(shape, offset(origin, by), direction, maxDistance, options),
+      null,
+      () =>
+        `c|${shapeKey(shape)}|${vecKey(origin)}|${vecKey(direction)}|${maxDistance}|${optionsKey(options)}`,
+    );
   }
 
   /** Every collider overlapping `shape` at `position`, in a stable order (by kind, then id). */
@@ -543,7 +625,11 @@ export class PhysicsWorld {
     position: Vec3,
     options: QueryOptions & { rotation?: Quat } = {},
   ): ColliderTag[] {
-    return this.guard(() => this.overlapOnce(shape, position, options));
+    return this.query(
+      (by) => this.overlapOnce(shape, offset(position, by), options),
+      [],
+      () => `o|${shapeKey(shape)}|${vecKey(position)}|${optionsKey(options)}`,
+    );
   }
 
   private raycastOnce(
@@ -710,6 +796,51 @@ export class PhysicsWorld {
         throw again;
       }
     }
+  }
+
+  /**
+   * Run a query, `attempt(offset)` with its origin moved by `offset`. On a
+   * Rapier failure, rebuild and retry it as is; if the rebuilt world fails it
+   * too, go through the nudged origins in `QUERY_OFFSETS` (rebuilding after
+   * each failure) and finally answer `miss`. A query that needed a nudge or
+   * the miss is remembered by `key()`, so the same query later starts there.
+   * Only a failed rebuild is fatal.
+   */
+  private query<T>(attempt: (offset: Vec3) => T, miss: T, key: () => string): T {
+    this.assertLive();
+    let memoKey: string | undefined;
+    let start = 0;
+    if (this.queryMemo.size > 0) {
+      memoKey = key();
+      start = this.queryMemo.get(memoKey) ?? 0;
+    }
+    let answered = DROP_QUERY;
+    let result = miss;
+    for (let i = start; i < DROP_QUERY; i++) {
+      try {
+        result = attempt(QUERY_OFFSETS[i] as Vec3);
+        answered = i;
+        break;
+      } catch (error) {
+        if (!isRapierFailure(error)) throw error;
+        try {
+          this.rebuild();
+        } catch {
+          // A half-built world: give up, as `guard()` does.
+          this.fatal = error;
+          throw error;
+        }
+      }
+    }
+    if (answered >= 2) {
+      this.queryFailureCount++;
+      if (answered === DROP_QUERY) this.droppedQueryCount++;
+      if (start !== answered) {
+        if (this.queryMemo.size >= QUERY_MEMO_LIMIT) this.queryMemo.clear();
+        this.queryMemo.set(memoKey ?? key(), answered);
+      }
+    }
+    return result;
   }
 
   /**
