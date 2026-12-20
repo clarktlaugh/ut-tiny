@@ -74,6 +74,32 @@ describe('rate and ammo', () => {
     expect(ofType(again, 'shotFired')).toHaveLength(0);
   });
 
+  it('a refire cooldown does not outlast a weapon switch', async () => {
+    const { host, system } = await setup();
+    const shooter = host.addPawn({ weapon: 'sniper' });
+    shooter.state.owned.push('mines');
+    shooter.state.ammo.mines = 5;
+    expect(ofType(system.tickPawn(shooter, FIRE, 0), 'shotFired')).toHaveLength(1);
+
+    // Switch to mines; the switch completes well inside the sniper's 1.33 s rate.
+    shooter.state.pendingWeapon = 'mines';
+    const doneAt = 18;
+    expect(doneAt).toBeLessThan(rateTicks(host.weapons.sniper.primary));
+    for (let t = 1; t < doneAt; t++) system.tickPawn(shooter, input(), t);
+    shooter.state.weapon = 'mines';
+    shooter.state.pendingWeapon = null;
+
+    const events: SimEvent[] = [];
+    events.push(...system.tickPawn(shooter, FIRE, doneAt));
+    events.push(...system.tickPawn(shooter, FIRE, doneAt + 1));
+    expect(ofType(events, 'shotFired').filter((e) => e.weapon === 'mines')).toHaveLength(1);
+
+    // Rapid fire within one weapon is unchanged.
+    const rifle = host.addPawn({ weapon: 'sniper' });
+    system.tickPawn(rifle, FIRE, 100);
+    expect(ofType(system.tickPawn(rifle, FIRE, 101), 'shotFired')).toHaveLength(0);
+  });
+
   it('does not fire while dead or mid-switch', async () => {
     const { host, system } = await setup();
     const shooter = host.addPawn({ weapon: 'assault' });
