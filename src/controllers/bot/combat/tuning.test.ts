@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { WeaponIds } from '../../../sim/types';
-import { COMBAT_ANCHORS, WEAPON_RANGES, combatTuning, rangeFit } from './tuning';
+import { COMBAT_ANCHORS, TACTICS_LEVEL, WEAPON_RANGES, combatTuning, rangeFit } from './tuning';
 
 describe('combat tuning', () => {
   it('returns the anchors exactly and interpolates monotonically between them', () => {
@@ -16,7 +16,22 @@ describe('combat tuning', () => {
       expect(hi.leadFraction).toBeGreaterThanOrEqual(lo.leadFraction);
       expect(hi.dodgeChance).toBeGreaterThanOrEqual(lo.dodgeChance);
       expect(hi.evadeChance).toBeGreaterThanOrEqual(lo.evadeChance);
+      expect(hi.patience).toBeGreaterThanOrEqual(lo.patience);
+      expect(hi.settleSeconds).toBeGreaterThanOrEqual(lo.settleSeconds);
+      expect(hi.minesPerSpot).toBeGreaterThanOrEqual(lo.minesPerSpot);
     }
+  });
+
+  it('turns the M4 tactics on from Skilled (P47)', () => {
+    for (let level = 0; level <= 7; level++) {
+      const t = combatTuning(level);
+      const on = level >= TACTICS_LEVEL;
+      expect(t.headshots).toBe(on);
+      expect(t.settles).toBe(on);
+      expect(t.laysMines).toBe(on);
+      expect(t.minesPerSpot > 0).toBe(on);
+    }
+    expect(combatTuning(7).minesPerSpot).toBe(2);
   });
 
   it('clamps and defaults the skill like the navigation profile', () => {
@@ -41,8 +56,14 @@ describe('combat tuning', () => {
     // §9: rockets close/mid, snipers long, instagib any.
     expect(WEAPON_RANGES.rocket!.max).toBeLessThan(WEAPON_RANGES.sniper!.min + 1);
     expect(WEAPON_RANGES.shock!.engage).toBeGreaterThanOrEqual(100);
-    // The Redeemer is never fired inside its own blast.
-    expect(WEAPON_RANGES.redeemer!.safe).toBeGreaterThan(50);
+    // Precision weapons hold the long ring; the scoped shock rifle outranges the plain one.
+    expect(WEAPON_RANGES.sniper!.precision).toBe(true);
+    expect(WEAPON_RANGES.shockScoped!.precision).toBe(true);
+    expect(WEAPON_RANGES.shock!.precision).toBeUndefined();
+    expect(WEAPON_RANGES.shockScoped!.max).toBeGreaterThan(WEAPON_RANGES.shock!.max);
+    // The Redeemer's table floor keeps the shooter well outside the lethal core;
+    // the health-based distance (`redeemerSafeDistance`) raises it further.
+    expect(WEAPON_RANGES.redeemer!.safe).toBeGreaterThanOrEqual(25);
   });
 
   it('rangeFit is 1 in the ring, fades outside it and is 0 inside the safe radius', () => {

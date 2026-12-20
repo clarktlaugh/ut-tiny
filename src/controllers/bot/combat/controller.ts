@@ -1,14 +1,20 @@
 /**
  * `BotController` with `SkilledCombat` wired in. The combat seam only sees
  * the enemy being fought, so this subclass hands the behavior each tick's
- * snapshot first; that is what lets it dodge projectiles. Sessions build bots
- * with `createCombatBot` (see the README).
+ * snapshot first; that is what lets it dodge projectiles, tell clusters
+ * apart and set off its mines. It also honours a settled stance (P47: the
+ * behavior's zero move means "stand still", which the base class would
+ * steer into a brake), runs the `MineLayer` at a `layMines` goal, and
+ * carries a sensible weapon while nobody is around. Sessions build bots with
+ * `createCombatBot` (see the README).
  */
 import { WEAPONS } from '../../../data/weapons';
 import type { WeaponTable } from '../../../sim/inventory';
 import type { InputCommand, PawnState, Tick, WorldState } from '../../../sim/types';
 import { BotController, type BotOptions } from '../botController';
+import { MineLayer } from './mineLayer';
 import { SkilledCombat } from './skilledCombat';
+import { combatTuning } from './tuning';
 import { chooseWeapon } from './weaponChoice';
 
 /** Distance the idle weapon is chosen for, m: a mid-range opener. */
@@ -21,6 +27,7 @@ export interface CombatBotOptions extends Omit<BotOptions, 'combat'> {
 
 export class CombatBotController extends BotController {
   readonly skilled: SkilledCombat;
+  readonly layer = new MineLayer();
   private readonly table: WeaponTable;
 
   constructor(options: CombatBotOptions) {
@@ -28,19 +35,33 @@ export class CombatBotController extends BotController {
     super({ ...options, combat: skilled });
     this.skilled = skilled;
     this.table = options.weapons ?? WEAPONS;
+    skilled.attachGoal(() => this.currentGoal?.kind);
   }
 
   override produce(tick: Tick, state: Readonly<WorldState>): InputCommand {
     this.skilled.observe(state);
-    const cmd = super.produce(tick, state);
-    if (cmd.weapon === 0 && !this.lastCombatOutput) {
+    let cmd = super.produce(tick, state);
+    const self = state.entities.find((e) => e.id === this.pawnId);
+    if (self?.kind !== 'pawn' || !self.alive) {
+      this.layer.reset();
+      return cmd;
+    }
+    const combat = this.lastCombatOutput;
+    if (combat && this.skilled.lastDebug?.settled) cmd = { ...cmd, moveX: 0, moveY: 0 };
+    cmd = this.layer.update(
+      tick,
+      self,
+      this.currentGoal,
+      cmd,
+      this.table,
+      combatTuning(this.profile.level),
+      combat !== null,
+    );
+    if (cmd.weapon === 0 && !combat && !this.layer.active && self.pendingWeapon === null) {
       // No enemy in mind: carry the weapon worth opening with, not whatever
       // was picked up last (the inventory auto-switches to the Redeemer).
-      const self = state.entities.find((e) => e.id === this.pawnId);
-      if (self?.kind === 'pawn' && self.alive && self.pendingWeapon === null) {
-        const slot = idleWeaponSlot(self, this.table);
-        if (slot) return { ...cmd, weapon: slot };
-      }
+      const slot = idleWeaponSlot(self, this.table);
+      if (slot) return { ...cmd, weapon: slot };
     }
     return cmd;
   }
