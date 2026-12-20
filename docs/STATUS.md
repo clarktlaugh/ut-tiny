@@ -30,6 +30,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 
 - P44 FX and audio for the M4 weapons (#89): PR open, `packet/44-m4-fx-audio`. Sniper vapor line, mine arm light/blink and green blast, red disrupted-disc glow, fizzle for shot-down warheads (no whiteout), 1.5 s nuke whiteout; sounds for scoped shock, zoom in/out, mine arm beep, telefrag, warhead roar, guide warning tone, fizzle, longer nuke roar and a "headshot" announcer (local sniper headshots). FX demo timeline extended (1380 ticks).
 - P41 view-target system and cam overlays (#86): PR open, `packet/41-view-target`. `ViewTargetController` in the client (disc cam in flight and at rest, nose cam, listener rig, PiP body view on medium+, static burst and WARHEAD DESTROYED on shoot-down); DOM overlays in `src/render/overlays/` with a screenshot set; not yet mounted by any hub demo (P49 does).
+- P52 world meshes for M4 entities (#106): PR open, `packet/52-world-meshes`. `entityViews.ts` draws weapon pickups (spin/bob via `pickupMotion`), mines (seated `MINE_REST_DROP` below the sim position), discs and warheads (nose along velocity) with `WorldModelLibrary`, owned by `EntityAssets`. `SceneView` still calls `placeEntityView` without a time, so pickups animate on the wall clock until a packet that owns `sceneView.ts` passes sim time.
 
 ## Known issues
 
