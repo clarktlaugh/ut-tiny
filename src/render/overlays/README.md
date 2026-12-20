@@ -34,6 +34,8 @@ pipeline). The PiP is the scene from the body's eyes rendered into a scissored
 corner after the main pass (`Client.renderPip`); on the low quality preset only
 the body's health bar shows.
 
+With touch controls on, the client asks `pipRect` for the `'top-left'` corner (under the top bar and the cam title), since the touch pad covers the bottom right. The HUD hides its health block, frags and clock, kill feed and power line while a remote cam is up (`Hud.setRemoteCam`, called by `hudPlugin`). Phone proof: `screenshots/phone-disc-cam-hud.png`, `screenshots/phone-nose-cam-hud.png`.
+
 ## Screenshots
 
 `demo.html` is a dev-server fixture (like `src/render/hud/demo.html`): the

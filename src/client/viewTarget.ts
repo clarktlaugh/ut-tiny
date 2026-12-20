@@ -36,7 +36,7 @@ import {
 } from '../sim/types';
 import { anglesFromDirection, wrapAngle } from '../sim/weapons/core/math';
 import { eyePosition } from '../sim/weapons/core/geometry';
-import { pipRect, type Rect } from '../render/overlays/layout';
+import { pipRect, type PipCorner, type Rect } from '../render/overlays/layout';
 
 export const DEFAULT_VIEW_TARGET_SETTINGS: Readonly<ViewTargetSettings> = Object.freeze({
   discCamListener: 'body',
@@ -241,6 +241,8 @@ export interface ViewFrameInput {
   width: number;
   height: number;
   settings: Readonly<ViewTargetSettings>;
+  /** Corner for the PiP body view (default bottom right; top left under touch controls). */
+  pipCorner?: PipCorner;
 }
 
 export interface ViewFrameResult {
@@ -449,7 +451,7 @@ export class ViewTargetController {
     );
     const pip =
       target.kind === 'disc' && target.bodyPip && settings.allowPip && pawn?.alive
-        ? pipRect(input.width, input.height, true)
+        ? pipRect(input.width, input.height, true, input.pipCorner)
         : null;
     const sinceLaunch =
       target.kind === 'warhead' && this.launchTime !== null

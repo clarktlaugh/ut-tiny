@@ -4,7 +4,13 @@ import { NO_ENTITY, type PawnState, type ProjectileState, type WorldState } from
 import type { ViewTarget } from '../viewTarget';
 import { CamOverlays, DISC_NOISE, DISRUPTED_STATIC, MISSILE_NOISE } from './camOverlays';
 import type { OverlayDocument, OverlayNode } from './dom';
-import { LETTERBOX_FRACTION, PIP_MIN_WIDTH, letterboxHeight, pipRect } from './layout';
+import {
+  LETTERBOX_FRACTION,
+  PIP_MIN_WIDTH,
+  PIP_TOP_CLEARANCE,
+  letterboxHeight,
+  pipRect,
+} from './layout';
 import {
   formatMeters,
   formatSinceLaunch,
@@ -156,6 +162,15 @@ describe('layout', () => {
     expect(letterboxHeight(720)).toBe(Math.round(720 * LETTERBOX_FRACTION));
     const bare = pipRect(1280, 720, false);
     expect(bare.y).toBeGreaterThan(r.y);
+  });
+
+  it('puts the PiP top left, under the letterbox bar, for touch devices', () => {
+    const r = pipRect(844, 390, true, 'top-left');
+    expect(r.x).toBeLessThan(20);
+    expect(r.y).toBeGreaterThanOrEqual(letterboxHeight(390) + PIP_TOP_CLEARANCE);
+    // Clear of the bottom-right touch pad.
+    expect(r.x + r.width).toBeLessThan(844 / 2);
+    expect(r.y + r.height).toBeLessThan(390 / 2 + 40);
   });
 
   it('keeps a readable minimum on a phone and never exceeds half the width', () => {
