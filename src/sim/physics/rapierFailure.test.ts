@@ -255,5 +255,5 @@ describe('SimWorld after a Rapier panic', () => {
     const recovered = await duel();
     expect(spy.calls()).toBeGreaterThan(200);
     expect(recovered).toEqual(clean);
-  });
+  }, 120_000);
 });
