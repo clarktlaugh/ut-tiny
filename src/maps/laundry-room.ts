@@ -10,6 +10,7 @@
  *   back wall z = −50 ─────────────────────────────────────────────────
  *     shelf (y 72) above the machines, Redeemer         hose tunnel slot
  *     washer x 8..32   dryer x 36..60   (z −44..−20)    behind machines
+ *   cross line (x −40, y 60) runs front to back over the clothes pile
  *   clothes pile (left)      drain (0,0)      clothespin pads
  *     sink (front-left)   ironing board → table + basket (front)   door
  *   front wall z = +50 ────────────────────────────────────────────────
@@ -47,7 +48,13 @@
  *     from the right rim 8 m across and 4 m down onto the table.
  *  R8 floor → bottom-hinged dryer door ramp → drum room → Super Shield.
  *  R9 floor → clothes pile steps (1 m each) for cover and a 5 m perch.
- *  Translocator: clothesline (60 m) → shelf (72 m), within the disc's reach.
+ *  R10 clothesline → cross line (a second line strung front to back at x −40,
+ *     joining the first at the same height) → translocator from its back half
+ *     (x −40, z −26) onto the shelf's left end (x −26, z −45): 23.6 m across
+ *     and 10.1 m above the thrower's eye, within the disc's reach (28 m/s
+ *     under the 19 m/s² lob reaches about 29.5 m at that rise), with both arcs
+ *     clear of the shelf lip and the detergent bottle (P54). The disc cannot reach the shelf from the main line (z 0 is
+ *     40 m from the shelf's front edge).
  */
 import { DEFAULT_MOVEMENT } from '../sim/movement/config';
 import type {
@@ -216,6 +223,15 @@ const LINE_TOP = LINE.y + LINE.size / 2;
 /** Towel folded over the line above the washer: the 16 × 6 m landing for the cap trampoline. */
 const TOWEL = { cx: 20, width: 16, depth: 6, thick: 1.2 };
 const TOWEL_TOP = LINE.y + TOWEL.thick;
+/**
+ * Cross line: a second clothesline strung front to back at the same height,
+ * crossing the first at x −40, left of the shelf's end (P54). Its back half
+ * puts the shelf within the disc's reach (§7.1 translocator route).
+ */
+const CROSS_LINE = { x: -40, backZ: -ROOM.hz, frontZ: ROOM.hz };
+/** Where the translocator link leaves the cross line, and where it lands on the shelf. */
+const TL_START = v(CROSS_LINE.x, LINE_TOP, -26);
+const TL_END = v(-26, SHELF.topY, -45);
 
 // ---------------------------------------------------------------------------
 // Brushes
@@ -462,6 +478,11 @@ const clothesPile: Brush[] = [
 
 const clothesline: Brush[] = [
   box('rubber-clothesline', v(0, LINE.y, 0), v(2 * ROOM.hx, LINE.size, LINE.size)),
+  span(
+    'rubber-clothesline',
+    v(CROSS_LINE.x - LINE.size / 2, LINE.y - LINE.size / 2, CROSS_LINE.backZ),
+    v(CROSS_LINE.x + LINE.size / 2, LINE_TOP, CROSS_LINE.frontZ),
+  ),
   // Hanging laundry: thin slabs below the line that block sight lines.
   box('fabric-shirt', v(-30, LINE.y - 14, 0), v(24, 28, 1)),
   box('fabric-sock', v(-10, LINE.y - 8, 0), v(6, 16, 1)),
@@ -582,7 +603,7 @@ const navLinks: NavLinkDef[] = [
   link('doubleJump', v(BOARD_X, TABLE.topY, 36), v(BOARD_X, TABLE.topY + 1.5, TABLE.minZ + 5)),
   link('drop', v(59, HOSE.rise, -45), v(59, MACHINE.height, -42)),
   link('drop', v(-36, 5, 2), v(-30, 0, 2)),
-  link('translocate', v(10, LINE_TOP, 0), v(14, SHELF.topY, -44)),
+  link('translocate', TL_START, TL_END),
 ];
 
 const cameras: CameraDef[] = [
@@ -613,6 +634,7 @@ export const LAUNDRY_LANDMARKS: Readonly<Record<string, Vec3>> = Object.freeze({
   sinkBasin: v(-54, SINK.basinY, 36),
   sinkRim: v(SINK.maxX - 1, SINK.rimY, 40),
   clotheslineMid: v(0, LINE_TOP, 0),
+  crossLineBack: TL_START,
   pileTop: v(-36, 5, 2),
 });
 
