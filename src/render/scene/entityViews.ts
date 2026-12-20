@@ -17,9 +17,12 @@ import {
   OctahedronGeometry,
   SphereGeometry,
   type BufferGeometry,
+  Quaternion,
+  Vector3,
   type Object3D,
 } from 'three';
 import type { EntityState, PickupType, ProjectileType, Vec3 } from '../../sim/types';
+import { pickupMotion, WorldModelLibrary } from '../viewmodel/worldModels';
 import { hashString } from './materials';
 import { MARKER_COLORS } from './mapView';
 
@@ -80,6 +83,12 @@ export function playerColor(playerId: string): number {
   return (r << 16) | (g << 8) | b;
 }
 
+/** A mine's position is its ball center; the puck mesh sits this far lower so its base rests on the surface. */
+export const MINE_REST_DROP = 0.1;
+
+const FORWARD = new Vector3(0, 0, -1);
+const heading = new Vector3();
+
 const PROJECTILE_COLORS: Record<ProjectileType, number> = {
   rocket: 0xff7a2e,
   grenade: 0x6b8f3a,
@@ -103,6 +112,8 @@ export class EntityAssets {
   readonly projectile: BufferGeometry = new SphereGeometry(0.2, 12, 8);
   readonly mine: BufferGeometry = new SphereGeometry(0.15, 10, 6);
   readonly pickup: BufferGeometry = new OctahedronGeometry(0.45);
+  /** World meshes for M4 weapon pickups, mines, discs and warheads (P43). */
+  readonly world = new WorldModelLibrary();
   readonly visorMaterial = new MeshStandardMaterial({ color: 0x15181c, roughness: 0.3 });
   private readonly materials = new Map<string, MeshStandardMaterial>();
 
@@ -122,6 +133,7 @@ export class EntityAssets {
     this.mine.dispose();
     this.pickup.dispose();
     this.visorMaterial.dispose();
+    this.world.dispose();
     for (const m of this.materials.values()) m.dispose();
     this.materials.clear();
   }
@@ -159,6 +171,11 @@ export function createEntityView(
     }
     case 'projectile': {
       const t = entity.projectileType;
+      if (t === 'disc' || t === 'redeemer') {
+        const group = assets.world.object(t === 'disc' ? 'disc' : 'warhead');
+        group.name = `projectile:${entity.id}:${t}`;
+        return { id: entity.id, kind: 'projectile', object: group };
+      }
       const mesh = new Mesh(
         assets.projectile,
         assets.material(`projectile:${t}`, PROJECTILE_COLORS[t], PROJECTILE_COLORS[t]),
@@ -167,12 +184,17 @@ export function createEntityView(
       return { id: entity.id, kind: 'projectile', object: mesh };
     }
     case 'mine': {
-      const mesh = new Mesh(assets.mine, assets.material('mine', 0x30363c, 0x400000));
-      mesh.name = `mine:${entity.id}`;
-      return { id: entity.id, kind: 'mine', object: mesh };
+      const group = assets.world.object('mine');
+      group.name = `mine:${entity.id}`;
+      return { id: entity.id, kind: 'mine', object: group };
     }
     case 'pickup': {
       const type: PickupType = entity.type;
+      if (type === 'weapon' && entity.weapon) {
+        const group = assets.world.pickup(entity.weapon);
+        group.name = `pickup:${entity.id}:${type}`;
+        return { id: entity.id, kind: 'pickup', object: group };
+      }
       const color = MARKER_COLORS.pickup[type];
       const mesh = new Mesh(
         assets.pickup,
@@ -186,10 +208,16 @@ export function createEntityView(
   }
 }
 
+/** Wall-clock seconds for pickup spin and bob; callers that need determinism pass `time`. */
+function renderSeconds(): number {
+  return (typeof performance !== 'undefined' ? performance.now() : Date.now()) / 1000;
+}
+
+const IDENTITY = new Quaternion();
 const scratch: Vec3 = { x: 0, y: 0, z: 0 };
 
 /**
- * Place a view between the previous and current state of its entity. `prev`
+ * Place a view between the previous and current state of its entity. `time` (seconds) drives weapon pickup spin and bob. `prev`
  * may be undefined (just spawned, or snapping after a teleport/respawn).
  */
 export function placeEntityView(
@@ -197,6 +225,7 @@ export function placeEntityView(
   prev: EntityState | undefined,
   curr: EntityState,
   alpha: number,
+  time: number = renderSeconds(),
 ): void {
   const from = prev && prev.kind === curr.kind ? prev : curr;
   const p = lerpVec3(from.position, curr.position, alpha, scratch);
@@ -212,12 +241,33 @@ export function placeEntityView(
       break;
     }
     case 'projectile': {
-      const q = curr.orientation;
-      obj.quaternion.set(q.x, q.y, q.z, q.w);
+      const v = curr.velocity;
+      const speed = Math.hypot(v.x, v.y, v.z);
+      if (curr.projectileType === 'redeemer' && speed > 0.1) {
+        // The warhead's nose is −Z: point it along its velocity.
+        heading.set(v.x / speed, v.y / speed, v.z / speed);
+        obj.quaternion.setFromUnitVectors(FORWARD, heading);
+      } else if (curr.projectileType === 'disc') {
+        // The disc stays flat and turns to face its heading while it flies.
+        const flat = Math.hypot(v.x, v.z);
+        obj.quaternion.copy(IDENTITY);
+        if (flat > 0.1 && !curr.landed) obj.rotation.y = Math.atan2(-v.x, -v.z);
+      } else {
+        const q = curr.orientation;
+        obj.quaternion.set(q.x, q.y, q.z, q.w);
+      }
       break;
     }
+    case 'mine':
+      obj.position.y -= MINE_REST_DROP;
+      break;
     case 'pickup':
       obj.visible = curr.available;
+      if (curr.type === 'weapon' && curr.weapon) {
+        const m = pickupMotion(time, curr.id * 0.9);
+        obj.rotation.y = m.yaw;
+        obj.position.y += m.y;
+      }
       break;
     default:
       break;
