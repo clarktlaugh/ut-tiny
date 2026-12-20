@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   Box3,
   BufferGeometry,
@@ -28,7 +28,17 @@ import {
   viewDirection,
   IDLE_INPUT,
 } from './debugCamera';
-import { lerpAngle, PAWN_HEIGHT, PAWN_RADIUS, playerColor } from './entityViews';
+import {
+  createEntityView,
+  EntityAssets,
+  lerpAngle,
+  MINE_REST_DROP,
+  PAWN_HEIGHT,
+  PAWN_RADIUS,
+  placeEntityView,
+  playerColor,
+} from './entityViews';
+import { pickupMotion, PICKUP_HOVER, WorldModelLibrary } from '../viewmodel/worldModels';
 import { LAUNDRY_SKETCH } from './fixtures/laundrySketch';
 import { MapView, mapBounds, DEFAULT_LIGHTS } from './mapView';
 import { MaterialLibrary, kelvinToRgb, placeholderColor, PLACEHOLDER_COLORS } from './materials';
@@ -450,6 +460,109 @@ describe('SceneView', () => {
     view.dispose();
     view.sync(null, state(1, [pawn(1)]), 0);
     expect(view.entityCount).toBe(0);
+  });
+});
+
+describe('M4 world meshes', () => {
+  const at = { x: 1, y: 2, z: 3 };
+  const projectile = (
+    type: 'disc' | 'redeemer',
+    v: { x: number; y: number; z: number },
+    landed = false,
+  ): EntityState => ({
+    id: 20,
+    kind: 'projectile',
+    position: at,
+    projectileType: type,
+    owner: 1,
+    velocity: v,
+    orientation: { x: 0, y: 0, z: 0, w: 1 },
+    health: 0,
+    guided: false,
+    landed,
+    disrupted: false,
+    detonateAt: 0,
+  });
+  const mine: EntityState = { id: 21, kind: 'mine', position: at, owner: 1, armed: true };
+  const weaponPickup = (weapon: 'sniper' | 'mines' = 'sniper'): PickupState => ({
+    id: 22,
+    kind: 'pickup',
+    position: at,
+    placementIndex: 0,
+    type: 'weapon',
+    weapon,
+    available: true,
+    respawnAt: 0,
+    takenBy: [],
+  });
+
+  it('gives each M4 kind its world mesh, not the generic marker', () => {
+    const assets = new EntityAssets();
+    const names = (e: EntityState): string[] => {
+      const names: string[] = [];
+      createEntityView(e, assets)!.object.traverse((o) => names.push(o.name));
+      return names;
+    };
+    expect(names(mine)).toContain('sensor');
+    expect(names(projectile('disc', { x: 0, y: 0, z: -1 }))).toContain('rim');
+    expect(names(projectile('redeemer', { x: 0, y: 0, z: -1 }))).toContain('nose');
+    expect(names(weaponPickup()).some((n) => n.startsWith('part:'))).toBe(true);
+    // Other pickups and projectiles keep their markers.
+    const vial = { ...weaponPickup(), type: 'healthVial' as const, weapon: undefined };
+    expect(createEntityView(vial, assets)!.object.type).toBe('Mesh');
+    expect(createEntityView(projectile('disc', at), assets)!.kind).toBe('projectile');
+    assets.dispose();
+  });
+
+  it('weapon pickups spin and bob deterministically', () => {
+    const assets = new EntityAssets();
+    const e = weaponPickup();
+    const view = createEntityView(e, assets)!;
+    placeEntityView(view, undefined, e, 0, 0.5);
+    const first = { y: view.object.position.y, yaw: view.object.rotation.y };
+    placeEntityView(view, undefined, e, 0, 0.5);
+    expect(view.object.position.y).toBe(first.y);
+    expect(view.object.rotation.y).toBe(first.yaw);
+    const m = pickupMotion(0.5, e.id * 0.9);
+    expect(first.yaw).toBeCloseTo(m.yaw);
+    expect(first.y).toBeCloseTo(at.y + m.y);
+    expect(m.y).toBeGreaterThan(PICKUP_HOVER - 0.1);
+    placeEntityView(view, undefined, e, 0, 1.5);
+    expect(view.object.rotation.y).not.toBeCloseTo(first.yaw);
+    assets.dispose();
+  });
+
+  it('points the warhead along its velocity and keeps the disc flat', () => {
+    const assets = new EntityAssets();
+    const w = projectile('redeemer', { x: 10, y: 0, z: 0 });
+    const wv = createEntityView(w, assets)!;
+    placeEntityView(wv, undefined, w, 0);
+    const nose = new Vector3(0, 0, -1).applyQuaternion(wv.object.quaternion);
+    expectVecClose(nose, { x: 1, y: 0, z: 0 }, 5);
+    const d = projectile('disc', { x: 0, y: 0, z: -8 });
+    const dv = createEntityView(d, assets)!;
+    placeEntityView(dv, undefined, d, 0);
+    const up = new Vector3(0, 1, 0).applyQuaternion(dv.object.quaternion);
+    expectVecClose(up, { x: 0, y: 1, z: 0 }, 5);
+    assets.dispose();
+  });
+
+  it('seats the mine on its surface', () => {
+    const assets = new EntityAssets();
+    const view = createEntityView(mine, assets)!;
+    placeEntityView(view, undefined, mine, 0);
+    expect(view.object.position.y).toBeCloseTo(at.y - MINE_REST_DROP);
+    assets.dispose();
+  });
+
+  it('disposes the world library with the scene view', () => {
+    const view = new SceneView(EMPTY_MAP);
+    view.sync(null, state(0, [mine, weaponPickup()]), 0);
+    expect(view.entityCount).toBe(2);
+    const spy = vi.spyOn(WorldModelLibrary.prototype, 'dispose');
+    view.dispose();
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
   });
 });
 
