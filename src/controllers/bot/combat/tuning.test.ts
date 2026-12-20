@@ -14,6 +14,8 @@ describe('combat tuning', () => {
       expect(hi.turnRate).toBeGreaterThan(lo.turnRate);
       expect(hi.fireTolerance).toBeLessThan(lo.fireTolerance);
       expect(hi.leadFraction).toBeGreaterThanOrEqual(lo.leadFraction);
+      expect(hi.trackFraction).toBeGreaterThanOrEqual(lo.trackFraction);
+      expect(hi.aimRecovery).toBeGreaterThan(lo.aimRecovery);
       expect(hi.dodgeChance).toBeGreaterThanOrEqual(lo.dodgeChance);
       expect(hi.evadeChance).toBeGreaterThanOrEqual(lo.evadeChance);
       expect(hi.patience).toBeGreaterThanOrEqual(lo.patience);
