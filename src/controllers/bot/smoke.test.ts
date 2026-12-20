@@ -4,6 +4,11 @@
  *
  * P35 encounter rate: in 1v1 Novice duels the bots find each other at least
  * once per 20 s of searching (time both are alive and neither sees the other).
+ *
+ * P53: the rate is pooled over 40 seeds, not 10. Single duels swing between
+ * ~10 contacts and one endless stare-down on any geometry change, and ten
+ * duels averaged 15.0-21.0 s on the same code; seeds 1-40 give 16.3 s on main
+ * with block-of-ten spread 15.0-18.1 s, so the 20 s limit has ~4 s headroom.
  */
 import { describe, expect, it } from 'vitest';
 import { LAUNDRY_ROOM } from '../../maps/laundry-room';
@@ -179,12 +184,15 @@ async function encounterDuel(nav: NavMesh, seed: number): Promise<EncounterStats
   }
 }
 
+/** Seeds pooled for the encounter rate; see the P53 note at the top of the file. */
+const ENCOUNTER_SEEDS = 40;
+
 describe('bot encounter rate (laundry room, P35)', () => {
   it('Novice duels find each other at least once per 20 s of searching', async () => {
     const nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
     let searching = 0;
     let contacts = 0;
-    for (let seed = 1; seed <= 10; seed++) {
+    for (let seed = 1; seed <= ENCOUNTER_SEEDS; seed++) {
       const r = await encounterDuel(nav, seed);
       console.log(
         `duel ${seed}: ${r.contacts} contacts, ${r.searching.toFixed(0)} s searching, ${r.frags} frags`,
