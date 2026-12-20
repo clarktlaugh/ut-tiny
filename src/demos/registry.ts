@@ -33,6 +33,23 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'arsenal-sandbox',
+    title: 'Arsenal sandbox',
+    milestone: 'M4',
+    status: 'signoff',
+    packet: 'P49',
+    updated: '2026-12-20',
+    whatToCheck:
+      'All eight weapons against target dummies and a sparring bot: sniper headshots, mines, translocator with disc cam and telefrags, a guided Redeemer.',
+    checklist: [
+      'Sniper (5): hold ALT or SCOPE to zoom, + / − to adjust, and take the Sniper post dummy (far right, by the dryer) down with one headshot.',
+      'Mines (3): lob a few into a strafer lane; they blink when armed and go off when a dummy walks over. BOOM (or ALT) sets them all off.',
+      'Translocator (1): throw the disc, hold CAM (or hold FIRE) to scout from it, ALT to teleport; drop it in a strafer lane and teleport as the dummy crosses to telefrag it.',
+      'Redeemer (8): ALT or GUIDE flies it from the nose cam; steer by looking, FIRE detonates early. Fire one with FIRE and shoot it down with the shock rifle. REFILL reloads it.',
+      'Bot: BOT cycles its loadout (ALL, SNIPER, SCOPED, MINES, XLOC, NUKE, OFF); watch it use each weapon. Wound it on XLOC and it teleports away.',
+    ],
+  },
+  {
     slug: 'bot-deathmatch',
     title: 'Bot deathmatch',
     milestone: 'M3',

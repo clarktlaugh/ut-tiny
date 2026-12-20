@@ -19,6 +19,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P35 bot encounter rate (#78): PR open, `packet/35-bot-encounter-rate`. Novice duels now meet every ~16 s of searching (was ~66 s); Novice frags stay low until P50 (#96) fixes low-skill aim. Follow-up P51 (#97): laundry room dead-end ledges.
 - P36 Sniper Rifle behavior and zoom (#81): PR open, `packet/36-sniper`.
 - M4 filed and ready: P36–P49 (#81–#94), ending in the arsenal sandbox demo P49 (#94).
+- P49 arsenal sandbox demo (#94): PR open, `packet/49-arsenal-sandbox`. All eight weapons with GIVE ALL / REFILL, six dummies (a long-range Sniper post added), one Skilled sparring bot whose BOT button cycles focused loadouts (with everything it mostly uses the scoped shock). Headless test drives every weapon's primary and alt plus headshot, mines, telefrag, guided Redeemer and shoot-down. Follow-ups: P57 (#122) refire cooldown across switches, P58 (#123) HUD and PiP under the remote cams on phones.
 - P38 proximity mines behavior (#83): PR open, `packet/38-mines`.
 - P37 Scoped Super Shock Rifle (#82): PR open, `packet/37-shock-scoped`.
 - P43 M4 view models (#88): PR open, `packet/43-m4-viewmodels`. Refined sniper, scoped shock, mines, translocator and Redeemer models; scope-in raise, disc-in-hand / disc-out poses; world meshes for pickups, mine, disc and warhead (`worldModels.ts`), not yet used by `entityViews.ts`.
