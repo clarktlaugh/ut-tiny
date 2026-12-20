@@ -65,7 +65,13 @@ describe('laundry room navmesh', () => {
   });
 
   it('needs the translocator from the clothesline to the shelf', () => {
+    // The cross line joins the main line at x −40; its back half is the link start (P54).
+    const walk = mesh.findPath(L.clotheslineMid!, L.crossLineBack!, onFoot);
+    expect(walk).not.toBeNull();
+    expect(linkKinds(walk)).toEqual([]);
     const tl = mesh.findPath(L.clotheslineMid!, L.shelf!);
+    const link = LAUNDRY_ROOM.navLinks.find((l) => l.kind === 'translocate')!;
+    expect(link.from).toEqual(L.crossLineBack);
     expect(linkKinds(tl)).toContain('translocate');
     expect(tl!.waypoints.find((w) => w.link?.kind === 'translocate')!.link!.steps).toEqual([
       'fireTranslocator',

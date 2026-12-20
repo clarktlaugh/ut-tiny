@@ -1,8 +1,9 @@
 /**
  * P48 acceptance, translocator half: the disc ballistics, a Skilled bot that
  * reaches a Redeemer shelf only a translocate link connects (throw, teleport,
- * pick up), the laundry room's out-of-reach link being refused rather than
- * attempted, and a low-health bot escaping a stronger enemy by disc.
+ * pick up), the laundry room's link being within reach since P54 (the
+ * headless run is in src/maps/laundryTranslocator.test.ts), and a low-health
+ * bot escaping a stronger enemy by disc.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { PICKUPS } from '../../data/pickups';
@@ -32,7 +33,6 @@ import { PathFollower } from './pathFollower';
 import { worldSenses } from './senses';
 import { skillProfile } from './skill';
 import {
-  DISC_BALLISTICS,
   ESCAPE_PITCH,
   LANDING_LIFT,
   arcClear,
@@ -228,26 +228,17 @@ describe('a Skilled bot on the shelf arena', () => {
 });
 
 describe('the laundry room translocate link', () => {
-  it('is out of the disc’s reach from the clothesline, so the follower blocks it', () => {
+  it('is within the disc’s reach from the cross line, so the follower keeps it', () => {
     const nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
     const index = LAUNDRY_ROOM.navLinks.findIndex((l) => l.kind === 'translocate');
     expect(index).toBeGreaterThanOrEqual(0);
     const link = LAUNDRY_ROOM.navLinks[index]!;
     const eye = v(link.from.x, link.from.y + EYE_HEIGHT, link.from.z);
-    expect(launchPitches(eye, v(link.to.x, link.to.y + LANDING_LIFT, link.to.z))).toEqual([]);
-    // How far the disc would go at that rise, for the follow-up map packet.
-    const rise = link.to.y + LANDING_LIFT - eye.y;
-    const g = DISC_BALLISTICS.gravity;
-    const v2 = DISC_BALLISTICS.speed ** 2;
-    const reach = Math.sqrt(Math.max(0, (v2 * v2 - 2 * g * rise * v2) / (g * g)));
-    console.log(
-      `clothesline → shelf link spans ${Math.hypot(link.to.x - link.from.x, link.to.z - link.from.z).toFixed(1)} m ` +
-        `horizontally at +${rise.toFixed(1)} m; the disc reaches ${reach.toFixed(1)} m at that rise`,
-    );
+    expect(launchPitches(eye, v(link.to.x, link.to.y + LANDING_LIFT, link.to.z))).toHaveLength(2);
     const follower = new PathFollower(nav, { allowedLinks: skillProfile(3).allowedLinks });
-    expect(follower.unreachableLinks).toEqual([index]);
-    expect(follower.canReach(LAUNDRY_LANDMARKS.clotheslineMid!, LAUNDRY_LANDMARKS.shelf!, 0)).toBe(
-      false,
+    expect(follower.unreachableLinks).toEqual([]);
+    expect(follower.canReach(LAUNDRY_LANDMARKS.crossLineBack!, LAUNDRY_LANDMARKS.shelf!, 0)).toBe(
+      true,
     );
     // The shelf is still reachable on foot and pads from the floor (R4).
     expect(follower.canReach(v(-50, 0, -40), LAUNDRY_LANDMARKS.shelf!, 0)).toBe(true);
