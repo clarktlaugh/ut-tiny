@@ -14,8 +14,12 @@ import {
   HUNT_SECONDS,
   MINE_SKILL,
   MINE_SPACING,
+  REARM_SCORE,
+  UPGRADE_BONUS,
   canLayMines,
   chooseGoal,
+  combatWeapon,
+  isUpgrade,
   mineSpots,
   pickupValue,
   ratePickups,
@@ -204,6 +208,65 @@ describe('goal selection', () => {
     );
     expect(retreat?.kind).toBe('retreat');
     expect(retreat?.pickup).toBe(3);
+  });
+
+  it('breaks off to rearm when every weapon with damage is out of ammo (P56)', () => {
+    // The translocator never runs dry but cannot hurt anyone: an empty
+    // assault rifle leaves the bot unarmed, so it neither attacks nor hunts.
+    const empty = { ...me, weapon: 'teleporter' as const, ammo: { assault: 0 } };
+    expect(combatWeapon(me, WEAPONS)).toBe('assault');
+    expect(combatWeapon(empty, WEAPONS)).toBeNull();
+    const enemy = pawn(2, v(0, 0.9, -15));
+    const ammo = pickup(3, 'ammo', v(40, 1, 0), { weapon: 'assault' });
+    const rocket = pickup(4, 'weapon', v(-45, 1, 0), { weapon: 'rocket' });
+    const vial = pickup(5, 'healthVial', v(3, 1, 0));
+    const seen = { target: memory(true), targetConfidence: 1 };
+    // Armed, the same scene is a fight.
+    expect(chooseGoal(ctx(me, [enemy, ammo, vial], seen), null)?.kind).toBe('attack');
+
+    const goals = scoreGoals(ctx(empty, [enemy, ammo, vial], seen));
+    expect(goals.map((g) => g.kind)).not.toContain('attack');
+    expect(goals[0]?.kind).toBe('getAmmo');
+    expect(goals[0]?.pickup).toBe(3);
+    expect(goals[0]!.score).toBeGreaterThanOrEqual(REARM_SCORE);
+    // Even against a hurt enemy, while the bot itself is hurt, and while
+    // keeping an attack goal it had a moment ago.
+    const was = { kind: 'attack' as const, score: 1, enemy: 2, position: enemy.position };
+    const hurt = { ...empty, health: 30 };
+    const rearm = chooseGoal(ctx(hurt, [enemy, ammo, vial], seen), was);
+    expect(rearm?.kind).toBe('getAmmo');
+    // A weapon pickup does as well as ammo; no hunting while unarmed either.
+    const weaponGoal = chooseGoal(
+      ctx(empty, [enemy, rocket, vial], { target: memory(false), targetConfidence: 0.8 }),
+      null,
+    );
+    expect(weaponGoal?.kind).toBe('getWeapon');
+    expect(weaponGoal?.pickup).toBe(4);
+    // Not the translocator pickup, though: it would not make the bot armed.
+    const disc = pickup(6, 'weapon', v(5, 1, 0), { weapon: 'teleporter' });
+    const bare = { ...empty, owned: ['assault' as const] };
+    expect(pickupValue(bare, disc, WEAPONS)).toBeLessThan(REARM_SCORE);
+  });
+
+  it('grabs a nearby weapon upgrade even with an enemy in view (P56)', () => {
+    const enemy = pawn(2, v(0, 0.9, -15));
+    const shock = pickup(3, 'weapon', v(6, 1, 0), { weapon: 'shock' });
+    const seen = { target: memory(true), targetConfidence: 1 };
+    expect(isUpgrade(me, 'assault', shock, WEAPONS)).toBe(true);
+    expect(
+      isUpgrade(me, 'rocket', pickup(4, 'weapon', v(6, 1, 0), { weapon: 'mines' }), WEAPONS),
+    ).toBe(false);
+    expect(
+      isUpgrade(me, null, pickup(5, 'weapon', v(6, 1, 0), { weapon: 'teleporter' }), WEAPONS),
+    ).toBe(false);
+    expect(chooseGoal(ctx(me, [enemy, shock], seen), null)?.kind).toBe('getWeapon');
+    // Far away it is not worth leaving the fight for.
+    const far = pickup(3, 'weapon', v(90, 1, 0), { weapon: 'shock' });
+    expect(chooseGoal(ctx(me, [enemy, far], seen), null)?.kind).toBe('attack');
+    // Already carrying something better: no bonus.
+    const armed = { ...me, owned: [...me.owned, 'shockScoped' as const] };
+    const goal = scoreGoals(ctx(armed, [enemy, shock], seen)).find((g) => g.kind === 'getWeapon');
+    expect(goal?.score ?? 0).toBeLessThan(UPGRADE_BONUS / 2);
   });
 
   it('camps the Redeemer only at Adept and above', () => {

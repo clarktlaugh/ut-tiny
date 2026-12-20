@@ -7,10 +7,10 @@
  * |---------------|-------------------------------------------------------------|
  * | Attack        | visible enemy, own health/weapon strength vs theirs         |
  * | Hunt          | recent memory of an enemy, not visible                      |
- * | Get weapon    | lack of a good weapon, distance, availability               |
+ * | Get weapon    | lack of a good weapon, distance; upgrades; urgent unarmed   |
  * | Get health    | health deficit, distance                                    |
  * | Get shield    | shield deficit, distance                                    |
- * | Get ammo      | low ammo on the preferred weapon                            |
+ * | Get ammo      | low ammo on the preferred weapon; urgent unarmed            |
  * | Camp Redeemer | Redeemer about to respawn, skill ≥ Adept                    |
  * | Roam          | default: high-value pickups weighted by distance and visits |
  * | Retreat       | low health and a stronger enemy                             |
@@ -23,13 +23,17 @@
  * it stands there. The goal disappears by itself once one of the bot's own
  * mines lies within `MINE_SPACING` of the spot.
  *
+ * P56: "armed" means holding ammo for a weapon that deals damage
+ * (`combatWeapon`). An unarmed bot neither attacks nor hunts, and its weapon
+ * and ammo goals jump above everything else (`REARM_SCORE`).
+ *
  * P35: hunting also runs on the perception hint (last seen or heard, up to
  * `HUNT_SECONDS` old) after the short memory has faded, scoring higher just
  * after a sighting; roaming prefers pickups near the hint so bots drift
  * toward the fight instead of away from it.
  */
 import type { WeaponTable } from '../../sim/inventory';
-import { ammoOf, bestWeapon, hasAmmo, owns } from '../../sim/inventory';
+import { ammoOf, hasAmmo, owns } from '../../sim/inventory';
 import {
   PAWN_STATS,
   TICK_RATE,
@@ -40,6 +44,7 @@ import {
   type PickupState,
   type Tick,
   type Vec3,
+  type WeaponId,
   type WorldState,
 } from '../../sim/types';
 import { DEFAULT_MAX_MINES } from '../../sim/weapons/mines';
@@ -164,9 +169,61 @@ export interface GoalContext {
 
 export const WEAPON_PRIORITY_MAX = 9;
 
+/**
+ * P56: an unarmed bot's weapon and ammo goals score at least this (plus a
+ * little for the pickup's own rating), above roaming (≤ 0.6) and retreating
+ * (0.8), so it breaks off to rearm.
+ */
+export const REARM_SCORE = 0.85;
+
+/**
+ * P56: a weapon pickup better than anything the bot can fire scores this much
+ * more (halved at `PICKUP_HALF_DISTANCE`), so a bot with only its spawn gun
+ * grabs a nearby upgrade even with an enemy in view. With the wider
+ * perception bots meet far more often, and without it they spent whole lives
+ * fighting with the assault rifle (the P21 smoke run's pickups fell from 11
+ * to 5 in 60 s).
+ */
+export const UPGRADE_BONUS = 0.6;
+/** Below this health the bot heals first: no upgrade bonus (the retreat threshold). */
+export const UPGRADE_MIN_HEALTH = 40;
+
+/** Whether a weapon can hurt anyone (the translocator cannot). */
+export function dealsDamage(weapon: WeaponId, weapons: WeaponTable): boolean {
+  const def = weapons[weapon];
+  return def.primary.damage > 0 || def.alt.damage > 0;
+}
+
+/**
+ * The best owned weapon with ammo that can hurt someone, or null. P56: the
+ * translocator never runs dry, so `bestWeapon` falls back to it once the
+ * real guns are empty; a bot that took that for a weapon kept attacking and
+ * ended up hugging its equally empty enemy for the rest of the match.
+ */
+export function combatWeapon(pawn: Readonly<PawnState>, weapons: WeaponTable): WeaponId | null {
+  let best: WeaponId | null = null;
+  for (const id of pawn.owned) {
+    if (!dealsDamage(id, weapons) || !hasAmmo(pawn, id, weapons)) continue;
+    if (best === null || weapons[id].priority > weapons[best].priority) best = id;
+  }
+  return best;
+}
+
+/** A weapon pickup the bot lacks that outranks `armedWith` (its `combatWeapon`). */
+export function isUpgrade(
+  self: Readonly<PawnState>,
+  armedWith: WeaponId | null,
+  p: Readonly<PickupState>,
+  weapons: WeaponTable,
+): boolean {
+  if (p.type !== 'weapon' || !p.weapon || owns(self, p.weapon)) return false;
+  if (!dealsDamage(p.weapon, weapons)) return false;
+  return armedWith === null || weapons[p.weapon].priority > weapons[armedWith].priority;
+}
+
 /** Health + shield + a weapon term, for comparing two pawns. */
 export function strength(pawn: Readonly<PawnState>, weapons: WeaponTable): number {
-  const best = bestWeapon(pawn, weapons);
+  const best = combatWeapon(pawn, weapons);
   const w = best ? weapons[best].priority : 0;
   return pawn.health + pawn.shield + 12 * w;
 }
@@ -209,7 +266,8 @@ export function pickupValue(
     case 'weapon': {
       if (!p.weapon) return 0;
       const def = weapons[p.weapon];
-      const best = bestWeapon(self, weapons);
+      const best = combatWeapon(self, weapons);
+      if (best === null && dealsDamage(p.weapon, weapons)) return 1;
       const bestPriority = best ? weapons[best].priority : 0;
       if (!owns(self, p.weapon)) {
         const gain = def.priority > bestPriority ? 1 : 0.3;
@@ -222,8 +280,9 @@ export function pickupValue(
       const def = weapons[p.weapon];
       if (!def.ammo) return 0;
       if (!owns(self, p.weapon)) return 0.1;
+      const best = combatWeapon(self, weapons);
+      if (best === null) return 1;
       const need = 1 - ammoOf(self, p.weapon, weapons) / def.ammo.max;
-      const best = bestWeapon(self, weapons);
       return need * (best === p.weapon ? 0.7 : 0.5);
     }
   }
@@ -282,7 +341,7 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
   const hint = ctx.hint ?? null;
   const hintAge = hint ? (ctx.tick - hint.tick) / TICK_RATE : Infinity;
   const enemyBlocked = target ? ctx.isBlacklisted(`enemy:${target.pawn}`) : true;
-  const usable = bestWeapon(ctx.self, ctx.weapons) !== null;
+  const usable = combatWeapon(ctx.self, ctx.weapons) !== null;
   let advantage = 0.5;
   if (target && !enemyBlocked) {
     const enemy = ctx.state.entities.find((e) => e.id === target.pawn);
@@ -351,13 +410,21 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
     }
     return options.find((x) => x.pickup.id === current.pickup);
   };
+  const armedWith = combatWeapon(ctx.self, ctx.weapons);
+  const upgradeBonus = (o: PickupOption): number =>
+    ctx.self.health >= UPGRADE_MIN_HEALTH && isUpgrade(ctx.self, armedWith, o.pickup, ctx.weapons)
+      ? UPGRADE_BONUS / (1 + o.distance / PICKUP_HALF_DISTANCE)
+      : 0;
   const pickupGoal = (kind: GoalKind, category: PickupCategory, weight: number): void => {
     if (weight <= 0) return;
+    const rearm = !usable && (kind === 'getWeapon' || kind === 'getAmmo');
     for (const o of [best(category), held(kind, best(category)?.pickup.id)]) {
       if (!o) continue;
       goals.push({
         kind,
-        score: weight * o.score,
+        score: rearm
+          ? Math.max(weight * o.score, REARM_SCORE + 0.1 * o.score)
+          : weight * o.score + upgradeBonus(o),
         pickup: o.pickup.id,
         position: feetGoal(o.pickup),
       });

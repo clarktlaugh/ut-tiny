@@ -44,9 +44,26 @@ export function clampSkill(skill: number | undefined): SkillLevel {
   return Math.min(7, Math.max(0, Math.round(skill))) as SkillLevel;
 }
 
+/** Vision range at Novice and at Godlike, m (P56). */
+export const VISION_RANGE: readonly [number, number] = [80, 110];
+/** Hearing radius at Novice and at Godlike, m (P56). */
+export const HEARING_RANGE: readonly [number, number] = [60, 80];
+
+/** Linear from `range[0]` at Novice to `range[1]` at Godlike. */
+function byLevel(range: readonly [number, number], level: SkillLevel): number {
+  return range[0] + ((range[1] - range[0]) * level) / 7;
+}
+
 /**
  * Profile for a skill level. Translocate links come in at Skilled (P48,
  * §9); the path follower also requires the bot to carry the translocator.
+ *
+ * P56: perception starts high and rises gently. With the old 40 m vision and
+ * 25 m hearing a Novice in the laundry room (120 × 100 m) noticed an
+ * enemy only once it was close, and spent most of a duel roaming: Novice vs
+ * Novice averaged 8–9 frags per 4-minute match. At 80 m vision and 60 m
+ * hearing (with the P56 goal fixes) it is about 13. Skill still shows in aim, reaction, links,
+ * pickup timing and combat tuning; Godlike keeps its 110 m vision.
  */
 export function skillProfile(skill: number | undefined): SkillProfile {
   const level = clampSkill(skill);
@@ -56,9 +73,9 @@ export function skillProfile(skill: number | undefined): SkillProfile {
   return {
     level,
     name: SKILL_NAMES[level],
-    visionRange: 40 + 10 * level,
+    visionRange: byLevel(VISION_RANGE, level),
     visionCone: (120 * Math.PI) / 180,
-    hearingRange: 25 + 5 * level,
+    hearingRange: byLevel(HEARING_RANGE, level),
     memorySeconds: 4,
     reactionSeconds: 0.5 - 0.06 * level,
     pickupTiming: level >= 3,
