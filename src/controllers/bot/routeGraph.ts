@@ -22,8 +22,14 @@ import { AREA_COST, LINK_TRAVERSAL } from '../../nav';
 import type { NavLinkKind, Vec3 } from '../../sim/types';
 import { HAZARD_PENALTY, firstHit, hazardAt, type Hazard } from './hazards';
 
+/** `FindPathOptions` plus the links a follower has blocked for now (P48). */
+export interface RouteOptions extends FindPathOptions {
+  /** `MapDef.navLinks` indices routes must not use. */
+  excludeLinks?: ReadonlySet<number>;
+}
+
 export interface RoutePlanner {
-  findPath(start: Readonly<Vec3>, goal: Readonly<Vec3>, options?: FindPathOptions): NavPath | null;
+  findPath(start: Readonly<Vec3>, goal: Readonly<Vec3>, options?: RouteOptions): NavPath | null;
   /**
    * Ask to plan on `tick`; false means another bot already planned this tick
    * and the caller should try again next tick, so planning cost is spread.
@@ -473,7 +479,7 @@ export class RouteGraph implements RoutePlanner {
   findPath(
     start: Readonly<Vec3>,
     goal: Readonly<Vec3>,
-    options: FindPathOptions = {},
+    options: RouteOptions = {},
   ): NavPath | null {
     const s = this.nav.nearest(start);
     const t = this.nav.nearest(goal);
@@ -500,7 +506,12 @@ export class RouteGraph implements RoutePlanner {
     const sameRegion = sources.some((a) =>
       targets.some((b) => this.regionOf[a.point] === this.regionOf[b.point]),
     );
-    const viaLinks = this.searchPortals(sources, targets, options.allowedLinks);
+    const viaLinks = this.searchPortals(
+      sources,
+      targets,
+      options.allowedLinks,
+      options.excludeLinks,
+    );
     let result = viaLinks;
     if (sameRegion) {
       const walked = this.search(sources, targets, t);
@@ -631,6 +642,7 @@ export class RouteGraph implements RoutePlanner {
     sources: readonly { point: number; cost: number }[],
     targets: readonly { point: number; cost: number }[],
     allowed?: ReadonlySet<NavLinkKind>,
+    exclude?: ReadonlySet<number>,
   ): Route | null {
     const P = this.portals.length;
     if (P === 0) return null;
@@ -682,6 +694,7 @@ export class RouteGraph implements RoutePlanner {
       }
       for (const l of this.links[portal.point]!) {
         if (allowed && !allowed.has(l.kind)) continue;
+        if (exclude?.has(l.index)) continue;
         const q = this.portalOf.get(l.to)!;
         if (done[q]) continue;
         if (du + l.cost < dist[q]!) {

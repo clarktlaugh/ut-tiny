@@ -45,13 +45,14 @@ export function clampSkill(skill: number | undefined): SkillLevel {
 }
 
 /**
- * Profile for a skill level. Translocate links need the translocator tactics
- * from M4 and are left out for every level here.
+ * Profile for a skill level. Translocate links come in at Skilled (P48,
+ * §9); the path follower also requires the bot to carry the translocator.
  */
 export function skillProfile(skill: number | undefined): SkillProfile {
   const level = clampSkill(skill);
   const links = new Set<NavLinkKind>(['pad', 'jump', 'drop']);
   if (level >= 1) links.add('doubleJump');
+  if (level >= 3) links.add('translocate');
   return {
     level,
     name: SKILL_NAMES[level],

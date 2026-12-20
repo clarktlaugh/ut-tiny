@@ -10,14 +10,17 @@ describe('skill profiles', () => {
     expect(clampSkill(Number.NaN)).toBe(2);
   });
 
-  it('scales perception with level and never allows translocate links', () => {
+  it('scales perception with level and allows translocate links from Skilled (P48)', () => {
     const novice = skillProfile(0);
     const godlike = skillProfile(7);
     expect(godlike.visionRange).toBeGreaterThan(novice.visionRange);
     expect(godlike.reactionSeconds).toBeLessThan(novice.reactionSeconds);
     expect(novice.allowedLinks.has('doubleJump')).toBe(false);
     expect(godlike.allowedLinks.has('doubleJump')).toBe(true);
-    expect(godlike.allowedLinks.has('translocate')).toBe(false);
+    expect(novice.allowedLinks.has('translocate')).toBe(false);
+    expect(skillProfile(2).allowedLinks.has('translocate')).toBe(false);
+    expect(skillProfile(3).allowedLinks.has('translocate')).toBe(true);
+    expect(godlike.allowedLinks.has('translocate')).toBe(true);
     expect(novice.pickupTiming).toBe(false);
     expect(godlike.pickupTiming).toBe(true);
   });
