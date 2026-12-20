@@ -39,6 +39,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 - P53 robust bot encounter-rate test (#115): PR open, `packet/53-robust-encounter-test`. The P35 test pools 40 duels instead of 10 (16.3 s per contact on `main`, 17.0–17.2 s with the basket slats 0.25 m thicker or thinner); the test takes ~3 min instead of ~45 s.
 - P57 refire cooldown across switches (#122): PR open, `packet/57-refire-cooldown`. When the held weapon changes, `nextFireTick` is clamped to that tick, so the incoming weapon is ready as soon as it is up; both modes of one weapon still share a cooldown.
 - P59 map-agnostic laundry translocate-link test (#127): PR open, `packet/59-translocate-test-map-agnostic`. Split from P54 (#116) to clear PR #126's owned-paths block: the P48 case now asserts that `PathFollower` blocks exactly the `translocate` links the disc cannot reach (true on `main` and after P54), and a shelf-arena case with an out-of-reach link keeps the blocking branch covered.
+- P54 laundry room translocator route (#116): PR open, `packet/54-translocator-perch`. A second clothesline (the cross line, x −40, y 60) runs front to back and joins the main line; the `translocate` link now leaves its back half (x −40, z −26) for the shelf's left end (x −26, z −45): 23.6 m at +10 m, both arcs clear. Skilled bots on the clotheslines teleport to the shelf (Redeemer in 6.5 s from the link start); `PathFollower` blocks no laundry link. The towel → beam step still needs P51's drop links before bots walk from the towel onto the lines.
 
 ## Known issues
 
