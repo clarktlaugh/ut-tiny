@@ -1,0 +1,197 @@
+/* Arsenal sandbox (P49): desktop hint, screen flash, touch weapon bar, action buttons, HUD placement. Dark only. */
+.as-hint {
+  position: fixed;
+  z-index: 12;
+  left: 50%;
+  top: 34%;
+  transform: translateX(-50%);
+  max-width: min(680px, calc(100vw - 32px));
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: rgb(14 17 21 / 78%);
+  color: #e4e6ea;
+  font:
+    13px/1.45 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  text-align: center;
+  pointer-events: none;
+}
+
+.as-flash {
+  position: fixed;
+  inset: 0;
+  z-index: 5;
+  background: #fff4dc;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The kill feed sits under the shell's toolbar. */
+.hud-feed {
+  top: calc(56px + env(safe-area-inset-top, 0px)) !important;
+}
+
+/* Shared look for every sandbox button. */
+.as-weapon,
+.as-action {
+  pointer-events: auto;
+  touch-action: none;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 30%);
+  border-radius: 10px;
+  background: rgb(14 17 21 / 55%);
+  color: #fff;
+  font:
+    700 12px/1 system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  letter-spacing: 0.04em;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+}
+
+/* Actions: top center, clear of the shell's toolbar on the right. */
+.as-actions {
+  position: fixed;
+  z-index: 15;
+  left: 50%;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  display: flex;
+  gap: 6px;
+}
+
+.as-action {
+  height: 34px;
+  padding: 0 10px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.as-action[hidden] {
+  display: none;
+}
+
+.as-action.as-done {
+  border-color: #7fd17f;
+  background: rgb(80 170 80 / 45%);
+}
+
+.as-bot {
+  min-width: 96px;
+  border-color: rgb(120 180 255 / 55%);
+}
+
+.as-bot.as-off {
+  border-color: rgb(255 255 255 / 20%);
+  color: rgb(255 255 255 / 60%);
+}
+
+/* Desktop: frags and clock below the action row. */
+body:not(.as-touch) .hud-status {
+  top: calc(48px + env(safe-area-inset-top, 0px));
+}
+
+/*
+ * Touch: a 2 × 4 weapon grid on the left edge under the controls' hint, the
+ * actions in a column beside it, both above where the move stick usually sits.
+ */
+.as-weapons {
+  position: fixed;
+  z-index: 15;
+  left: calc(10px + env(safe-area-inset-left, 0px));
+  top: calc(32px + env(safe-area-inset-top, 0px));
+  display: grid;
+  grid-template-columns: repeat(2, 60px);
+  gap: 5px;
+}
+
+.as-weapon {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  gap: 3px;
+  height: 40px;
+  padding: 0 6px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.as-weapon small {
+  display: flex;
+  justify-content: space-between;
+  font-size: 10px;
+  font-weight: 600;
+  opacity: 0.75;
+}
+
+.as-touch .as-actions {
+  left: calc(146px + env(safe-area-inset-left, 0px));
+  top: calc(32px + env(safe-area-inset-top, 0px));
+  transform: none;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.as-touch .as-action {
+  width: 88px;
+  height: 40px;
+  padding: 0;
+}
+
+/*
+ * Touch: no room for frags and the clock between the weapon grid and the
+ * health bars on a short phone, and a sandbox has no limits to count toward;
+ * kills show in the feed and in Copy feedback.
+ */
+.as-touch .hud-status {
+  display: none;
+}
+
+/* Touch: the mine count, disc state and Redeemer line above the context buttons. */
+.as-touch .hud-weaponinfo {
+  bottom: 96px;
+}
+
+.as-weapon.as-active {
+  border-color: #d9a441;
+  background: rgb(217 164 65 / 38%);
+}
+
+.as-weapon.as-empty {
+  opacity: 0.45;
+}
+
+.as-touch .hud-bar,
+.as-touch .hud-ammo {
+  display: none;
+}
+
+/* Narrow desktop windows: tighter action row. */
+@media (max-width: 720px) {
+  body:not(.as-touch) .as-action {
+    height: 30px;
+    padding: 0 7px;
+    font-size: 10px;
+  }
+  .as-bot {
+    min-width: 84px;
+  }
+}
+
+/* A remote cam is up: its overlay shows the body's health and its own labels. */
+.as-remote .as-weapons,
+.as-remote .as-actions,
+.as-remote .hud-vitals,
+.as-remote .hud-status,
+.as-remote .hud-feed,
+.as-remote .hud-power,
+.as-remote .tc-hint {
+  visibility: hidden;
+}

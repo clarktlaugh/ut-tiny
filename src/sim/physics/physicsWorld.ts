@@ -13,6 +13,17 @@
  * enter/exit transitions in a deterministic order.
  *
  * Coordinates are meters, +Y up (§3). Brush conventions are in `shapes.ts`.
+ *
+ * Rapier failures (P55): a Rust panic inside Rapier surfaces as a
+ * `WebAssembly.RuntimeError` and leaves the Rapier objects it was using
+ * borrowed for good, so later calls on that world fail with wasm-bindgen
+ * borrow errors. Every call this class makes into Rapier goes through
+ * `guard()`, which on such an error throws the poisoned world away, rebuilds
+ * a fresh one from the records kept here (static colliders, sensors, actors
+ * and their positions) and, for queries and steps, retries once. A failure
+ * that survives the rebuild is fatal: it is kept in `failure`, rethrown, and
+ * rethrown again by `dispose()` in place of the borrow error that freeing
+ * the poisoned world would raise.
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
 import type { Box3, Brush, EntityId, MapDef, PropRef, Quat, Vec3 } from '../types';
@@ -160,11 +171,39 @@ interface ActorRecord {
   collider: RCollider;
   /** Sensors the actor was inside after the last `step()`. Sorted ascending. */
   inside: SensorId[];
+  /** Last position set from JS, kept so a rebuild can restore the capsule. */
+  position: Vec3;
+  /** Capsule the actor was created with; a rebuild prefers the collider's current shape. */
+  capsule: CapsuleDims;
 }
 
 interface SensorRecord {
   collider: RCollider;
   tag: SensorTag;
+  /** Builds the sensor's collider again for a rebuild. */
+  make: () => RColliderDesc;
+}
+
+interface StaticRecord {
+  collider: RCollider;
+  tag: ColliderTag;
+  /** Builds the collider again for a rebuild. */
+  make: () => RColliderDesc;
+}
+
+/**
+ * True for errors that mean the Rapier world can no longer be trusted: a Rust
+ * panic (`RuntimeError: unreachable`) or one of wasm-bindgen's borrow errors
+ * left behind by an earlier panic.
+ */
+export function isRapierFailure(error: unknown): boolean {
+  if (typeof WebAssembly !== 'undefined' && error instanceof WebAssembly.RuntimeError) return true;
+  if (!(error instanceof Error)) return false;
+  return (
+    error.message.includes('recursive use of an object detected') ||
+    error.message.includes('attempted to take ownership of Rust value while it was borrowed') ||
+    error.message.includes('null pointer passed to rust')
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -173,20 +212,40 @@ interface SensorRecord {
 
 export class PhysicsWorld {
   readonly rapier: Rapier;
-  /** The underlying Rapier world, for packets that need raw access (e.g. the character controller). */
-  readonly world: RWorld;
 
+  private rawWorld: RWorld;
   private readonly tags = new Map<number, ColliderTag>();
+  private readonly statics: StaticRecord[] = [];
   private readonly actors = new Map<EntityId, ActorRecord>();
   private readonly sensors = new Map<SensorId, SensorRecord>();
   private nextSensorId: SensorId = 1;
   /** Exits owed for actors or sensors removed since the last step. */
   private pendingExits: SensorEvent[] = [];
   private disposed = false;
+  private fatal: unknown = undefined;
+  private rebuildCount = 0;
 
   private constructor(rapier: Rapier) {
     this.rapier = rapier;
-    this.world = new rapier.World({ x: 0, y: 0, z: 0 });
+    this.rawWorld = new rapier.World({ x: 0, y: 0, z: 0 });
+  }
+
+  /**
+   * The underlying Rapier world, for packets that need raw access. It is
+   * replaced when the world is rebuilt after a Rapier failure, so do not keep it.
+   */
+  get world(): RWorld {
+    return this.rawWorld;
+  }
+
+  /** How many times the Rapier world was rebuilt after a failure. */
+  get rebuilds(): number {
+    return this.rebuildCount;
+  }
+
+  /** The Rapier failure that a rebuild could not get past, if any. The world is unusable then. */
+  get failure(): unknown {
+    return this.fatal;
   }
 
   /** Create an empty physics world. */
@@ -235,6 +294,18 @@ export class PhysicsWorld {
     if (!brushIsValid(brush)) {
       throw new Error(`Brush ${index} (${brush.shape}) has non-positive size`);
     }
+    const make = () => this.brushDesc(brush, index);
+    this.addStatic(make(), make, { kind: 'brush', index });
+  }
+
+  /** Add one prop as a static collider using its asset-space geometry. */
+  addProp(prop: PropRef, geometry: PropGeometry, index: number): void {
+    if (prop.collision === 'none') return;
+    const make = () => this.propDesc(prop, geometry, index);
+    this.addStatic(make(), make, { kind: 'prop', index });
+  }
+
+  private brushDesc(brush: Brush, index: number): RColliderDesc {
     const R = this.rapier;
     const { size } = brush;
     let desc: RColliderDesc | null;
@@ -250,19 +321,16 @@ export class PhysicsWorld {
         break;
     }
     if (!desc) throw new Error(`Brush ${index} (${brush.shape}) produced no collider`);
-    desc
+    return desc
       .setTranslation(brush.position.x, brush.position.y, brush.position.z)
       .setRotation(yawQuat(brush.yaw ?? 0))
       .setCollisionGroups(groups(GROUP_WORLD, 0xffff));
-    this.track(this.world.createCollider(desc), { kind: 'brush', index });
   }
 
-  /** Add one prop as a static collider using its asset-space geometry. */
-  addProp(prop: PropRef, geometry: PropGeometry, index: number): void {
-    if (prop.collision === 'none') return;
+  private propDesc(prop: PropRef, geometry: PropGeometry, index: number): RColliderDesc {
     const R = this.rapier;
     const verts = scaleVertices(geometry.vertices, prop.scale);
-    let desc: RColliderDesc | null;
+    let desc: RColliderDesc | null = null;
     let offset: Vec3 = { x: 0, y: 0, z: 0 };
     switch (prop.collision) {
       case 'box': {
@@ -277,9 +345,11 @@ export class PhysicsWorld {
       case 'trimesh':
         desc = R.ColliderDesc.trimesh(verts, geometry.indices);
         break;
+      case 'none':
+        break;
     }
     if (!desc) throw new Error(`Prop ${index} (${prop.asset}) produced no collider`);
-    desc
+    return desc
       .setTranslation(
         prop.position.x + offset.x,
         prop.position.y + offset.y,
@@ -287,7 +357,13 @@ export class PhysicsWorld {
       )
       .setRotation(prop.rotation)
       .setCollisionGroups(groups(GROUP_WORLD, 0xffff));
-    this.track(this.world.createCollider(desc), { kind: 'prop', index });
+  }
+
+  private addStatic(desc: RColliderDesc, make: () => RColliderDesc, tag: ColliderTag): void {
+    const collider = this.guard(() => this.rawWorld.createCollider(desc));
+    const rec: StaticRecord = { collider, tag, make };
+    this.statics.push(rec);
+    this.track(collider, tag);
   }
 
   // -- Sensors --------------------------------------------------------------
@@ -299,13 +375,15 @@ export class PhysicsWorld {
     const hy = (box.max.y - box.min.y) / 2;
     const hz = (box.max.z - box.min.z) / 2;
     if (!(hx > 0 && hy > 0 && hz > 0)) throw new Error('Sensor box must have positive extents');
-    const desc = R.ColliderDesc.cuboid(hx, hy, hz)
-      .setTranslation(box.min.x + hx, box.min.y + hy, box.min.z + hz)
-      .setSensor(true)
-      .setCollisionGroups(groups(GROUP_SENSOR, 0xffff));
-    const collider = this.world.createCollider(desc);
+    const make = () =>
+      R.ColliderDesc.cuboid(hx, hy, hz)
+        .setTranslation(box.min.x + hx, box.min.y + hy, box.min.z + hz)
+        .setSensor(true)
+        .setCollisionGroups(groups(GROUP_SENSOR, 0xffff));
+    const desc = make();
+    const collider = this.guard(() => this.rawWorld.createCollider(desc));
     const id = this.nextSensorId++;
-    this.sensors.set(id, { collider, tag });
+    this.sensors.set(id, { collider, tag, make });
     this.track(collider, { kind: 'sensor', sensor: id, tag });
     return id;
   }
@@ -325,8 +403,9 @@ export class PhysicsWorld {
       }
     }
     this.untrack(rec.collider);
-    this.world.removeCollider(rec.collider, false);
     this.sensors.delete(id);
+    // A rebuild already leaves the sensor out, so no retry.
+    this.guard(() => this.rawWorld.removeCollider(rec.collider, false), false);
   }
 
   /** Tag of a sensor, or undefined. */
@@ -344,31 +423,43 @@ export class PhysicsWorld {
   /** Add an actor capsule centered at `position`. Throws if the id is already present. */
   addActor(id: EntityId, position: Vec3, capsule: CapsuleDims = PAWN_CAPSULE): void {
     if (this.actors.has(id)) throw new Error(`Actor ${id} already exists`);
+    const at = v3(position);
+    const dims = { radius: capsule.radius, halfHeight: capsule.halfHeight };
+    const { body, collider } = this.guard(() => this.createActorBody(at, dims));
+    this.actors.set(id, { body, collider, inside: [], position: at, capsule: dims });
+    this.track(collider, { kind: 'actor', entity: id });
+  }
+
+  private createActorBody(
+    position: Vec3,
+    capsule: CapsuleDims,
+  ): { body: RRigidBody; collider: RCollider } {
     const R = this.rapier;
-    const body = this.world.createRigidBody(
+    const body = this.rawWorld.createRigidBody(
       R.RigidBodyDesc.kinematicPositionBased().setTranslation(position.x, position.y, position.z),
     );
-    const collider = this.world.createCollider(
+    const collider = this.rawWorld.createCollider(
       R.ColliderDesc.capsule(capsule.halfHeight, capsule.radius).setCollisionGroups(
         groups(GROUP_ACTOR, 0xffff),
       ),
       body,
     );
-    this.actors.set(id, { body, collider, inside: [] });
-    this.track(collider, { kind: 'actor', entity: id });
+    return { body, collider };
   }
 
   /** Teleport an actor's capsule center. Queries and sensors see it after `step()`. */
   setActorPosition(id: EntityId, position: Vec3): void {
     const rec = this.actors.get(id);
     if (!rec) throw new Error(`Unknown actor ${id}`);
-    rec.body.setTranslation(position, false);
+    rec.position = v3(position);
+    // A rebuild places the capsule at `rec.position`, so no retry.
+    this.guard(() => rec.body.setTranslation(position, false), false);
   }
 
   /** Current capsule center of an actor, or undefined. */
   actorPosition(id: EntityId): Vec3 | undefined {
     const rec = this.actors.get(id);
-    return rec ? v3(rec.body.translation()) : undefined;
+    return rec ? this.guard(() => v3(rec.body.translation())) : undefined;
   }
 
   /** The actor's Rapier collider, for the character controller. */
@@ -385,8 +476,9 @@ export class PhysicsWorld {
       if (tag) this.pendingExits.push({ type: 'exit', actor: id, sensor, tag });
     }
     this.untrack(rec.collider);
-    this.world.removeRigidBody(rec.body);
     this.actors.delete(id);
+    // A rebuild already leaves the actor out, so no retry.
+    this.guard(() => this.rawWorld.removeRigidBody(rec.body), false);
   }
 
   // -- Step -----------------------------------------------------------------
@@ -399,15 +491,14 @@ export class PhysicsWorld {
    * ascending id: its exits, then its enters, each by ascending sensor id.
    */
   step(): SensorEvent[] {
-    this.assertLive();
-    this.world.step();
+    this.guard(() => this.rawWorld.step());
     const events = this.pendingExits;
     this.pendingExits = [];
     const actorIds = [...this.actors.keys()].sort((a, b) => a - b);
     for (const actorId of actorIds) {
       const actor = this.actors.get(actorId);
       if (!actor) continue;
-      const now = this.sensorsOverlapping(actor.collider);
+      const now = this.guard(() => this.sensorsOverlapping(actor.collider));
       const before = actor.inside;
       for (const s of before) {
         if (!now.includes(s)) events.push(this.sensorEvent('exit', actorId, s));
@@ -429,11 +520,42 @@ export class PhysicsWorld {
     maxDistance: number,
     options: QueryOptions = {},
   ): RayHit | null {
-    this.assertLive();
+    return this.guard(() => this.raycastOnce(origin, direction, maxDistance, options));
+  }
+
+  /**
+   * Sweep `shape` from `origin` along `direction` up to `maxDistance` and return
+   * the first hit, or null. Used for projectile motion and movement sweeps.
+   */
+  castShape(
+    shape: QueryShape,
+    origin: Vec3,
+    direction: Vec3,
+    maxDistance: number,
+    options: QueryOptions & { rotation?: Quat } = {},
+  ): ShapeHit | null {
+    return this.guard(() => this.castShapeOnce(shape, origin, direction, maxDistance, options));
+  }
+
+  /** Every collider overlapping `shape` at `position`, in a stable order (by kind, then id). */
+  overlap(
+    shape: QueryShape,
+    position: Vec3,
+    options: QueryOptions & { rotation?: Quat } = {},
+  ): ColliderTag[] {
+    return this.guard(() => this.overlapOnce(shape, position, options));
+  }
+
+  private raycastOnce(
+    origin: Vec3,
+    direction: Vec3,
+    maxDistance: number,
+    options: QueryOptions,
+  ): RayHit | null {
     const dir = normalize(direction);
     if (!dir || !(maxDistance > 0)) return null;
     const ray = new this.rapier.Ray(origin, dir);
-    const hit = this.world.castRayAndGetNormal(
+    const hit = this.rawWorld.castRayAndGetNormal(
       ray,
       maxDistance,
       true,
@@ -454,18 +576,13 @@ export class PhysicsWorld {
     };
   }
 
-  /**
-   * Sweep `shape` from `origin` along `direction` up to `maxDistance` and return
-   * the first hit, or null. Used for projectile motion and movement sweeps.
-   */
-  castShape(
+  private castShapeOnce(
     shape: QueryShape,
     origin: Vec3,
     direction: Vec3,
     maxDistance: number,
-    options: QueryOptions & { rotation?: Quat } = {},
+    options: QueryOptions & { rotation?: Quat },
   ): ShapeHit | null {
-    this.assertLive();
     const dir = normalize(direction);
     if (!dir || !(maxDistance >= 0)) return null;
     const rotation = options.rotation ?? IDENTITY;
@@ -486,7 +603,7 @@ export class PhysicsWorld {
       };
     }
 
-    const hit = this.world.castShape(
+    const hit = this.rawWorld.castShape(
       origin,
       rotation,
       dir,
@@ -514,15 +631,13 @@ export class PhysicsWorld {
     };
   }
 
-  /** Every collider overlapping `shape` at `position`, in a stable order (by kind, then id). */
-  overlap(
+  private overlapOnce(
     shape: QueryShape,
     position: Vec3,
-    options: QueryOptions & { rotation?: Quat } = {},
+    options: QueryOptions & { rotation?: Quat },
   ): ColliderTag[] {
-    this.assertLive();
     const found: ColliderTag[] = [];
-    this.world.intersectionsWithShape(
+    this.rawWorld.intersectionsWithShape(
       position,
       options.rotation ?? IDENTITY,
       this.makeShape(shape),
@@ -544,14 +659,95 @@ export class PhysicsWorld {
     return this.tags.get(collider.handle);
   }
 
-  /** Free the Rapier world. The instance is unusable afterwards. */
+  /**
+   * Free the Rapier world. The instance is unusable afterwards. If the world
+   * died of a Rapier failure, freeing it fails with a borrow error; the
+   * original failure is thrown instead, so it is not hidden.
+   */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.world.free();
     this.tags.clear();
+    this.statics.length = 0;
     this.actors.clear();
     this.sensors.clear();
+    try {
+      this.rawWorld.free();
+    } catch (error) {
+      throw this.fatal ?? error;
+    }
+  }
+
+  // -- Failure handling -----------------------------------------------------
+
+  /**
+   * Run `op`, which calls into Rapier. On a Rapier failure, rebuild the world
+   * and, if `retry`, run `op` once more. Ops must read `rawWorld`, bodies and
+   * colliders when they run, not before, so a retry sees the rebuilt world.
+   * Pass `retry = false` for changes the records already reflect, which the
+   * rebuild has applied.
+   */
+  private guard<T>(op: () => T, retry: true): T;
+  private guard(op: () => void, retry: false): void;
+  private guard<T>(op: () => T): T;
+  private guard<T>(op: () => T, retry = true): T | undefined {
+    this.assertLive();
+    try {
+      return op();
+    } catch (error) {
+      if (!isRapierFailure(error)) throw error;
+      let rebuilt = false;
+      try {
+        this.rebuild();
+        rebuilt = true;
+        return retry ? op() : undefined;
+      } catch (again) {
+        // A half-built world, or Rapier failing again on a fresh one: give up.
+        if (!rebuilt || isRapierFailure(again)) {
+          this.fatal = error;
+          throw error;
+        }
+        throw again;
+      }
+    }
+  }
+
+  /**
+   * Replace the Rapier world with a fresh one holding the same colliders:
+   * statics in insertion order, then sensors and actors by ascending id.
+   * Actors keep their last JS-set position and their collider's current
+   * capsule (the mover swaps it when crouching). The old world is freed if
+   * Rapier still allows it; otherwise it is left to leak.
+   */
+  private rebuild(): void {
+    const R = this.rapier;
+    const old = this.rawWorld;
+    const world = new R.World({ x: 0, y: 0, z: 0 });
+    this.rawWorld = world;
+    this.tags.clear();
+    for (const rec of this.statics) {
+      rec.collider = world.createCollider(rec.make());
+      this.track(rec.collider, rec.tag);
+    }
+    for (const id of [...this.sensors.keys()].sort((a, b) => a - b)) {
+      const rec = this.sensors.get(id) as SensorRecord;
+      rec.collider = world.createCollider(rec.make());
+      this.track(rec.collider, { kind: 'sensor', sensor: id, tag: rec.tag });
+    }
+    for (const id of [...this.actors.keys()].sort((a, b) => a - b)) {
+      const rec = this.actors.get(id) as ActorRecord;
+      const made = this.createActorBody(rec.position, currentCapsule(rec));
+      rec.body = made.body;
+      rec.collider = made.collider;
+      this.track(rec.collider, { kind: 'actor', entity: id });
+    }
+    world.step();
+    this.rebuildCount++;
+    try {
+      old.free();
+    } catch {
+      // Still borrowed by the failed call: leak it rather than fail again.
+    }
   }
 
   // -- Helpers --------------------------------------------------------------
@@ -566,6 +762,9 @@ export class PhysicsWorld {
 
   private assertLive(): void {
     if (this.disposed) throw new Error('PhysicsWorld used after dispose()');
+    if (this.fatal !== undefined) {
+      throw new Error('PhysicsWorld is unusable after a Rapier failure', { cause: this.fatal });
+    }
   }
 
   private queryGroups(options: QueryOptions): number {
@@ -609,7 +808,7 @@ export class PhysicsWorld {
   } {
     let best: { tag: ColliderTag; point: Vec3; normal: Vec3; depth: number } | null = null;
     const grazing = new Set<number>();
-    this.world.intersectionsWithShape(
+    this.rawWorld.intersectionsWithShape(
       position,
       rotation,
       shape,
@@ -643,7 +842,7 @@ export class PhysicsWorld {
 
   private sensorsOverlapping(actorCollider: RCollider): SensorId[] {
     const ids: SensorId[] = [];
-    this.world.intersectionsWithShape(
+    this.rawWorld.intersectionsWithShape(
       actorCollider.translation(),
       actorCollider.rotation(),
       actorCollider.shape,
@@ -663,6 +862,23 @@ export class PhysicsWorld {
     if (!tag) throw new Error(`Unknown sensor ${sensor}`);
     return { type, actor, sensor, tag };
   }
+}
+
+/**
+ * The capsule an actor's collider has now (the mover swaps it when crouching),
+ * or the one it was created with if Rapier will not say.
+ */
+function currentCapsule(rec: ActorRecord): CapsuleDims {
+  try {
+    const shape = rec.collider.shape;
+    if (shape instanceof Object && 'halfHeight' in shape && 'radius' in shape) {
+      const { halfHeight, radius } = shape as { halfHeight: number; radius: number };
+      if (halfHeight > 0 && radius > 0) return { halfHeight, radius };
+    }
+  } catch {
+    // Fall through to the recorded capsule.
+  }
+  return rec.capsule;
 }
 
 const KIND_ORDER: Record<ColliderTag['kind'], number> = { brush: 0, prop: 1, actor: 2, sensor: 3 };
