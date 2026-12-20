@@ -408,7 +408,7 @@ const basketSlat = (min: Vec3, max: Vec3): Brush[] => [
 ];
 
 /** Slat thickness: wide enough that the rim tops are a walkable strip bots can plan across. */
-const BASKET_WALL = 2.5;
+const BASKET_WALL = 2.75;
 
 const basket: Brush[] = [
   ...basketSlat(v(BASKET.minX, 0, BASKET.maxZ - BASKET_WALL), v(BASKET.maxX, 0, BASKET.maxZ)),
