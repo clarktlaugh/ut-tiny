@@ -4,6 +4,11 @@
  *
  * P35 encounter rate: in 1v1 Novice duels the bots find each other at least
  * once per 20 s of searching (time both are alive and neither sees the other).
+ *
+ * P53: the rate is pooled over 40 seeds, not 10. Single duels swing between
+ * ~10 contacts and one endless stare-down on any geometry change, and ten
+ * duels averaged 15.0-21.0 s on the same code; seeds 1-40 give 16.3 s on main
+ * with block-of-ten spread 15.0-18.1 s, so the 20 s limit has ~4 s headroom.
  */
 import { describe, expect, it } from 'vitest';
 import { LAUNDRY_ROOM } from '../../maps/laundry-room';
@@ -179,21 +184,35 @@ async function encounterDuel(nav: NavMesh, seed: number): Promise<EncounterStats
   }
 }
 
+/** Seeds pooled for the encounter rate, run in blocks so each test stays ~45 s (P53). */
+const ENCOUNTER_BLOCKS = 4;
+const SEEDS_PER_BLOCK = 10;
+
 describe('bot encounter rate (laundry room, P35)', () => {
-  it('Novice duels find each other at least once per 20 s of searching', async () => {
-    const nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
-    let searching = 0;
-    let contacts = 0;
-    for (let seed = 1; seed <= 10; seed++) {
-      const r = await encounterDuel(nav, seed);
-      console.log(
-        `duel ${seed}: ${r.contacts} contacts, ${r.searching.toFixed(0)} s searching, ${r.frags} frags`,
-      );
-      searching += r.searching;
-      contacts += r.contacts;
-    }
+  let nav: NavMesh;
+  let searching = 0;
+  let contacts = 0;
+
+  for (let block = 0; block < ENCOUNTER_BLOCKS; block++) {
+    // Separate tests keep the vitest worker answering its runner between blocks.
+    it(`Novice duels, seeds ${block * SEEDS_PER_BLOCK + 1}-${(block + 1) * SEEDS_PER_BLOCK}`, async () => {
+      nav ??= new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
+      for (let n = 1; n <= SEEDS_PER_BLOCK; n++) {
+        const seed = block * SEEDS_PER_BLOCK + n;
+        const r = await encounterDuel(nav, seed);
+        console.log(
+          `duel ${seed}: ${r.contacts} contacts, ${r.searching.toFixed(0)} s searching, ${r.frags} frags`,
+        );
+        searching += r.searching;
+        contacts += r.contacts;
+      }
+    }, 300_000);
+  }
+
+  it('Novice duels find each other at least once per 20 s of searching', () => {
     const perContact = searching / Math.max(1, contacts);
     console.log(`${perContact.toFixed(1)} s searching per contact over ${contacts} contacts`);
+    expect(contacts).toBeGreaterThan(0);
     expect(perContact).toBeLessThanOrEqual(20);
-  }, 600_000);
+  });
 });
