@@ -67,6 +67,16 @@ export interface RendererInfoLike {
   readonly memory: { readonly geometries: number; readonly textures: number };
 }
 
+/** What the overlay reports about the client's post chain. */
+export interface PostInfo {
+  /** Preset the chain runs (may differ from the shell's, e.g. a demo's own settings). */
+  readonly quality: string;
+  readonly passes: readonly string[];
+  readonly exposure: number;
+  /** Drawing-buffer size in device pixels. */
+  readonly buffer?: { readonly width: number; readonly height: number };
+}
+
 export interface PerfSnapshot {
   readonly frames: FrameSummary;
   readonly devicePixelRatio: number;
@@ -75,6 +85,8 @@ export interface PerfSnapshot {
   /** Quality preset's render scale. */
   readonly renderScale: number;
   readonly quality: string;
+  /** The post chain that drew the last frame, if any. */
+  readonly post?: PostInfo;
   readonly renderer?: RendererInfoLike;
   /** Used JS heap in bytes, where the browser exposes it (Chromium). */
   readonly heapBytes?: number;
@@ -100,6 +112,12 @@ export function perfNumbers(s: PerfSnapshot): Record<string, string> {
   }
   out.dpr = String(s.devicePixelRatio);
   out['render scale'] = `${s.renderScale} (pixel ratio ${s.pixelRatio.toFixed(2)}, ${s.quality})`;
+  if (s.post) {
+    out.preset = s.post.quality;
+    out.post = s.post.passes.length ? s.post.passes.join(' > ') : 'off';
+    out.exposure = s.post.exposure.toFixed(2);
+    if (s.post.buffer) out.buffer = `${s.post.buffer.width}×${s.post.buffer.height}`;
+  }
   for (const [key, value] of Object.entries(s.extra ?? {})) out[key] = String(value);
   return out;
 }

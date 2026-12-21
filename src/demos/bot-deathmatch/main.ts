@@ -126,6 +126,8 @@ if (!localStorageHas(STORAGE_PREFIX)) settings.update(settingsFromSetup(DEMO_SET
 if (Object.keys(params.setup).length > 0) {
   settings.update(settingsFromSetup({ ...DEMO_SETUP, ...params.setup }));
 }
+// Start on the shell's preset (low on touch, high on desktop, `?quality=`); the menu can change it.
+shell.applyQuality(settings);
 
 function localStorageHas(prefix: string): boolean {
   try {
