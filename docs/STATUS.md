@@ -15,6 +15,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 
 ## In flight
 
+- P61 plan M5 (#134): PR open, `packet/61-plan-m5`. M5 (laundry room realistic art pass) is filed as P62–P77 (#135–#150): a Fable contracts packet, the art toolchain, CC0 textures, the first PBR material set, washer and dryer Blender scripts and two Opus prop batches, the room shell and lighting, the bake pipeline, post-processing and quality presets, the art renderer, ambience, detail decals and scatter, integration, the laundry art tour demo and a docs refresh. Collision stays on the brushes; bakes are committed directly (no LFS). Rows in `docs/BACKLOG.md`.
 - P25 docs refresh (#27): PR open, `packet/25-docs-refresh`.
 - P35 bot encounter rate (#78): PR open, `packet/35-bot-encounter-rate`. Novice duels now meet every ~16 s of searching (was ~66 s); Novice frags stay low until P50 (#96) fixes low-skill aim. Follow-up P51 (#97): laundry room dead-end ledges.
 - P36 Sniper Rifle behavior and zoom (#81): PR open, `packet/36-sniper`.
@@ -51,5 +52,5 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 ## Next
 
 1. Build M4 (P36–P49); P35 tunes bot encounters in parallel.
-2. The planner files M5 (laundry room art) when M4's ready queue is nearly empty.
-3. M6–M9 follow, each planned one milestone ahead.
+2. Build M5 (P62–P77, #135–#150): Fable chain P62 → P66 → P69 → P70 → P72, then P75 → P76 → P77; P63, P64, P71, P73 in parallel.
+3. The planner files M6 (more maps) when M5's ready queue is nearly empty; M7–M9 follow, each planned one milestone ahead.

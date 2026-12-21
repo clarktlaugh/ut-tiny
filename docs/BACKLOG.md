@@ -1,4 +1,4 @@
-# Backlog: initial work packets (M0–M3)
+# Backlog: work packets
 
 Each row becomes a GitHub issue using `.github/ISSUE_TEMPLATE/work-packet.md`.
 Packet numbers are stable references; issue numbers are assigned on creation.
@@ -95,17 +95,48 @@ marks it human sign-off, but hands-off mode (§18.9) ships it as A.
 
 Other open packet outside the table above: P35 (#78), bot encounter rate (Opus, A; depends on P21, P22).
 
+## M5 — Laundry room realistic art pass
+
+Filed by P61 (#134, 2026-12-21). DESIGN §13 M5, §7 art direction, §8.3 realistic look and asset
+pipeline, §17 routing. Decisions recorded in `docs/ART.md` (P62): collision and the nav bake stay
+on the proven brushes and the art is a render-only bundle that hides them once loaded; bakes are
+committed directly under `public/maps/` within a 40 MB per-map budget, not through Git LFS
+(enabling LFS on Netlify needs the user, and hands-off mode waits for nobody). The planner verified
+in a cloud session that Blender 4.5 LTS bakes and exports headless here, `toktx` runs from the
+KTX-Software release, and Poly Haven and ambientCG CC0 downloads work. P76 is the milestone demo;
+DESIGN §18.8 marks it human sign-off, hands-off mode (§18.9) ships it as A with Fable as the judge.
+
+| # | Packet | Tier | Sign | Depends | Paths | Acceptance |
+|---|---|---|---|---|---|---|
+| P62 (#135) | M5 contracts: `MapDef.art`, `ArtManifest` type and parser, contract todos for the art loader, `docs/ART.md` (conventions, asset layout, budgets, no-LFS decision) | F | A | none | `src/sim/types.ts`, `src/render/art/manifest.ts`, `src/render/art/manifest.test.ts`, `tests/contracts/art.contract.test.ts`, `docs/ART.md`, `public/maps/README.md` | Manifest parser accepts a fixture and rejects malformed input; `MapDef.art` optional; todos exist; handbook written. |
+| P63 (#136) | Art toolchain: Blender 4.5 LTS and KTX-Software installers into `.tools/`, `tools/art/package.json` (gltf-transform, sharp), CC0 fetcher with license manifest, MapDef → JSON for Blender, `art:*` npm scripts | S | A | none | `tools/art/`, `.gitignore`, `package.json`, `package-lock.json`, `eslint.config.js`, `tsconfig.json` | `art:setup && art:check` prints versions and `CYCLES_OK` on a fresh container; fetcher md5-verifies and is idempotent; `art:mapdef --verify` round-trips `LAUNDRY_ROOM`. |
+| P64 (#137) | CC0 texture sets for every laundry material family, resized and packed to KTX2 (ETC1S albedo/ORM, UASTC normals) plus 1 k detail maps; `index.json` with sources and licenses | S | A | P62, P63 | `tools/art/textures/`, `tools/art/sources.json`, `public/maps/shared/`, `tests/art/textures.test.ts` | Every family has a set, files exist with KTX2 magic, ≤ 8 MB; `art:textures` reproduces the directory. |
+| P65 (#138) | First PBR material set with macro+detail layering (`onBeforeCompile` detail normal/roughness with distance fade; clearcoat, sheen, transmission), `ArtMaterialLibrary` with KTX2 loading and procedural fallback, `materials` hub demo with a 0.5 m macro camera | F | A | P62, P64 | `src/render/materials/`, `demos/materials.html`, `src/demos/materials/`, `src/demos/registry.ts`, `public/basis/`, `tools/art/sources.json`, `public/maps/shared/`, `docs/ART.md` | Tests: family resolution, tiling math, shader hooks compile headless, fallback, dispose; materials demo passes preview smoke; macro screenshot shows the detail layer. |
+| P66 (#139) | Washer and dryer Blender model scripts and the shared `lib/` (units, mesh, UV0 by real tiling, UV1 `Lightmap`, material slots by `MaterialId`, brush placement, GLB export with meshopt and bounds sidecar); the prop pattern in `docs/ART.md` | F | A | P62, P63 | `tools/art/blender/`, `public/maps/laundry/props/`, `tests/art/props.test.ts`, `tests/art/gltf.ts`, `docs/ART.md`, `package.json`, `package-lock.json` | Bounds match the `washer`/`dryer` brushes within 0.2 m on walkable surfaces; valid slot names; ≤ 30 k tris each; headless regeneration under 2 min; GLBs load in Three.js. |
+| P67 (#140) | Props batch 1 by the P66 pattern: shelf and brackets, detergent and bleach bottles, dryer-sheet box, folding table, woven basket with gaps, ironing board and iron | O | A | P66 | `tools/art/blender/props/`, `tools/art/blender/lib/`, `public/maps/laundry/props/`, `tests/art/props-batch1.test.ts` | Bounds within 0.2 m of the brushes; slot names valid; ≤ 30 k tris (basket ≤ 60 k); `shelf` and `table` camera screenshots. |
+| P68 (#141) | Props batch 2: utility sink with faucet and pipe, ribbed vent hose with light gaps, clothesline and cross line with pins, socks, shirts and towel, clothes pile, drain grate, door, clothespin and cap jump pads | O | A | P66 | `tools/art/blender/props/`, `tools/art/blender/lib/`, `public/maps/laundry/props/`, `tests/art/props-batch2.test.ts` | Bounds within 0.2 m; slot names valid; ≤ 30 k tris (hose, line ≤ 60 k); `sink` and `hose` camera screenshots. |
+| P69 (#142) | Laundry room shell (floor, drywall, ceiling, bulb fixture, window slit, vent, hookups, door frame), scene assembly from the MapDef JSON with brush stand-ins for missing props, Cycles light rig (2700 K bulb, 5500 K sun), exposure targets, six reference stills | F | A | P66 | `tools/art/blender/rooms/`, `tools/art/blender/lib/`, `public/maps/laundry/room/`, `docs/art/laundry/`, `docs/ART.md`, `tests/art/room.test.ts` | Shell bounds match the `shell` brushes; ≤ 40 k tris; assembly under 3 min and stills under 20 min on 4 cores; stills show the bulb shadow, the daylight slit and a readable drum. |
+| P70 (#143) | Bake pipeline: lightmap atlas (window direct + all indirect; bulb direct stays real-time), probe grid SH9, environment cubemap, RGBM KTX2 packing, `scene.glb`, manifest writer, `art:bake -- laundry --quality preview\|production`; preview bake committed | F | A | P62, P69 | `tools/art/blender/bake/`, `tools/art/blender/lib/`, `tools/art/pack/`, `public/maps/laundry/scene.glb`, `public/maps/laundry/lightmaps/`, `public/maps/laundry/probes.bin`, `public/maps/laundry/env.ktx2`, `public/maps/laundry/art.json`, `tests/art/bundle.test.ts`, `docs/ART.md`, `package.json` | Manifest parses; files exist; probe file length matches dims; bundle ≤ 40 MB; preview bake under 20 min reproduces the files within 5 %. |
+| P71 (#144) | Post-processing and quality presets: EffectComposer with ACES filmic and per-map exposure, bloom, GTAO/SSAO (medium+), FXAA/SMAA, vignette and grain; low/medium/high unified across the demo shell and settings; view model and PiP keep working | O | A | P62 | `src/render/post/`, `src/client/client.ts`, `src/client/client.test.ts`, `src/client/index.ts`, `src/demos/shell/quality.ts`, `src/demos/shell/shell.ts`, `src/demos/shell/shell.test.ts`, `src/demos/shell/perf.ts`, `src/demos/shell/feedback.ts` | Preset table, override and persistence tests; every hub demo passes preview smoke with the chain on; before/after screenshot pairs per preset. |
+| P72 (#145) | Art renderer: bundle loader with progress and fallback, lightmapped static materials with direct light masked except the bulb, env reflections via PMREM, trilinear SH9 probe lighting for dynamic objects, brushes hidden under art, `?art=0`, `data-ready` after art; contract todos become tests | F | A | P65, P70, P71 | `src/render/art/`, `src/render/scene/mapView.ts`, `src/render/scene/sceneView.ts`, `src/render/scene/sceneView.test.ts`, `src/render/scene/index.ts`, `src/render/materials/`, `src/client/client.ts`, `src/client/client.test.ts`, `tests/contracts/art.contract.test.ts` | Contract tests pass; the `scene` demo with the preview bake renders all six cameras on SwiftShader without errors; 404 and `?art=0` fall back cleanly; probe lighting differs between dryer top and drum. |
+| P73 (#146) | Ambience from `MapDef.ambience`: synthesized seamless dryer-tumble, washer-slosh and pipe-tick loops as positional sources, small-room reverb preset, `ambiencePlugin`, sound board entries | O | A | none | `src/audio/ambience.ts`, `src/audio/ambience.test.ts`, `src/audio/synth.ts`, `src/audio/sounds.ts`, `src/audio/audioSystem.ts`, `src/audio/audioSystem.test.ts`, `src/audio/threeBackend.ts`, `src/audio/buses.ts`, `src/audio/index.ts`, `src/client/plugins.ts`, `src/demos/audio/` | Loop selection, positions, reverb wiring, seamless-loop and idempotence tests; sound board passes preview smoke. |
+| P74 (#147) | Signature detail: label and wear decal generators (SVG → KTX2), decal placement and seeded instanced scatter (lint, dust, stray socks, granules) in Blender, hooked into the scene assembly | O | A | P65, P67, P68, P69 | `tools/art/decals/`, `tools/art/blender/detail/`, `tools/art/blender/lib/`, `tools/art/blender/rooms/laundry_scene.py`, `public/maps/laundry/decals/`, `tests/art/detail.test.ts` | Decal index valid and ≤ 3 MB; ≤ 400 instances; re-assembly under 4 min; macro still of a label; instanced GLB loads in Three.js. |
+| P75 (#148) | M5 integration: production bake with every prop and detail, `LAUNDRY_ROOM.art` set, ambience mounted by the client, budget test, perf numbers recorded, preview smoke content-type check, `build-laundry.sh` for M6 to copy | O | A | P67, P68, P69, P70, P72, P73, P74 | `public/maps/laundry/`, `src/maps/laundry-room.ts`, `src/client/client.ts`, `src/client/client.test.ts`, `scripts/preview-smoke.ts`, `scripts/browser.ts`, `tools/art/build/`, `tests/art/budget.test.ts`, `docs/ART.md` | Bundle ≤ 40 MB, ≤ 300 draw calls, ≤ 400 k tris low / ≤ 1 M high; every laundry demo passes preview smoke with art on; nav, route and translocate tests unchanged; six-camera screenshots beside the reference stills. |
+| P76 (#149) | **Demo D5, Laundry art tour** (M5 sign-off): guided tour through the named cameras and close-ups, free walk, 0.5 m macro mode, quality / art / detail / ambience toggles in Copy feedback, `--demo` for the screenshot script; Fable judges the art and files tuning packets | F | A | P75 | `demos/laundry-art-tour.html`, `src/demos/laundry-art-tour/`, `src/demos/registry.ts`, `scripts/screenshot.ts`, `scripts/browser.ts` | Preview smoke green; PR starts with the tap-to-play link; one PNG per tour stop headless; perf numbers against §12 in the PR; tuning packets filed. |
+| P77 (#150) | Docs refresh after M5: `CLAUDE.md` code map (art, materials, post, tools, the brushes-for-collision rule), `docs/STATUS.md` cleanup, `README.md`, one coherent `docs/ART.md` | S | A | P76 | `CLAUDE.md`, `docs/STATUS.md`, `README.md`, `docs/ART.md`, `tools/art/README.md`, `public/maps/README.md` | Every path and command in `CLAUDE.md` exists and runs; In flight lists only open PRs. |
+
+Critical path: P62 → P66 → P69 → P70 → P72 → P75 → P76 → P77. P63, P64, P71 and P73 run
+alongside the Fable chain from the start; P67 and P68 run in parallel after P66.
+
 ## Later milestones
 
 Every later milestone ends with its demo packet from DESIGN §18.8 (the only H
 packet in that milestone), and its feature packets are A.
 
-M5 (laundry room realistic art),
 M6 (seven more maps), M7 (single-player polish, one or more rounds), M8
 (PlayroomKit), M9 (multiplayer polish) are broken down the same way
 when their predecessor is one packet from done. Expected Fable packets in them:
-view-target system and both cam overlays; translocator and Redeemer behaviors;
-the first PBR material set with macro+detail layering; the washing machine and
-dryer Blender model scripts (pattern for all props); lightmap/probe/cubemap bake
-pipeline; each map's layout and lighting; Playroom host/client session design.
-Everything else in those milestones is Opus or Sonnet replication of a pattern.
+each map's layout and lighting (M6 replicates the M5 Blender-by-script pattern
+from `docs/ART.md`, so most M6 art packets are Opus); Playroom host/client
+session design. Everything else in those milestones is Opus or Sonnet
+replication of a pattern.
