@@ -22,7 +22,8 @@
     "art:check": "bash tools/art/check.sh",
     "art:fetch": "node tools/art/fetch-cc0.ts",
     "art:mapdef": "node tools/art/mapdef-json.ts",
-    "art:props": "bash tools/art/blender/run.sh"
+    "art:props": "bash tools/art/blender/run.sh",
+    "art:textures": "bash tools/art/textures/run.sh"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",
