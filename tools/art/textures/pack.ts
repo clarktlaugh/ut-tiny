@@ -1,6 +1,6 @@
 /**
  * Packs the CC0 texture sets listed in tools/art/sources.json into KTX2 under
- * public/maps/shared/textures/ (P64). Run with `bash tools/art/textures/run.sh`.
+ * public/maps/shared/textures/ (P64). Run with `npm run art:textures`.
  *
  *   node tools/art/textures/pack.ts [--set <id>]
  *
