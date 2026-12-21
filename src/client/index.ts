@@ -13,7 +13,10 @@ export {
   type ClientPlugin,
   type ClientRenderer,
   type ClientWindow,
+  type PostFactory,
+  type PostFactoryContext,
 } from './client';
+export { POST_PRESETS, PostChain, type PostPipeline, type PostPreset } from '../render/post';
 export { fxPlugin, hudPlugin, type FxLike, type HudLike } from './plugins';
 export {
   DEFAULT_VIEW_TARGET_SETTINGS,

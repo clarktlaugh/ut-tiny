@@ -7,12 +7,17 @@
  * controls, P27) can mount.
  *
  * Query parameters handled here: `card=0` skips the card on load,
- * `quality=low|high` overrides the automatic quality, `perf=1` opens the
+ * `quality=low|medium|high` overrides the automatic quality (low on touch,
+ * high on desktop; the choice is written to the game's settings store so the
+ * client's post chain uses it), `perf=1` opens the
  * performance overlay (also toggled by the Perf button): frame-time graph,
  * FPS, draw calls, triangles, geometries and textures from the tracked
- * renderer, JS heap where available, DPR and render scale. The same numbers go
- * into Copy feedback.
+ * renderer, JS heap where available, DPR, render scale, the quality preset
+ * and the post passes of the client drawing the page. The same numbers go into
+ * Copy feedback.
  */
+import { SettingsStore } from '../../app/settings';
+import { activePost } from '../../render/post';
 import { findDemo, type DemoEntry } from '../registry';
 import { FpsMeter, formatFeedback } from './feedback';
 import {
@@ -23,7 +28,13 @@ import {
   type PerfSnapshot,
   type RendererInfoLike,
 } from './perf';
-import { chooseQuality, pixelRatioFor, type Quality } from './quality';
+import {
+  chooseQuality,
+  persistQuality,
+  pixelRatioFor,
+  type Quality,
+  type QualityStore,
+} from './quality';
 import './shell.css';
 
 /** Touch controls or any other input layer a demo can mount (P27 fills this). */
@@ -51,6 +62,11 @@ export interface DemoShell {
   /** Primary pointer is coarse (phone or tablet). */
   readonly touch: boolean;
   readonly quality: Quality;
+  /**
+   * Write the shell's preset into a settings store (the shell already does it
+   * for the game's default store); for demos that keep their own store.
+   */
+  applyQuality(store: QualityStore): void;
   /** Pixel ratio for `renderer.setPixelRatio`, from the quality preset. */
   pixelRatio(): number;
   /** Smoothed frames per second of the page. */
@@ -125,6 +141,8 @@ export function createDemoShell(options: DemoShellOptions): DemoShell {
   document.documentElement.classList.add('demo-shell');
   document.documentElement.classList.toggle('demo-touch', touch);
   document.documentElement.dataset.quality = quality.level;
+  // Clients built without their own settings read the game's store: give them this preset.
+  persistQuality(new SettingsStore(), quality);
 
   // --- Overlay layer --------------------------------------------------------
   const overlayRoot = el('div', 'ds-overlay');
@@ -224,12 +242,23 @@ export function createDemoShell(options: DemoShellOptions): DemoShell {
   document.body.append(perfPanel);
 
   function snapshot(): PerfSnapshot {
+    const post = activePost();
     return {
       frames: frames.summary(),
       devicePixelRatio: window.devicePixelRatio,
       pixelRatio: pixelRatioFor(quality, window.devicePixelRatio),
       renderScale: quality.renderScale,
       quality: quality.level,
+      ...(post
+        ? {
+            post: {
+              quality: post.preset.level,
+              passes: post.passes,
+              exposure: post.exposure,
+              buffer: post.bufferSize,
+            },
+          }
+        : {}),
       renderer: rendererInfo,
       heapBytes: usedHeapBytes(performance),
       extra: options.perfStats?.(),
@@ -255,6 +284,9 @@ export function createDemoShell(options: DemoShellOptions): DemoShell {
     commit,
     touch,
     quality,
+    applyQuality(store) {
+      persistQuality(store, quality);
+    },
     pixelRatio: () => pixelRatioFor(quality, window.devicePixelRatio),
     get fps() {
       return meter.fps;
@@ -282,7 +314,8 @@ export function createDemoShell(options: DemoShellOptions): DemoShell {
         viewport: { width: window.innerWidth, height: window.innerHeight },
         devicePixelRatio: window.devicePixelRatio,
         touch,
-        quality: quality.level,
+        quality: activePost()?.preset.level ?? quality.level,
+        passes: activePost()?.passes,
         fps: meter.fps,
         tuning: options.tuning?.(),
         perf: perfNumbers(snapshot()),

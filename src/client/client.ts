@@ -14,8 +14,21 @@
  *
  * Extra layers (FX, HUD, overlays, debug panels) mount through `use(plugin)`
  * without editing the shell; see `plugins.ts` for FX and HUD adapters.
+ *
+ * On a real `WebGLRenderer` the world is drawn through the post chain
+ * (`client.post`, `src/render/post/`): AO, bloom, ACES tonemapping, FXAA or
+ * SMAA and a light grade, chosen by the settings' quality preset. The view
+ * model is drawn inside the chain after AO; the picture-in-picture body view
+ * goes through a short chain on high and straight to the canvas otherwise.
  */
-import { Object3D, PCFShadowMap, PerspectiveCamera, WebGLRenderer, type Scene } from 'three';
+import {
+  Object3D,
+  PCFShadowMap,
+  PerspectiveCamera,
+  WebGLRenderer,
+  type Camera,
+  type Scene,
+} from 'three';
 import { AudioSystem, ThreeAudioBackend, resumeOnGesture, type AudioBackend } from '../audio';
 import { SettingsStore, type QualityPreset } from '../app/settings';
 import { PlayerController } from '../controllers/player/playerController';
@@ -30,6 +43,13 @@ import { LAUNDRY_ROOM } from '../maps/laundry-room';
 import { LoopbackTransport } from '../net/loopback';
 import type { Unsubscribe } from '../net/transport';
 import type { Rect } from '../render/overlays/layout';
+import {
+  PostChain,
+  applyShadowPreset,
+  postPreset,
+  type PostPipeline,
+  type ShadowMapOwner,
+} from '../render/post';
 import { SceneView } from '../render/scene/sceneView';
 import type { ViewTarget, ViewTargetResolver, ViewTargetSettings } from '../render/viewTarget';
 import { ViewModel, type ViewModelRenderer } from '../render/viewmodel/viewModel';
@@ -78,6 +98,18 @@ export interface ClientRenderer extends ViewModelRenderer {
   setScissor?(x: number, y: number, width: number, height: number): void;
   setScissorTest?(enabled: boolean): void;
 }
+
+/** What a post factory gets to build the chain from. */
+export interface PostFactoryContext {
+  readonly renderer: ClientRenderer;
+  readonly scene: Scene;
+  readonly camera: Camera;
+  readonly quality: QualityPreset;
+  readonly exposure?: number;
+}
+
+/** Builds the post chain; return null to draw straight to the canvas. */
+export type PostFactory = (context: PostFactoryContext) => PostPipeline | null;
 
 /** Something that can be shown above the canvas (the touch controls). */
 export interface ClientInputOverlay {
@@ -155,8 +187,16 @@ export interface ClientOptions {
   renderer?: ClientRenderer;
   /** Shadows on the default renderer (default true). */
   shadows?: boolean;
-  /** Antialiasing on the default renderer (default true). */
+  /** MSAA on the default renderer (default true); ignored while the post chain runs (it does FXAA/SMAA). */
   antialias?: boolean;
+  /**
+   * Post chain: true (default) builds `PostChain` on a `WebGLRenderer`, false
+   * draws straight to the canvas, a function builds a custom pipeline (tests,
+   * the art renderer).
+   */
+  post?: boolean | PostFactory;
+  /** ACES exposure for the post chain (default `DEFAULT_EXPOSURE`; P72 reads it from the map's art manifest). */
+  exposure?: number;
   /** Device pixel ratio to draw at; default `min(dpr, 2) × settings.renderScale`. */
   pixelRatio?: () => number;
   /** Drawing size in CSS pixels; default the window's inner size. */
@@ -192,6 +232,8 @@ export interface Client {
   readonly camera: PerspectiveCamera;
   readonly viewModel: ViewModel;
   readonly renderer: ClientRenderer;
+  /** The post chain the world is drawn through, or null (fake renderer, `post: false`). */
+  readonly post: PostPipeline | null;
   readonly audio: AudioSystem | null;
   /** Pointer-lock binding (desktop only). */
   readonly pointer: PlayerInputBinding | null;
@@ -262,6 +304,7 @@ class ClientImpl implements Client {
   readonly view: SceneView;
   readonly viewModel: ViewModel;
   readonly renderer: ClientRenderer;
+  readonly post: PostPipeline | null;
   readonly audio: AudioSystem | null;
   readonly pointer: PlayerInputBinding | null;
   readonly firstFrame: Promise<void>;
@@ -363,9 +406,15 @@ class ClientImpl implements Client {
 
     // Rendering.
     this.ownsRenderer = !options.renderer;
-    this.renderer = options.renderer ?? this.createRenderer(options);
+    const wantPost =
+      typeof options.post === 'function' ||
+      (options.post !== false && (!options.renderer || options.renderer instanceof WebGLRenderer));
+    this.renderer = options.renderer ?? this.createRenderer(options, wantPost);
     this.view = new SceneView(map, { showMarkers: false, fov: 75 });
     this.viewModel = new ViewModel();
+    this.post = wantPost ? this.createPost(options) : null;
+    this.applyQuality(this.settings.get().quality);
+    this.cleanups.push(this.settings.subscribe((s) => this.applyQuality(s.quality)));
 
     // Audio.
     this.audio = this.createAudio(options);
@@ -435,9 +484,13 @@ class ClientImpl implements Client {
     const s = this.settings.get();
     const ratio = this.options.pixelRatio
       ? this.options.pixelRatio()
-      : defaultPixelRatio(this.win?.devicePixelRatio ?? 1, s.renderScale);
+      : defaultPixelRatio(
+          this.win?.devicePixelRatio ?? 1,
+          s.renderScale * postPreset(s.quality).renderScale,
+        );
     this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
+    this.post?.setSize(w, h, ratio);
     this.view.resize(w, h);
     this.view.camera.fov = cameraFov(s.fov, w / h);
     this.view.camera.updateProjectionMatrix();
@@ -464,6 +517,7 @@ class ClientImpl implements Client {
     for (const p of [...this.plugins]) p.dispose?.();
     this.plugins.clear();
     for (const c of this.cleanups.splice(0)) c();
+    this.post?.dispose();
     this.viewModel.dispose();
     this.view.dispose();
     this.audio?.dispose();
@@ -477,15 +531,48 @@ class ClientImpl implements Client {
     return [Math.max(1, Math.round(w)), Math.max(1, Math.round(h))];
   }
 
-  private createRenderer(options: ClientOptions): ClientRenderer {
+  private createRenderer(options: ClientOptions, post: boolean): ClientRenderer {
     const renderer = new WebGLRenderer({
       canvas: options.canvas,
-      antialias: options.antialias ?? true,
+      // The chain draws into its own targets and antialiases there; canvas MSAA would be wasted.
+      antialias: post ? false : (options.antialias ?? true),
       powerPreference: 'high-performance',
     });
     renderer.shadowMap.enabled = options.shadows ?? true;
     renderer.shadowMap.type = PCFShadowMap;
     return renderer;
+  }
+
+  private createPost(options: ClientOptions): PostPipeline | null {
+    const quality = this.settings.get().quality;
+    const context: PostFactoryContext = {
+      renderer: this.renderer,
+      scene: this.view.scene,
+      camera: this.view.camera,
+      quality,
+      ...(options.exposure !== undefined ? { exposure: options.exposure } : {}),
+    };
+    if (typeof options.post === 'function') return options.post(context);
+    if (!(this.renderer instanceof WebGLRenderer)) return null;
+    return new PostChain(this.renderer, this.view.scene, this.view.camera, {
+      quality,
+      ...(options.exposure !== undefined ? { exposure: options.exposure } : {}),
+    });
+  }
+
+  /**
+   * Follow the quality preset: the post chain's passes, the shadow map size of
+   * shadow-casting lights, and shadows on or off on a renderer the client owns
+   * (unless the caller fixed `shadows`).
+   */
+  private applyQuality(quality: QualityPreset): void {
+    const preset = postPreset(quality);
+    this.post?.setQuality(preset.level);
+    const owner =
+      this.ownsRenderer && this.options.shadows === undefined && 'shadowMap' in this.renderer
+        ? (this.renderer as ClientRenderer & ShadowMapOwner)
+        : undefined;
+    applyShadowPreset(this.view.scene, preset, owner);
   }
 
   private createAudio(options: ClientOptions): AudioSystem | null {
@@ -593,9 +680,15 @@ class ClientImpl implements Client {
 
     this.viewModel.update(pawn, dt, target.showViewModel);
     this.renderer.autoClear = true;
-    this.renderer.render(this.view.scene, this.view.camera);
-    if (result.status.pip && pawn) this.renderPip(result.status.pip, pawn, body, attached);
-    this.viewModel.render(this.renderer);
+    if (this.post) {
+      // The weapon goes onto the frame after AO and before bloom and tonemapping.
+      this.post.render(this.view.scene, this.view.camera, (r) => this.viewModel.render(r), dt);
+      if (result.status.pip && pawn) this.renderPip(result.status.pip, pawn, body, attached);
+    } else {
+      this.renderer.render(this.view.scene, this.view.camera);
+      if (result.status.pip && pawn) this.renderPip(result.status.pip, pawn, body, attached);
+      this.viewModel.render(this.renderer);
+    }
     for (const p of [...this.plugins]) p.afterRender?.(frame);
 
     if (this.framesDrawn++ === 0) this.resolveFirstFrame();
@@ -630,7 +723,9 @@ class ClientImpl implements Client {
     r.setScissorTest(true);
     r.setViewport(rect.x, y, rect.width, rect.height);
     r.setScissor(rect.x, y, rect.width, rect.height);
-    r.render(this.view.scene, cam);
+    if (!this.post?.renderInset(this.view.scene, cam, rect.width, rect.height)) {
+      r.render(this.view.scene, cam);
+    }
     r.setScissorTest(false);
     r.setViewport(0, 0, width, height);
     r.setScissor(0, 0, width, height);

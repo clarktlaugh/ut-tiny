@@ -10,6 +10,8 @@ export interface FeedbackInfo {
   readonly devicePixelRatio: number;
   readonly touch: boolean;
   readonly quality: string;
+  /** Post passes in drawing order, when a post chain drew the page. */
+  readonly passes?: readonly string[] | undefined;
   readonly fps: number;
   /** Demo-specific values (tuning sliders, toggles); omitted when empty. */
   readonly tuning?: Readonly<Record<string, unknown>>;
@@ -30,6 +32,7 @@ export function formatFeedback(info: FeedbackInfo): string {
     `- Commit: \`${info.commit}\``,
     `- URL: ${info.url}`,
     `- Device: ${info.touch ? 'touch' : 'desktop'}, ${info.viewport.width}×${info.viewport.height} @${info.devicePixelRatio}x, quality ${info.quality}`,
+    ...(info.passes ? [`- Post: ${info.passes.length ? info.passes.join(' > ') : 'off'}`] : []),
     `- FPS: ${Math.round(info.fps)}`,
     `- Browser: ${info.userAgent}`,
   ];

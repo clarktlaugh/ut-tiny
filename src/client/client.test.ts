@@ -5,7 +5,22 @@ import type { SoundCue } from '../audio/eventSounds';
 import { MemoryStorage, SettingsStore } from '../app/settings';
 import type { FrameScheduler } from '../session/gameLoop';
 import { NO_ENTITY, type SimEvent, type WorldState } from '../sim/types';
-import { createClient, type ClientFrame, type ClientRenderer, type ClientWindow } from './client';
+import type { Camera, Scene, WebGLRenderer } from 'three';
+import type {
+  OverlayDraw,
+  PostPassName,
+  PostPipeline,
+  PostPreset,
+  QualityPreset,
+} from '../render/post';
+import { POST_PRESETS, presetPasses } from '../render/post';
+import {
+  createClient,
+  type ClientFrame,
+  type ClientRenderer,
+  type ClientWindow,
+  type PostFactoryContext,
+} from './client';
 import { fxPlugin, hudPlugin, type FxLike } from './plugins';
 import { findPawn } from './viewTarget';
 import { eyePosition } from '../sim/weapons/core/geometry';
@@ -318,4 +333,116 @@ describe('client shell', () => {
     }
     expect(mounted.at(-1)).toBeNull();
   });
+
+  it('draws the world through the post chain, follows the canvas size and the quality preset', async () => {
+    const renderer = new FakeRenderer();
+    const win = new FakeWindow();
+    const settings = new SettingsStore(new MemoryStorage());
+    settings.update({ quality: 'high' });
+    let post: FakePost | null = null;
+    let context: PostFactoryContext | null = null;
+    const client = await createClient({
+      canvas: {} as HTMLCanvasElement,
+      seed: 3,
+      touch: false,
+      renderer,
+      audio: false,
+      window: win as unknown as ClientWindow,
+      settings,
+      scheduler: MANUAL,
+      pauseOnBlur: false,
+      exposure: 0.9,
+      post: (c) => {
+        context = c;
+        return (post = new FakePost(c.quality));
+      },
+    });
+    try {
+      expect(client.post).toBe(post);
+      expect(context!.quality).toBe('high');
+      expect(context!.scene).toBe(client.scene);
+      expect(context!.exposure).toBe(0.9);
+      expect(post!.sizes.at(-1)).toEqual([800, 400, 2]);
+
+      run(client, 150);
+      // The world goes through the chain, not straight to the renderer...
+      expect(post!.renders).toBe(150);
+      expect(post!.lastCamera).toBe(client.camera);
+      expect(renderer.renders).toBe(0);
+      // ...and the view model is drawn onto the chain's frame by the overlay.
+      post!.lastOverlay!(renderer as unknown as WebGLRenderer);
+      expect(renderer.depthClears).toBe(1);
+      expect(renderer.renders).toBe(1);
+
+      // Composer size follows the canvas.
+      win.innerWidth = 640;
+      win.innerHeight = 360;
+      win.dispatchEvent(new Event('resize'));
+      expect(post!.sizes.at(-1)).toEqual([640, 360, 2]);
+
+      // Quality changes reach the chain; low's render scale applies to the default pixel ratio.
+      settings.update({ quality: 'low' });
+      expect(post!.preset.level).toBe('low');
+      expect(renderer.pixelRatio).toBe(1.5); // dpr 3 capped at 2 × 0.75
+      expect(post!.sizes.at(-1)).toEqual([640, 360, 1.5]);
+      expect(client.viewTargetSettings.allowPip).toBe(false);
+    } finally {
+      client.dispose();
+    }
+    expect(post!.disposed).toBe(true);
+  });
+
+  it('builds no chain on a fake renderer unless given a factory', async () => {
+    const { client } = await setup();
+    try {
+      expect(client.post).toBeNull();
+    } finally {
+      client.dispose();
+    }
+  });
 });
+
+class FakePost implements PostPipeline {
+  enabled = true;
+  exposure = 1;
+  preset: Readonly<PostPreset>;
+  renders = 0;
+  sizes: [number, number, number][] = [];
+  lastCamera: Camera | null = null;
+  lastOverlay: OverlayDraw | null = null;
+  disposed = false;
+  constructor(level: QualityPreset) {
+    this.preset = POST_PRESETS[level];
+  }
+  get passes(): readonly PostPassName[] {
+    return presetPasses(this.preset);
+  }
+  get bufferSize() {
+    const [w, h, r] = this.sizes.at(-1) ?? [1, 1, 1];
+    return { width: w * r, height: h * r };
+  }
+  setQuality(level: QualityPreset): void {
+    this.preset = POST_PRESETS[level];
+  }
+  setPassEnabled(): boolean {
+    return true;
+  }
+  resetPasses(): void {}
+  isPassEnabled(name: PostPassName): boolean {
+    return this.passes.includes(name);
+  }
+  setSize(width: number, height: number, pixelRatio: number): void {
+    this.sizes.push([width, height, pixelRatio]);
+  }
+  render(_scene: Scene, camera: Camera, overlay?: OverlayDraw): void {
+    this.renders++;
+    this.lastCamera = camera;
+    this.lastOverlay = overlay ?? null;
+  }
+  renderInset(): boolean {
+    return false;
+  }
+  dispose(): void {
+    this.disposed = true;
+  }
+}
