@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  Headless check that the prop GLBs load in Three.js (GLTFLoader + MeshoptDecoder),
+  placed on the grey box at their sidecar placement, seen from a MapDef camera.
+  Served by the Vite dev server for tools/art/blender/preview.ts; not a hub demo
+  and not in the production build. Query: ?camera=<MapDef camera> (default machines).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ut-tiny prop preview</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #222;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module" src="./preview-page.ts"></script>
+  </body>
+</html>

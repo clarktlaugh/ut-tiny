@@ -1,0 +1,119 @@
+/**
+ * Browser side of the prop preview (see preview.html and preview.ts): loads
+ * every prop GLB listed in `PROPS`, places it at the sidecar `placement`,
+ * draws the rest of the laundry grey box around it (the machine brushes are
+ * hidden, as the art loader will do), frames a `MapDef` camera and reports what
+ * loaded on `window.__props` before setting `data-ready`.
+ */
+import {
+  AmbientLight,
+  Color,
+  DirectionalLight,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
+  PerspectiveCamera,
+  Scene,
+  WebGLRenderer,
+  type BufferGeometry,
+} from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { LAUNDRY_ROOM } from '../../../src/maps/laundry-room';
+import { brushGeometry } from '../../../src/render/scene/brushGeometry';
+import { applyPoseToCamera } from '../../../src/render/scene/debugCamera';
+import { placeholderColor } from '../../../src/render/scene/materials';
+import type { Vec3 } from '../../../src/sim/types';
+
+const PROPS = ['washer', 'dryer'];
+/** Brush materials each prop replaces (hidden once its GLB is up). */
+const HIDES: Record<string, string[]> = {
+  washer: ['enamel-washer', 'enamel-lid'],
+  dryer: ['enamel-dryer', 'enamel-door'],
+};
+
+interface PropReport {
+  nodes: string[];
+  triangles: number;
+  materials: string[];
+  uv1: boolean;
+}
+
+declare global {
+  interface Window {
+    __props?: Record<string, PropReport>;
+  }
+}
+
+const params = new URLSearchParams(location.search);
+const cameraName = params.get('camera') ?? 'machines';
+const camDef = LAUNDRY_ROOM.cameras?.find((c) => c.name === cameraName);
+if (!camDef) throw new Error(`no camera ${cameraName}`);
+
+const renderer = new WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(1);
+renderer.setSize(innerWidth, innerHeight);
+document.body.appendChild(renderer.domElement);
+
+const scene = new Scene();
+scene.background = new Color(0x303438);
+const camera = new PerspectiveCamera(75, innerWidth / innerHeight, 0.05, 2000);
+applyPoseToCamera(camera, camDef.pose);
+
+scene.add(new AmbientLight(0xffffff, 0.6));
+const sun = new DirectionalLight(0xfff1e0, 2.2);
+sun.position.set(-30, 90, 60);
+scene.add(sun);
+const fill = new DirectionalLight(0xdbe8ff, 0.8);
+fill.position.set(60, 40, -80);
+scene.add(fill);
+
+// Grey box without the machines, at placeholder colors, and without the ceiling.
+const hidden = new Set(Object.values(HIDES).flat());
+for (const brush of LAUNDRY_ROOM.brushes) {
+  if (hidden.has(brush.material) || brush.material === 'ceiling-drywall') continue;
+  const mesh = new Mesh(
+    brushGeometry(brush),
+    new MeshStandardMaterial({ color: placeholderColor(brush.material), roughness: 0.9 }),
+  );
+  mesh.position.set(brush.position.x, brush.position.y, brush.position.z);
+  mesh.rotation.y = brush.yaw ?? 0;
+  scene.add(mesh);
+}
+
+const loader = new GLTFLoader();
+loader.setMeshoptDecoder(MeshoptDecoder);
+
+async function loadProp(name: string): Promise<PropReport> {
+  const side = (await (await fetch(`/maps/laundry/props/${name}.bounds.json`)).json()) as {
+    placement: Vec3;
+  };
+  const gltf = await loader.loadAsync(`/maps/laundry/props/${name}.glb`);
+  const group = new Group();
+  group.add(gltf.scene);
+  group.position.set(side.placement.x, side.placement.y, side.placement.z);
+  scene.add(group);
+  const report: PropReport = { nodes: [], triangles: 0, materials: [], uv1: true };
+  const mats = new Set<string>();
+  gltf.scene.traverse((o) => {
+    if (!(o instanceof Mesh)) return;
+    report.nodes.push(o.name);
+    const geo = o.geometry as BufferGeometry;
+    const index = geo.getIndex();
+    report.triangles += Math.floor((index ? index.count : geo.getAttribute('position').count) / 3);
+    if (!geo.getAttribute('uv1')) report.uv1 = false;
+    const m = o.material as MeshStandardMaterial | MeshStandardMaterial[];
+    for (const mm of Array.isArray(m) ? m : [m]) mats.add(mm.name);
+  });
+  report.materials = [...mats].sort();
+  return report;
+}
+
+const reports: Record<string, PropReport> = {};
+for (const name of PROPS) reports[name] = await loadProp(name);
+window.__props = reports;
+renderer.render(scene, camera);
+requestAnimationFrame(() => {
+  renderer.render(scene, camera);
+  document.body.dataset.ready = '1';
+});
