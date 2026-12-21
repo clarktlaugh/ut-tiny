@@ -1,0 +1,315 @@
+# Art pipeline handbook (M5, M6)
+
+How a grey-box map becomes a realistic room, and the conventions every packet in the chain
+codes against. Design: `docs/DESIGN.md` §7 (art direction), §8.3 (realistic look pipeline,
+asset pipeline), §12 (performance budget), §17 (routing). Contracts: `MapDef.art` in
+`src/sim/types.ts` and the manifest in `src/render/art/manifest.ts` (P62). Later M5 packets
+add their own sections here (P65 materials, P66 props, P69 the room, P70 the bake, P75 the
+measured numbers); P77 makes it one coherent document.
+
+## 1. The rules
+
+1. **Art is a render-only layer.** Collision, the navmesh bake, nav links, pickups, spawns and
+   every sim behaviour come from `MapDef.brushes` and `props` as today. The art bundle hides
+   the brush meshes once it has loaded (`hideBrushes`) and draws GLB geometry in their place.
+   A map plays identically with the bundle missing, failed or disabled (`?art=0`); it only
+   looks grey. So every prop model must match its brush group on every walkable surface
+   (within 0.2 m), or the player stands on air or sinks into enamel.
+2. **Art is generated through code.** No model, texture or bake is made by hand in an editor
+   and committed as an opaque file. Blender runs headless from Python scripts under
+   `tools/art/blender/`; textures are CC0 photoscans fetched and packed by scripts; bakes are
+   produced by `npm run art:bake`. Anyone can regenerate the whole bundle on a fresh
+   container.
+3. **Bakes are committed directly, not through Git LFS.** Enabling LFS on Netlify needs the
+   user to change the site's build settings, and hands-off mode (`docs/DESIGN.md` §18.9)
+   waits for nobody. The committed bundle therefore has a hard budget (§6) so the repository
+   stays clonable: 40 MB per map, 8 MB of shared textures. Blender sources (`.blend`), EXR
+   bakes and other intermediates go to `.cache/` and are not committed; only the final KTX2,
+   GLB, `probes.bin` and `art.json` are.
+4. **The manifest is the only interface** between the bake (Python), the packer (Node) and
+   the renderer (TypeScript). Nothing reads the GLB's custom properties or guesses file names.
+   The TypeScript parser `parseArtManifest` is the validator the packer runs on its own output.
+5. **Nothing waits for the production bake.** A preview-quality bake (fewer samples, 2 k atlas)
+   is committed as soon as P70 lands so P72 and P76 can run; P75 replaces it.
+
+## 2. Workflow
+
+```
+MapDef (TypeScript) ──art:mapdef──▶ .cache/<map>.mapdef.json
+                                        │
+   tools/art/blender/props/*.py ────────┼──▶ public/maps/<map>/props/*.glb (+ .bounds.json)
+   tools/art/blender/rooms/<map>_shell.py ─▶ public/maps/<map>/room/shell.glb
+   tools/art/blender/rooms/<map>_scene.py ─▶ .cache/<map>-scene.blend (assembly + detail)
+   tools/art/blender/bake/*.py ─────────────▶ .cache/<map>/{atlas-*.exr, probes.bin, env.exr}
+   tools/art/pack/pack-bundle.ts ───────────▶ public/maps/<map>/{scene.glb, lightmaps/, probes.bin, env.ktx2, art.json}
+   tools/art/textures/pack.ts ──────────────▶ public/maps/shared/textures/<set>/ (+ index.json)
+```
+
+- `npm run art:setup` (P63) downloads Blender 4.5 LTS and KTX-Software into `.tools/` (both
+  verified to run headless here: Blender 4.5.18 with Cycles, `toktx` 4.3 from the 4.3.2
+  Linux `.deb` extracted without root). `source tools/art/env.sh` puts them on `PATH`.
+- `npm run art:fetch` (P63) downloads CC0 sources named in `tools/art/sources.json` (Poly
+  Haven, ambientCG) with md5 checks and writes their licenses into the index.
+- `npm run art:textures` (P64) resizes, packs ORM and converts to KTX2.
+- `npm run art:props -- <name>` (P66) runs one prop script; `art:room` (P69) the shell;
+  `art:scene` (P69, P74) the assembly with decals and scatter.
+- `npm run art:bake -- <map> --quality preview|production` (P70) bakes and packs.
+- `tools/art/build/build-<map>.sh` (P75) runs the whole chain; M6 maps copy it.
+
+Iterate against renders, not against intuition: every Blender script can write a still
+(`--still <camera>`), and the `scene` and `materials` hub demos take `?camera=<name>` from
+`MapDef.cameras` so a screenshot of the game and a Cycles still of the same view can be put
+side by side.
+
+## 3. Units and conventions
+
+| Convention        | Rule                                                                                                                                                                                                                                                                                      |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modelling units   | Real meters. A top-loading washer is 0.60 × 0.60 × 0.85 m in Blender.                                                                                                                                                                                                                     |
+| Export scale      | `MapDef.scale` = 40, applied once at export, so 1 m real = 40 m in game. The player is a 1.8 m capsule in game meters, so about 4.5 cm tall against the real furniture (§3).                                                                                                              |
+| Origin            | The room's floor centre: the floor top is y = 0 and the room is centred on x and z, exactly as `src/maps/laundry-room.ts` lays out the brushes (120 × 100 × 96 m in game, walls at x ±60, z ±50, ceiling at 96).                                                                          |
+| Axes              | Blender is Z-up; the game is +Y up, right-handed, with yaw 0 facing −Z. Export through the glTF exporter with `+Y up` on (the default), which rotates the scene; do not rotate objects by hand. A prop's bounds sidecar is written in game space so tests compare it to brushes directly. |
+| Prop placement    | Props are modelled at the origin and placed by the scene assembly from the brush groups in the MapDef JSON, so one prop script serves every map.                                                                                                                                          |
+| UV0               | Texture coordinates by real-world tiling per material: a surface spans `real size / tile size` repeats, so a 0.6 m tile texture on a 3 m wall repeats five times, regardless of the mesh's size in game units.                                                                            |
+| UV1 (`Lightmap`)  | A second UV set named `Lightmap`, non-overlapping, packed per object with a margin for bleed; the bake packs objects into the atlas. Exported as `TEXCOORD_1`, read by three.js as `uv1`.                                                                                                 |
+| Material slots    | Named by `MaterialId` (§4). The GLB carries no textures: the material library resolves slot names to texture sets. `gltf-transform` runs with names kept.                                                                                                                                 |
+| Normals           | Shade smooth with auto-smooth (30°) or weighted normals; apply all modifiers on export (`export_apply`). No n-gons left to the exporter.                                                                                                                                                  |
+| Compression       | GLB with meshopt (`gltf-transform meshopt`), dedup, prune and weld first. Draco is not used (the decoder costs more than it saves at these sizes).                                                                                                                                        |
+| Lighting units    | Fixtures in `MapDef.lights` give kelvin and a game intensity; the bake rig converts kelvin to RGB (the `kelvinToRgb` fit in `src/render/scene/materials.ts`) and lumens to Blender watts. Bake in Standard view transform, linear; the game applies ACES with the manifest `exposure`.    |
+| Colour management | Albedo textures are sRGB; everything else (normal, ORM, detail, lightmaps, probes, environment) is linear.                                                                                                                                                                                |
+
+## 4. Material ids
+
+A `MaterialId` is `family-variant`, lowercase letters and digits only, hyphen separated, with
+the family first (`enamel-washer`, `tile-6x6-white`). The **family** picks the texture set
+family and the physical model (enamel has a clearcoat, fabric a sheen, glass transmission);
+the **variant** tells materials of one family apart for tiling, tint and decals. The parser
+rejects an id whose family is unknown, so a typo in a slot name fails the bundle test instead
+of rendering pink.
+
+Families (`MATERIAL_FAMILIES` in `src/render/art/manifest.ts`, the same list
+`src/render/scene/materials.ts` colours for the grey box):
+
+| Family      | Real thing                                                    | Physical model           |
+| ----------- | ------------------------------------------------------------- | ------------------------ |
+| `floor`     | Vinyl or sheet flooring, the room floor                       | standard                 |
+| `tile`      | Ceramic floor and wall tile with grout                        | standard                 |
+| `concrete`  | Bare or painted concrete                                      | standard                 |
+| `wall`      | Painted wall (any backing)                                    | standard                 |
+| `drywall`   | Unpainted or primed drywall                                   | standard                 |
+| `ceiling`   | Painted ceiling                                               | standard                 |
+| `enamel`    | Appliance cabinets, lids and doors, gloss painted metal       | clearcoat                |
+| `metal`     | Painted or raw steel parts: brackets, legs, pipes, vent, iron | metallic                 |
+| `chrome`    | Polished chrome: faucet, trim                                 | metallic, low roughness  |
+| `steel`     | Stainless or galvanised: drain, drum                          | metallic, brushed detail |
+| `wood`      | Shelf, table, door                                            | standard                 |
+| `plastic`   | Bottles, caps, baskets                                        | standard, slight sheen   |
+| `fabric`    | Clothes, towel, socks, woven basket                           | sheen                    |
+| `cardboard` | Dryer-sheet box, cartons                                      | standard                 |
+| `rubber`    | Clothesline, hoses, feet                                      | standard                 |
+| `glass`     | Window, bottles                                               | transmission             |
+| `water`     | Standing water in the tub or sink                             | transmission, animated   |
+| `porcelain` | Utility sink                                                  | clearcoat                |
+| `paper`     | Labels, notes, boxes                                          | standard                 |
+
+Adding a family is a contracts change (a Fable packet that edits both lists and this table).
+
+Ids the laundry room brushes use today (from `src/maps/laundry-room.ts`); every prop and the
+shell must name these in their slots so the same material library serves the grey box and
+the art:
+
+| Family      | Ids                                                                                  |
+| ----------- | ------------------------------------------------------------------------------------ |
+| `floor`     | `floor-concrete`                                                                     |
+| `ceiling`   | `ceiling-drywall`                                                                    |
+| `wall`      | `wall-back`, `wall-front`, `wall-left`, `wall-right`                                 |
+| `enamel`    | `enamel-washer`, `enamel-dryer`, `enamel-lid`, `enamel-door`                         |
+| `metal`     | `metal-bracket`, `metal-hose`, `metal-iron`, `metal-leg`, `metal-pipe`, `metal-vent` |
+| `chrome`    | `chrome-faucet`                                                                      |
+| `steel`     | `steel-drain`                                                                        |
+| `wood`      | `wood-door`, `wood-shelf`, `wood-table`                                              |
+| `plastic`   | `plastic-bleach`, `plastic-detergent`                                                |
+| `fabric`    | `fabric-basket`, `fabric-clothes`, `fabric-shirt`, `fabric-sock`, `fabric-towel`     |
+| `cardboard` | `cardboard-sheets`                                                                   |
+| `rubber`    | `rubber-clothesline`                                                                 |
+| `porcelain` | `porcelain-sink`, `porcelain-rim`                                                    |
+
+(`laundry-room`, `small-room`, `dryer-tumble`, `washer-slosh` and `pipe-tick` also appear in
+that file but are the map name, the reverb preset and the ambience loops, not materials.)
+
+A prop may add ids its brushes never needed (`steel-drum`, `glass-window`, `paper-label`),
+as long as the family is listed. The manifest's `materials` map must name every id the
+scene's slots use; the packer checks that.
+
+## 5. Asset layout
+
+```
+public/maps/
+  README.md
+  shared/
+    textures/
+      index.json                 set → files, source URL, license, real tile size (m)
+      <set>/                     e.g. concrete-floor-01/
+        albedo.ktx2              sRGB, ETC1S
+        normal.ktx2              linear, UASTC
+        orm.ktx2                 AO, roughness, metalness in R, G, B; linear, ETC1S
+      detail/
+        <family>-normal.ktx2     1 k tiling detail normal, UASTC
+        <family>-rough.ktx2      1 k tiling detail roughness, ETC1S
+  <map>/                         e.g. laundry/
+    art.json                     the manifest (§7); MapDef.art.manifest points here
+    scene.glb                    all static geometry, meshopt, slots by MaterialId, TEXCOORD_1 = Lightmap
+    lightmaps/
+      atlas-0.ktx2               RGBM16 UASTC 2 k (4 k only if the bundle fits)
+    probes.bin                   SH9 RGB float32, dims × 27 floats
+    env.ktx2                     prefiltered reflection cubemap
+    props/
+      <prop>.glb                 one GLB per prop script, placed by the assembly
+      <prop>.bounds.json         game-space bounds of every named part, for the tests
+    room/
+      shell.glb                  floor, walls, ceiling, fixtures
+    decals/                      label and wear decals (P74)
+```
+
+Map directory names are the short map name (`laundry`, `kitchen`); `MapDef.name` stays
+`laundry-room` and is recorded in the manifest's `map`. Vite serves `public/` from the site
+root in dev and preview; Netlify serves it in production with `.ktx2` as `image/ktx2` and
+`.glb` as `model/gltf-binary` (`netlify.toml`). The art loader fetches every file from the
+root, so the bundle works on the hub, on a deploy preview and under `npm run preview` alike.
+Only the committed files above ship; `.cache/` and `.tools/` are ignored.
+
+## 6. Budgets
+
+From `docs/DESIGN.md` §12 and the no-LFS decision. The packer writes the measured numbers
+into `art.json` (`budget`), and `tests/art/budget.test.ts` (P75) asserts them. The constants
+live in `ART_BUDGET` (`src/render/art/manifest.ts`).
+
+| Budget                   | Limit                                                                                                                                   |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Committed bundle per map | ≤ 40 MB (`public/maps/<map>/` without the `props/` and `room/` sources; §12 allows 60 MB lazy-loaded, the repository budget is tighter) |
+| Shared textures          | ≤ 8 MB for all of `public/maps/shared/`                                                                                                 |
+| Material textures        | 1 k by default; 2 k at most, for the floor and walls only                                                                               |
+| Detail maps              | 1 k                                                                                                                                     |
+| Lightmap atlas           | 2 k RGBM16; 4 k (the §12 figure) only if the committed bundle still fits                                                                |
+| Static draw calls        | ≤ 300 (merge by material in the pack step)                                                                                              |
+| Static triangles         | ≤ 400 k on the low preset, ≤ 1 M on high                                                                                                |
+| Per prop                 | ≤ 30 k triangles after meshopt (baskets, hoses and lines ≤ 60 k)                                                                        |
+| Room shell               | ≤ 40 k triangles                                                                                                                        |
+| Texture formats          | KTX2: UASTC (`--uastc_quality 2 --zcmp 18`) for normals and lightmaps, ETC1S for albedo and ORM, mipmaps on                             |
+| Frame time               | §12: 60 fps at 1080p on a 2020-era integrated GPU; 30 fps on a phone on the low preset                                                  |
+
+When a bundle is over budget, in this order: drop the atlas to 2 k, lower ETC1S quality on
+albedo, decimate props that are never seen within 5 m, then remove detail decals. Never trade
+away the mixed-lighting rule or the probes.
+
+## 7. The manifest (`art.json`)
+
+Written by the packer, validated by `parseArtManifest`, loaded by the renderer. Version 1.
+File names are relative to the manifest's URL unless they start with `/`; texture sets are
+named, not pathed, and live under `/maps/shared/textures/`. Unknown keys are ignored, so a
+writer may add notes; a reader never depends on them.
+
+```json
+{
+  "version": 1,
+  "map": "laundry-room",
+  "scene": [{ "file": "scene.glb", "lightmap": 0 }],
+  "lightmaps": [
+    { "file": "lightmaps/atlas-0.ktx2", "encoding": "rgbm16", "range": 16, "size": 2048 }
+  ],
+  "probes": {
+    "file": "probes.bin",
+    "bounds": { "min": { "x": -60, "y": 0, "z": -50 }, "max": { "x": 60, "y": 96, "z": 50 } },
+    "dims": { "x": 8, "y": 5, "z": 7 },
+    "bytes": 30240
+  },
+  "environment": { "file": "env.ktx2" },
+  "exposure": 1.2,
+  "materials": {
+    "floor-concrete": {
+      "set": "concrete-floor-01",
+      "tiling": 80,
+      "detail": { "set": "detail/concrete", "tiling": 4 }
+    },
+    "enamel-washer": { "set": "enamel-white-01", "tiling": 40 }
+  },
+  "hideBrushes": true,
+  "budget": { "bytes": 31457280, "triangles": 612000, "drawCalls": 214 }
+}
+```
+
+| Field              | Meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `version`          | Always 1. The parser rejects anything else.                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| `map`              | `MapDef.name` of the map the bundle dresses.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `scene[]`          | Static-geometry GLBs, meshopt-compressed, material slots named by `MaterialId`. `lightmap` is the index of the atlas every mesh in that file samples through `TEXCOORD_1`; a file without one is lit by the probes like a dynamic object. At least one file.                                                                                                                                                                                                                                        |
+| `lightmaps[]`      | Atlases as KTX2. `encoding` is `rgbm16` (8-bit RGBM, `rgb × a × range`, `range` 16, survives UASTC) or `hdr` (float or half KTX2, read as-is, no `range`). `size` is the square edge in pixels. May be empty before the first bake.                                                                                                                                                                                                                                                                 |
+| `probes`           | A regular grid of SH9 probes over the playable volume. `file` holds `dims.x × dims.y × dims.z` probes of 27 little-endian float32 each: 9 coefficients × RGB in the order `SphericalHarmonics3.fromArray` reads. Probe `(ix, iy, iz)` sits at `min + (i / (dims − 1)) × (max − min)` per axis (at `min` on an axis with one cell), at index `(iz × dims.y + iy) × dims.x + ix`. `bytes` must equal `dims × 108` (`probeByteLength`); the parser rejects a mismatch so a truncated file never ships. |
+| `environment.file` | Prefiltered reflection cubemap, KTX2, fed to `PMREMGenerator`.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `exposure`         | Per-map exposure applied before ACES filmic tonemapping, recorded from the renders the bake needed (P69).                                                                                                                                                                                                                                                                                                                                                                                           |
+| `materials`        | For each `MaterialId` the scene uses: the shared texture `set`, `tiling` in game meters per repeat (real tile size × 40; a 0.6 m tile is 24), and the optional `detail` set and its game-meter tiling. Roughness ranges, clearcoat, sheen and transmission come from the material library (P65) by family and id, not from here. Ids must follow §4.                                                                                                                                                |
+| `hideBrushes`      | Hide the placeholder brush meshes once the bundle is up. `true` for every M5 bundle; it exists so a partial bundle (say, only the shell) can be inspected over the grey box.                                                                                                                                                                                                                                                                                                                        |
+| `budget`           | Measured by the packer: total bytes of every referenced file plus the manifest, triangles across all scene files, meshes across all scene files (one draw call each). Non-negative integers.                                                                                                                                                                                                                                                                                                        |
+
+### Loading semantics (what P72 implements, `tests/contracts/art.contract.test.ts`)
+
+1. The client fetches `MapDef.art.manifest` unless the page URL has `?art=0`, parses it with
+   `parseArtManifest`, then loads the scene files (`GLTFLoader` + `MeshoptDecoder`), the
+   atlases and the environment (`KTX2Loader`, transcoder at `/basis/`) and `probes.bin`,
+   reporting progress for the loading bar. `data-ready` is set only after the art finished
+   or failed, so smoke screenshots show the final scene.
+2. On success, brushes are hidden (`hideBrushes`), markers are unaffected, and the real-time
+   light list shrinks to the map's bulb.
+3. On any failure (404, parse error, decode error), the placeholder brushes stay visible, one
+   warning is logged, and no console error, because the preview smoke check fails on errors.
+4. Static materials come from the material library by slot name, with `lightMap` from their
+   atlas (RGBM decoded by `range`), `envMap` from the prefiltered environment, and **direct
+   light from every light except the bulb masked to zero**: the atlas already holds the
+   window's direct light and all indirect light, while the bulb's direct term and its shadow
+   stay real-time so pawns cast a shadow (the mixed-lighting rule, baked by P70).
+5. Dynamic objects (pawns, projectiles, mines, pickups, the view model) are lit by trilinear
+   SH9 sampled from the probe grid at their position, with the bulb's real-time light on
+   top.
+
+## 8. Lighting
+
+The laundry room has two light sources by design (§7.1): a bare 2700 K bulb on a cord and a
+cool 5500 K daylight slit from the small window above the shelf. The bake splits them:
+
+| Term                         | Where it lives                                                                           |
+| ---------------------------- | ---------------------------------------------------------------------------------------- |
+| Window direct + all indirect | Lightmap atlas (static) and probes (dynamic)                                             |
+| Bulb direct + shadow         | Real-time `PointLight` with `castShadow`, the only real-time light when art is on        |
+| Bulb indirect                | Lightmap atlas and probes                                                                |
+| Reflections                  | Prefiltered environment cubemap from the room centre; planar reflections on high (later) |
+
+Bake twice (bulb hidden for the direct pass, visible for an indirect-only pass) and add, so the
+bulb's direct term is never baked. Record the exposure the stills needed as `exposure`.
+
+## 9. Toolchain notes
+
+- Blender 4.5 LTS from `download.blender.org`, extracted into `.tools/blender/`, runs
+  `blender -b -P script.py -- args` with Cycles on CPU. A two-object lightmap bake and GLB
+  export ran in under a second here; a room-scale preview bake is minutes, a production bake
+  under twenty on four cores.
+- KTX-Software 4.3.2 (`toktx`, `ktx info`) from the GitHub release `.deb`, extracted with `ar`
+  and `tar` into `.tools/ktx/`, no root needed.
+- `gltf-transform` CLI and `sharp` from `tools/art/package.json`; `@gltf-transform/core` for
+  the tests that read slot names and triangle counts.
+- Three.js 0.186 ships `KTX2Loader`, `MeshoptDecoder`, `GLTFLoader` and `PMREMGenerator`; the
+  basis transcoder is copied to `public/basis/`. SwiftShader in CI has no ETC1S or ASTC
+  hardware formats, so the transcoder falls back to RGBA8 there, which is fine for tests.
+- CC0 sources: Poly Haven and ambientCG, listed with URL, md5 and license in
+  `tools/art/sources.json`, copied into `public/maps/shared/textures/index.json`.
+
+## 10. Decisions log
+
+| Date       | Decision                                                                                       | Why                                                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them     | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it |
+| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                 | LFS on Netlify needs the user; hands-off mode waits for nobody                                             |
+| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest` | A single boring contract lets P63–P75 run in parallel                                                      |
+| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families | A typo in a slot name fails a test instead of rendering a hashed colour                                    |
+| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                       | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                |
+| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                 | Pawns need a shadow from the key light; one shadow-casting light is within §12                             |
+| 2026-12-21 | meshopt, not Draco                                                                             | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
