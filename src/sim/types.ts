@@ -364,6 +364,22 @@ export interface AmbienceDef {
 }
 
 /**
+ * Reference to a map's realistic art bundle (§8.3 realistic look pipeline,
+ * `docs/ART.md`). The bundle is a render-only layer: baked GLB scene,
+ * lightmaps, light probes and an environment map described by a manifest that
+ * `src/render/art/manifest.ts` parses. Once it has loaded, the renderer hides
+ * the placeholder brush meshes and draws the bundle in their place.
+ *
+ * **Collision and the nav bake stay on `brushes`.** The sim, the physics glue
+ * and the navmesh never read this field; a map plays identically with the
+ * bundle missing, disabled (`?art=0`) or failed to load, it only looks grey.
+ */
+export interface MapArtRef {
+  /** Root-relative URL of the bundle manifest, e.g. `/maps/laundry/art.json`. */
+  manifest: string;
+}
+
+/**
  * Declarative description of a map. One file feeds the collision world, the
  * render scene, the navmesh bake and the Blender exporter (§8.5).
  */
@@ -381,6 +397,12 @@ export interface MapDef {
   navLinks: NavLinkDef[];
   cameras: CameraDef[];
   ambience: AmbienceDef;
+  /**
+   * Realistic art bundle for the renderer (M5, `docs/ART.md`). Optional: a map
+   * without one renders its brushes with placeholder materials. Ignored by the
+   * sim; collision and navigation always come from `brushes` and `props`.
+   */
+  art?: MapArtRef;
 }
 
 // ---------------------------------------------------------------------------
