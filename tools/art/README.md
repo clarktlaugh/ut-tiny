@@ -1,0 +1,14 @@
+# Art toolchain
+
+Offline tools for the M5/M6 art packets; nothing here ships in the Vite build. Handbook: [`docs/ART.md`](../../docs/ART.md) (P62).
+
+1. `npm run art:setup` downloads Blender 4.5 LTS and KTX-Software 4.3.2 into `.tools/` (gitignored, idempotent, no root).
+2. `npm run art:check` prints versions and proves Cycles loads headless (`CYCLES_OK`).
+3. `source tools/art/env.sh` exports `BLENDER`, `TOKTX`, `KTX`, `LD_LIBRARY_PATH`.
+4. `npm ci --prefix tools/art` installs gltf-transform, meshoptimizer and sharp (pinned).
+5. `npm run art:fetch -- --set <id> --res 1k` downloads a CC0 set from `sources.json` into `.cache/cc0/<id>/` (md5-verified; re-runs are no-ops). Omit `--set` for all.
+6. `npm run art:mapdef -- --verify` dumps `LAUNDRY_ROOM` to `.cache/laundry-room.mapdef.json` for Blender and checks brush, spawn and pickup counts.
+7. Other maps: `node tools/art/mapdef-json.ts <module.ts> <ExportName> <out.json>`.
+8. Run Blender scripts with `"$BLENDER" -b --python <script.py> -- <args>`.
+9. Process glTF with `npx --prefix tools/art gltf-transform ...`; compress textures with `"$TOKTX"`.
+10. Downloads and bakes under `.cache/` are never committed; commit only final assets.
