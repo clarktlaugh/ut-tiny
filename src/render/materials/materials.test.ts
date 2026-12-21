@@ -1,0 +1,362 @@
+import { describe, expect, it, vi } from 'vitest';
+// @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
+import { readFileSync } from 'node:fs';
+import {
+  DataTexture,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  NoColorSpace,
+  ShaderChunk,
+  ShaderLib,
+  SRGBColorSpace,
+  type IUniform,
+  type Texture,
+} from 'three';
+import { MATERIAL_FAMILIES } from '../art/manifest';
+import { placeholderColor } from '../scene/materials';
+import { ArtMaterialLibrary } from './artMaterialLibrary';
+import { createPbrMaterial, pbrDetailLayer } from './createPbrMaterial';
+import {
+  DETAIL_FADE,
+  DETAIL_HOOK_CHUNKS,
+  MACRO_NORMAL_SAMPLE,
+  PACKED_NORMAL_FLAG,
+  applyDetailHooks,
+  detailLayerOf,
+} from './detailShader';
+import {
+  configureArtTexture,
+  isPackedNormalKtx2,
+  ktx2KeyValues,
+  type TextureKind,
+  type TextureSource,
+} from './ktx2';
+import {
+  FAMILY_PHYSICS,
+  MATERIAL_OVERRIDES,
+  detailRepeats,
+  needsPhysical,
+  resolveMaterialDef,
+  tilingFor,
+} from './materialDef';
+import { neutralRoughness, noiseDetailNormal } from './procedural';
+import { parseTextureIndex, sharedTextureUrl, type TextureIndex } from './textureIndex';
+
+const ROOT = new URL('../../../', import.meta.url).pathname;
+
+/** The committed P64 index, as the browser fetches it. */
+const INDEX: TextureIndex = parseTextureIndex(
+  JSON.parse(readFileSync(`${ROOT}public/maps/shared/textures/index.json`, 'utf8')),
+);
+
+/** A texture source that answers with DataTextures, or fails URLs matching `fail`. */
+function fakeSource(fail: RegExp | null = null): TextureSource & {
+  calls: string[];
+  textures: Texture[];
+} {
+  const calls: string[] = [];
+  const textures: Texture[] = [];
+  return {
+    calls,
+    textures,
+    async load(url: string, kind: TextureKind) {
+      calls.push(url);
+      await Promise.resolve();
+      if (fail?.test(url)) throw new Error(`404 ${url}`);
+      const tex = new DataTexture(new Uint8Array(4), 1, 1);
+      tex.name = url;
+      configureArtTexture(tex, kind, 4);
+      if (kind === 'normal') tex.userData[PACKED_NORMAL_FLAG] = true;
+      textures.push(tex);
+      return tex;
+    },
+    dispose: vi.fn(),
+  };
+}
+
+describe('material definitions', () => {
+  it('resolves by family, with the exact id taking precedence', () => {
+    const washer = resolveMaterialDef('enamel-washer', { index: INDEX });
+    expect(washer.family).toBe('enamel');
+    expect(washer.roughness).toEqual(FAMILY_PHYSICS.enamel!.roughness);
+    expect(washer.clearcoat).toBe(1);
+    expect(washer.set).toBe('painted-metal-004');
+
+    const lid = resolveMaterialDef('enamel-lid', { index: INDEX });
+    expect(lid.family).toBe('enamel');
+    expect(lid.roughness).toEqual(MATERIAL_OVERRIDES['enamel-lid']!.roughness);
+    expect(lid.clearcoat).toBe(1); // family fields the override does not name are kept
+    expect(lid.set).toBe(washer.set);
+
+    // A caller's override beats the built-in one, a manifest ref beats the index.
+    const custom = resolveMaterialDef('enamel-lid', {
+      index: INDEX,
+      overrides: { 'enamel-lid': { roughness: [0.5, 0.5] } },
+      ref: { set: 'metal-027', tiling: 12, detail: { set: 'detail/steel', tiling: 1 } },
+    });
+    expect(custom.roughness).toEqual([0.5, 0.5]);
+    expect(custom.set).toBe('metal-027');
+    expect(custom.tiling).toBe(12);
+    expect(custom.detailSet).toBe('detail/steel');
+    expect(custom.detailTiling).toBe(1);
+  });
+
+  it('has a physics row for every family in the contract', () => {
+    for (const family of MATERIAL_FAMILIES) {
+      expect(FAMILY_PHYSICS[family], family).toBeDefined();
+      expect(INDEX.families[family], `${family} set`).toBeDefined();
+      expect(INDEX.detail[family], `${family} detail`).toBeDefined();
+    }
+  });
+
+  it('falls back to a texture-less placeholder for an unknown family or no index', () => {
+    const odd = resolveMaterialDef('unobtainium-plate', { index: INDEX });
+    expect(odd.set).toBeNull();
+    expect(odd.detailSet).toBeNull();
+    expect(odd.color).toBe(placeholderColor('unobtainium-plate'));
+    const noIndex = resolveMaterialDef('wood-shelf', { index: null });
+    expect(noIndex.set).toBeNull();
+    expect(noIndex.family).toBe('wood');
+    expect(noIndex.tiling).toBe(40);
+    // A ref naming a set the index does not have is dropped, not trusted.
+    const ghost = resolveMaterialDef('wood-shelf', {
+      index: INDEX,
+      ref: { set: 'nope', tiling: 5 },
+    });
+    expect(ghost.set).toBeNull();
+  });
+
+  it('tiles in real meters × scale: a 0.6 m tile at 40 repeats every 24 m', () => {
+    expect(tilingFor(0.6, 40)).toBe(24);
+    expect(tilingFor(0.6)).toBe(24);
+    const floor = resolveMaterialDef('floor-concrete', { index: INDEX });
+    expect(INDEX.sets[floor.set!]!.tileMeters).toBe(0.6);
+    expect(floor.tiling).toBe(24);
+    expect(detailRepeats(floor)).toBeCloseTo(24 / FAMILY_PHYSICS.floor!.detailTiling);
+    const sixty = resolveMaterialDef('floor-concrete', { index: INDEX, scale: 60 });
+    expect(sixty.tiling).toBe(36);
+  });
+
+  it('picks the physical model for enamel, fabric and glass but not wood', () => {
+    expect(needsPhysical(resolveMaterialDef('enamel-washer'))).toBe(true);
+    expect(needsPhysical(resolveMaterialDef('fabric-towel'))).toBe(true);
+    expect(needsPhysical(resolveMaterialDef('glass-window'))).toBe(true);
+    expect(needsPhysical(resolveMaterialDef('wood-shelf'))).toBe(false);
+  });
+});
+
+describe('detail shader hooks', () => {
+  it('replaces named chunks that three.js still ships', () => {
+    for (const name of DETAIL_HOOK_CHUNKS) {
+      expect((ShaderChunk as Record<string, string>)[name], name).toBeTypeOf('string');
+      expect(ShaderLib.physical.fragmentShader).toContain(`#include <${name}>`);
+    }
+    // The two lines we edit inside the roughness and metalness chunks.
+    expect(ShaderChunk.roughnessmap_fragment).toContain('roughnessFactor *= texelRoughness.g;');
+    expect(ShaderChunk.metalnessmap_fragment).toContain('metalnessFactor *= texelMetalness.b;');
+    expect(ShaderChunk.normal_fragment_maps).toContain(MACRO_NORMAL_SAMPLE);
+  });
+
+  it('writes the detail layer into the physical fragment shader', () => {
+    const material = createPbrMaterial(resolveMaterialDef('fabric-towel', { index: INDEX }), {
+      detailNormal: noiseDetailNormal(8),
+      detailRough: neutralRoughness(),
+    });
+    const layer = detailLayerOf(material)!;
+    const shader = {
+      vertexShader: ShaderLib.physical.vertexShader,
+      fragmentShader: ShaderLib.physical.fragmentShader,
+      uniforms: {} as Record<string, IUniform>,
+    };
+    applyDetailHooks(shader, layer.uniforms);
+    const frag = shader.fragmentShader;
+    for (const name of DETAIL_HOOK_CHUNKS) expect(frag).not.toContain(`#include <${name}>`);
+    expect(frag).toContain('uniform sampler2D utDetailNormalMap;');
+    expect(frag).toContain('utDetailFrame( - vViewPosition, normal, utUv )');
+    expect(frag).toContain('mix( utRoughnessRange.x, utRoughnessRange.y, texelRoughness.g )');
+    expect(frag).toContain('mix( utMetalnessRange.x, utMetalnessRange.y, texelMetalness.b )');
+    expect(frag).not.toContain('roughnessFactor *= texelRoughness.g;');
+    expect(frag).toContain('smoothstep( utDetailFade.x, utDetailFade.y, d )');
+    // Both normal maps go through the packed/unpacked reader; the plain three.js read is gone.
+    expect(frag).not.toContain(MACRO_NORMAL_SAMPLE);
+    expect(frag).toContain(
+      'utUnpackNormal( texture2D( normalMap, vNormalMapUv ), utMacroNormalPacked )',
+    );
+    expect(frag).toContain(
+      'utUnpackNormal( texture2D( utDetailNormalMap, utUv ), utDetailNormalPacked )',
+    );
+    expect(layer.uniforms.utMacroNormalPacked.value).toBe(0);
+    expect(layer.uniforms.utDetailNormalPacked.value).toBe(0); // the noise map is plain RGB
+    expect(shader.uniforms.utDetailStrength).toBe(layer.uniforms.utDetailStrength);
+    expect(layer.uniforms.utDetailFade.value.x).toBe(DETAIL_FADE.near);
+    expect(layer.uniforms.utDetailFade.value.y).toBe(DETAIL_FADE.far);
+    expect(layer.uniforms.utDetailRepeats.value).toBeCloseTo(
+      FAMILY_PHYSICS.fabric!.detailTiling > 0
+        ? (INDEX.sets['fabric-087']!.tileMeters * 40) / FAMILY_PHYSICS.fabric!.detailTiling
+        : 0,
+    );
+    expect(material.defines).toMatchObject({ USE_UV: '' });
+    expect(material.customProgramCacheKey()).toMatch(/^ut-detail-/);
+  });
+
+  it('builds a physical material with sheen for fabric and a standard one for wood', () => {
+    const detail = { detailNormal: noiseDetailNormal(8), detailRough: neutralRoughness() };
+    const towel = createPbrMaterial(resolveMaterialDef('fabric-towel'), detail);
+    expect(towel).toBeInstanceOf(MeshPhysicalMaterial);
+    expect((towel as MeshPhysicalMaterial).sheen).toBeGreaterThan(0);
+    expect((towel as MeshPhysicalMaterial).sheenColor.getHex()).toBe(0xffffff);
+    const shelf = createPbrMaterial(resolveMaterialDef('wood-shelf'), detail);
+    expect(shelf).toBeInstanceOf(MeshStandardMaterial);
+    expect(shelf).not.toBeInstanceOf(MeshPhysicalMaterial);
+    expect(shelf.roughness).toBeCloseTo((0.35 + 0.8) / 2);
+    const washer = createPbrMaterial(resolveMaterialDef('enamel-washer'), detail);
+    expect((washer as MeshPhysicalMaterial).clearcoat).toBe(1);
+    const glass = createPbrMaterial(resolveMaterialDef('glass-window'), detail);
+    expect((glass as MeshPhysicalMaterial).transmission).toBeGreaterThan(0.9);
+    const on = pbrDetailLayer(towel);
+    expect(on.enabled).toBe(true);
+    on.setEnabled(false);
+    expect(on.uniforms.utDetailOn.value).toBe(0);
+  });
+});
+
+describe('ArtMaterialLibrary', () => {
+  it('loads the shared set and detail maps, sharing textures across a family', async () => {
+    const source = fakeSource();
+    const warn = vi.fn();
+    const lib = new ArtMaterialLibrary({ textures: source, index: INDEX, warn });
+    const washer = lib.get('enamel-washer');
+    const lid = lib.get('enamel-lid');
+    expect(lib.isFallback('enamel-washer')).toBe(true); // before the textures arrive
+    expect(washer.map).toBeNull();
+    await lib.ready();
+    expect(lib.isFallback('enamel-washer')).toBe(false);
+    expect(lib.isDetailFallback('enamel-washer')).toBe(false);
+    expect(washer.map?.name).toBe(sharedTextureUrl('painted-metal-004/albedo.ktx2'));
+    expect(washer.map?.colorSpace).toBe(SRGBColorSpace);
+    expect(washer.normalMap?.colorSpace).toBe(NoColorSpace);
+    expect(washer.roughnessMap).toBe(washer.metalnessMap);
+    expect(washer.aoMap).toBe(washer.roughnessMap);
+    // The KTX2 normals are two-channel; the shader is told so for both layers.
+    expect(pbrDetailLayer(washer).uniforms.utMacroNormalPacked.value).toBe(1);
+    expect(pbrDetailLayer(washer).uniforms.utDetailNormalPacked.value).toBe(1);
+    // Same family: the set and the detail maps are loaded once and shared.
+    expect(lid.map).toBe(washer.map);
+    expect(pbrDetailLayer(lid).uniforms.utDetailNormalMap.value).toBe(
+      pbrDetailLayer(washer).uniforms.utDetailNormalMap.value,
+    );
+    expect(source.calls).toHaveLength(5); // albedo, normal, orm, detail normal, detail rough
+    expect(lib.textureCount).toBe(5 + 2);
+    expect(warn).not.toHaveBeenCalled();
+    expect(lib.get('enamel-washer')).toBe(washer); // cached
+    expect(lib.size).toBe(2);
+  });
+
+  it('falls back to the procedural material when the set is missing or fails', async () => {
+    const source = fakeSource(/wood-099/);
+    const warn = vi.fn();
+    const lib = new ArtMaterialLibrary({ textures: source, index: INDEX, warn });
+    const shelf = await lib.load('wood-shelf');
+    expect(lib.isFallback('wood-shelf')).toBe(true);
+    expect(shelf.map).toBeNull();
+    expect(shelf.color.getHex()).toBe(placeholderColor('wood-shelf'));
+    // The family's detail maps still loaded; the noise is the fallback only for them.
+    expect(lib.isDetailFallback('wood-shelf')).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toContain('wood-shelf');
+    // A second id of the family warns about itself, not twice about the first.
+    await lib.load('wood-table');
+    expect(warn).toHaveBeenCalledTimes(2);
+
+    // No index at all: everything is the fallback, nothing is fetched.
+    const dark = new ArtMaterialLibrary({ textures: fakeSource(), index: null, warn: vi.fn() });
+    const m = await dark.load('tile-6x6-white');
+    expect(dark.isFallback('tile-6x6-white')).toBe(true);
+    expect(dark.isDetailFallback('tile-6x6-white')).toBe(true);
+    expect(m.color.getHex()).toBe(placeholderColor('tile-6x6-white'));
+    expect(pbrDetailLayer(m).uniforms.utDetailNormalMap.value.name).toBe('ut-noise-detail-normal');
+  });
+
+  it('turns the detail layer on and off for every material', async () => {
+    const lib = new ArtMaterialLibrary({ textures: fakeSource(), index: INDEX, warn: vi.fn() });
+    const a = lib.get('fabric-towel');
+    lib.setDetailEnabled(false);
+    const b = lib.get('steel-drain'); // created after the switch
+    expect(pbrDetailLayer(a).enabled).toBe(false);
+    expect(pbrDetailLayer(b).enabled).toBe(false);
+    lib.setDetailEnabled(true);
+    expect(pbrDetailLayer(a).enabled).toBe(true);
+    expect(pbrDetailLayer(b).enabled).toBe(true);
+  });
+
+  it('dispose releases every material and texture', async () => {
+    const source = fakeSource();
+    const lib = new ArtMaterialLibrary({ textures: source, index: INDEX, warn: vi.fn() });
+    const ids = ['floor-concrete', 'enamel-washer', 'fabric-towel', 'steel-drain'];
+    const materials = ids.map((id) => lib.get(id));
+    await lib.ready();
+    const disposedMaterials = vi.fn();
+    for (const m of materials) m.addEventListener('dispose', disposedMaterials);
+    const disposedTextures = vi.fn();
+    // Every loaded file plus the library's own noise detail normal and neutral roughness.
+    const noise = pbrDetailLayer(lib.get('tile-6x6-white')).uniforms.utDetailNormalMap.value;
+    const neutral = pbrDetailLayer(lib.get('tile-6x6-white')).uniforms.utDetailRoughMap.value;
+    expect(noise.name).toBe('ut-noise-detail-normal');
+    expect(neutral.name).toBe('ut-neutral-roughness');
+    const owned = [...source.textures, noise, neutral];
+    for (const t of owned) t.addEventListener('dispose', disposedTextures);
+    expect(lib.textureCount).toBe(owned.length);
+    lib.dispose();
+    expect(disposedMaterials).toHaveBeenCalledTimes(ids.length);
+    expect(disposedTextures).toHaveBeenCalledTimes(owned.length);
+    expect(source.dispose).toHaveBeenCalledTimes(1);
+    expect(lib.size).toBe(0);
+    expect(() => lib.get('wood-shelf')).toThrow(/disposed/);
+  });
+
+  it('disposes textures that finish loading after dispose', async () => {
+    const releases: ((t: Texture) => void)[] = [];
+    const onDispose = vi.fn();
+    const source: TextureSource = {
+      load: () => new Promise<Texture>((resolve) => releases.push(resolve)),
+      dispose: vi.fn(),
+    };
+    const lib = new ArtMaterialLibrary({ textures: source, index: INDEX, warn: vi.fn() });
+    const pending = lib.load('paper-label');
+    expect(releases).toHaveLength(5); // albedo, normal, orm, detail normal, detail rough
+    lib.dispose();
+    for (const release of releases) {
+      const late = new DataTexture(new Uint8Array(4), 1, 1);
+      late.addEventListener('dispose', onDispose);
+      release(late);
+    }
+    await pending;
+    expect(onDispose).toHaveBeenCalledTimes(5);
+  });
+});
+
+describe('KTX2 metadata', () => {
+  const file = (rel: string): ArrayBuffer => {
+    const buf = readFileSync(`${ROOT}public/maps/shared/textures/${rel}`) as Uint8Array;
+    return buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer;
+  };
+
+  it('reads the writer parameters of the committed files', () => {
+    const kv = ktx2KeyValues(file('fabric-087/albedo.ktx2'));
+    expect(kv.get('KTXwriter')).toMatch(/^toktx/);
+    expect(kv.get('KTXwriterScParams')).toContain('--encode etc1s');
+    expect(ktx2KeyValues(new ArrayBuffer(16)).size).toBe(0);
+  });
+
+  it('flags every shared normal map as packed and nothing else', () => {
+    for (const [name, set] of Object.entries(INDEX.sets)) {
+      expect(isPackedNormalKtx2(file(set.files.normal)), `${name} normal`).toBe(true);
+      expect(isPackedNormalKtx2(file(set.files.albedo)), `${name} albedo`).toBe(false);
+      expect(isPackedNormalKtx2(file(set.files.orm)), `${name} orm`).toBe(false);
+    }
+    for (const [family, detail] of Object.entries(INDEX.detail)) {
+      expect(isPackedNormalKtx2(file(detail.normal)), `${family} detail normal`).toBe(true);
+      expect(isPackedNormalKtx2(file(detail.rough)), `${family} detail rough`).toBe(false);
+    }
+  });
+});

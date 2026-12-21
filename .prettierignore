@@ -5,3 +5,5 @@ docs/DESIGN.md
 docs/BACKLOG.md
 README.md
 .github/
+# Third-party Basis Universal transcoder copied from three.js (P65).
+public/basis/

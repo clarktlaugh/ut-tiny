@@ -1,0 +1,350 @@
+/**
+ * Material definitions for the realistic art layer (P65, docs/ART.md section
+ * 12, docs/DESIGN.md §8.3 "Realistic look pipeline").
+ *
+ * A `MaterialDef` says which shared texture set a `MaterialId` draws, how it
+ * tiles in game meters, and the physical model of its family: roughness and
+ * metalness ranges that the ORM texture is remapped into, clearcoat for
+ * appliance enamel and gloss paint, sheen for fabric, transmission for glass
+ * and water, and the tiling detail layer (`detailShader.ts`) that keeps a
+ * surface crisp at 0.5 m when the macro texture covers tens of game meters.
+ *
+ * Resolution order (`resolveMaterialDef`): the exact id, then the family
+ * (`docs/ART.md` section 4), then a flat placeholder. No three.js here, so the
+ * tables and the tiling math run in plain vitest.
+ */
+import type { MaterialId } from '../../sim/types';
+import { MATERIAL_FAMILIES, materialFamily, type ArtMaterialRef } from '../art/manifest';
+import { placeholderColor } from '../scene/materials';
+import type { TextureIndex } from './textureIndex';
+
+/** `MapDef.scale` for every map so far: 1 m real = 40 m in game. */
+export const DEFAULT_ART_SCALE = 40;
+
+/** Inclusive `[min, max]`; a texture channel in 0..1 is remapped into it. */
+export type Range = readonly [number, number];
+
+/** Everything a family shares; an exact id may override any field. */
+export interface MaterialPhysics {
+  /** Roughness range the ORM green channel maps into (flat `mid` without a texture). */
+  roughness: Range;
+  /** Metalness range the ORM blue channel maps into; `[0, 0]` for dielectrics. */
+  metalness: Range;
+  /** `MeshPhysicalMaterial.clearcoat` (0 = none). */
+  clearcoat: number;
+  clearcoatRoughness: number;
+  /** `MeshPhysicalMaterial.sheen` (0 = none); the sheen color is the albedo tint. */
+  sheen: number;
+  sheenRoughness: number;
+  /** `MeshPhysicalMaterial.transmission` (0 = opaque). */
+  transmission: number;
+  /** Index of refraction, used with transmission. */
+  ior: number;
+  /** Volume thickness (game meters) for the transmission's absorption. */
+  thickness: number;
+  /** Default detail tiling, game meters per repeat of the detail maps. */
+  detailTiling: number;
+  /** Strength of the detail normal at full fade (0..1+). */
+  detailStrength: number;
+  /** How much the detail roughness map moves roughness (± this × 0.5). */
+  detailRoughness: number;
+  /**
+   * sRGB color applied to the albedo: multiplied in (`multiply`), or, in
+   * `recolor` mode, the albedo's luminance × `tintGain` × this color, which
+   * turns one photo set into variants (a cream towel, a blue shirt, white
+   * appliance enamel from a red painted-metal scan). White by default.
+   */
+  tint: number;
+  tintMode: 'multiply' | 'recolor';
+  /** Luminance gain in `recolor` mode (a dark source needs > 1); clamped to 1 in the shader. */
+  tintGain: number;
+  /**
+   * Borrow another family's detail maps (`detail/<family>`), for a family whose
+   * own P64 detail map does not read at 0.5 m (the tile sets' is a miniature grout grid).
+   */
+  detailFamily?: string;
+}
+
+/** A fully resolved material: textures and physics for one `MaterialId`. */
+export interface MaterialDef extends MaterialPhysics {
+  id: MaterialId;
+  family: string;
+  /**
+   * Shared texture set under `/maps/shared/textures/`, or `null` when the
+   * library should use the procedural fallback (flat `color` + noise detail).
+   */
+  set: string | null;
+  /** Game meters per repeat of the macro set: real tile size × `MapDef.scale`. */
+  tiling: number;
+  /** Detail set name (`detail/<family>`), `null` for the procedural noise detail only. */
+  detailSet: string | null;
+  /** Flat sRGB color for the fallback and the tint base. */
+  color: number;
+}
+
+const STANDARD: MaterialPhysics = {
+  roughness: [0.5, 0.95],
+  metalness: [0, 0],
+  clearcoat: 0,
+  clearcoatRoughness: 0,
+  sheen: 0,
+  sheenRoughness: 0.5,
+  transmission: 0,
+  ior: 1.5,
+  thickness: 0,
+  detailTiling: 2.5,
+  detailStrength: 0.5,
+  detailRoughness: 0.25,
+  tint: 0xffffff,
+  tintMode: 'multiply',
+  tintGain: 1,
+};
+
+/**
+ * The physical model per family (docs/ART.md section 4, "Physical model"
+ * column). Detail tiling is in game meters: at 40× a 2.5 m repeat is 6 cm of
+ * real surface, so grain and weave read at the 0.5 m acceptance distance and
+ * the pattern never shows from across the room (the fade removes it anyway).
+ */
+export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
+  // The tile sets' own detail maps are high-passed grout grids; glaze grain from porcelain instead.
+  floor: {
+    ...STANDARD,
+    roughness: [0.35, 0.8],
+    detailTiling: 2.5,
+    detailStrength: 0.5,
+    detailFamily: 'porcelain',
+  },
+  tile: {
+    ...STANDARD,
+    roughness: [0.15, 0.6],
+    detailTiling: 2.5,
+    detailStrength: 0.4,
+    detailFamily: 'porcelain',
+  },
+  concrete: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 3, detailStrength: 1.0 },
+  wall: { ...STANDARD, roughness: [0.5, 0.95], detailTiling: 3, detailStrength: 0.7 },
+  drywall: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 3, detailStrength: 0.7 },
+  ceiling: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 3, detailStrength: 0.7 },
+  enamel: {
+    ...STANDARD,
+    roughness: [0.12, 0.4],
+    clearcoat: 1,
+    clearcoatRoughness: 0.08,
+    detailTiling: 2.5,
+    detailStrength: 0.25,
+    detailRoughness: 0.15,
+    // PaintedMetal004 is a red paint scan: keep its wear, recolor it appliance white.
+    tint: 0xf3f1ea,
+    tintMode: 'recolor',
+    tintGain: 4,
+  },
+  metal: {
+    ...STANDARD,
+    roughness: [0.3, 0.7],
+    metalness: [0.6, 1],
+    detailTiling: 2,
+    detailStrength: 0.5,
+  },
+  chrome: {
+    ...STANDARD,
+    roughness: [0.05, 0.25],
+    metalness: [0.9, 1],
+    detailTiling: 2,
+    detailStrength: 0.15,
+    detailRoughness: 0.1,
+  },
+  steel: {
+    ...STANDARD,
+    roughness: [0.25, 0.55],
+    metalness: [0.8, 1],
+    detailTiling: 1.5,
+    detailStrength: 0.8,
+    detailRoughness: 0.35,
+    // Metal046B scans dark; stainless and galvanised steel sit at mid grey.
+    tint: 0xb4b8bc,
+    tintMode: 'recolor',
+    tintGain: 12,
+  },
+  wood: { ...STANDARD, roughness: [0.35, 0.8], detailTiling: 2, detailStrength: 1.5 },
+  plastic: {
+    ...STANDARD,
+    roughness: [0.25, 0.6],
+    sheen: 0.15,
+    sheenRoughness: 0.6,
+    detailTiling: 2,
+    detailStrength: 0.5,
+  },
+  fabric: {
+    ...STANDARD,
+    roughness: [0.7, 1.0],
+    sheen: 0.6,
+    sheenRoughness: 0.5,
+    detailTiling: 1.2,
+    detailStrength: 0.6,
+    detailRoughness: 0.3,
+  },
+  cardboard: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 2, detailStrength: 0.9 },
+  rubber: { ...STANDARD, roughness: [0.5, 0.9], detailTiling: 1.5, detailStrength: 0.8 },
+  glass: {
+    ...STANDARD,
+    roughness: [0.0, 0.1],
+    transmission: 0.95,
+    ior: 1.5,
+    thickness: 0.2,
+    detailTiling: 4,
+    detailStrength: 0.1,
+    detailRoughness: 0.1,
+  },
+  water: {
+    ...STANDARD,
+    roughness: [0.02, 0.15],
+    transmission: 0.9,
+    ior: 1.33,
+    thickness: 2,
+    detailTiling: 6,
+    detailStrength: 0.6,
+    detailRoughness: 0.1,
+    tint: 0xbfe0ea,
+  },
+  porcelain: {
+    ...STANDARD,
+    roughness: [0.1, 0.35],
+    clearcoat: 0.8,
+    clearcoatRoughness: 0.1,
+    detailTiling: 3,
+    detailStrength: 0.2,
+    detailRoughness: 0.1,
+  },
+  paper: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 1.5, detailStrength: 0.8 },
+};
+
+/**
+ * Per-id overrides for the laundry room: ids whose look differs from their
+ * family default. Everything else takes the family row.
+ */
+export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhysics>>> = {
+  // The washer lid and dryer door are the glossiest enamel in the room.
+  'enamel-lid': { roughness: [0.08, 0.3] },
+  'enamel-door': { roughness: [0.08, 0.3] },
+  // Painted steel (Metal027 scans near black): brackets and legs stay black paint; the
+  // vent, pipe and hose are galvanised or braided grey; the iron's sole is polished.
+  'metal-bracket': { roughness: [0.45, 0.8] },
+  'metal-leg': { roughness: [0.45, 0.8] },
+  'metal-vent': { tint: 0xaab0b5, tintMode: 'recolor', tintGain: 14, roughness: [0.35, 0.65] },
+  'metal-pipe': { tint: 0x9ea3a8, tintMode: 'recolor', tintGain: 14 },
+  'metal-hose': { tint: 0x8e9398, tintMode: 'recolor', tintGain: 14, roughness: [0.4, 0.75] },
+  'metal-iron': {
+    roughness: [0.15, 0.45],
+    metalness: [0.85, 1],
+    tint: 0xd0d4d8,
+    tintMode: 'recolor',
+    tintGain: 16,
+  },
+  // Fabric087 is a red weave: the pile of clothes stays red, everything else is recolored.
+  'fabric-towel': {
+    sheen: 0.8,
+    detailStrength: 0.7,
+    tint: 0xe6dcc6,
+    tintMode: 'recolor',
+    tintGain: 3.2,
+  },
+  'fabric-shirt': { tint: 0x6f8fc2, tintMode: 'recolor', tintGain: 3 },
+  'fabric-sock': { tint: 0xeeeeea, tintMode: 'recolor', tintGain: 3.2 },
+  'fabric-basket': {
+    sheen: 0.3,
+    roughness: [0.6, 0.9],
+    tint: 0xc9a86a,
+    tintMode: 'recolor',
+    tintGain: 3,
+  },
+  'fabric-ironing-board': { tint: 0xb9c6d4, tintMode: 'recolor', tintGain: 3 },
+  // Plastic010 is a neutral grey: bottles take their product colours.
+  'plastic-detergent': { tint: 0xe87a2c, tintMode: 'recolor', tintGain: 2 },
+  'plastic-bleach': { tint: 0xf1f1ee, tintMode: 'recolor', tintGain: 2 },
+  'wood-table': { roughness: [0.3, 0.7] },
+};
+
+/** Game meters per repeat for a real tile size at a map scale (0.6 m × 40 = 24 m). */
+export function tilingFor(tileMeters: number, scale: number = DEFAULT_ART_SCALE): number {
+  return tileMeters * scale;
+}
+
+/** UV repeats of the detail layer per repeat of the macro set. */
+export function detailRepeats(def: Pick<MaterialDef, 'tiling' | 'detailTiling'>): number {
+  return def.tiling / def.detailTiling;
+}
+
+/** The family of an id if it is a known one (docs/ART.md section 4), else `null`. */
+export function knownFamily(id: MaterialId): string | null {
+  const family = materialFamily(id.toLowerCase());
+  return (MATERIAL_FAMILIES as readonly string[]).includes(family) ? family : null;
+}
+
+export interface ResolveOptions {
+  /** Parsed `index.json` of the shared textures, or `null` when it is unavailable. */
+  index?: TextureIndex | null;
+  /** `MapDef.scale`. */
+  scale?: number;
+  /** The manifest's `materials` entry for this id (texture set and tiling), if any. */
+  ref?: ArtMaterialRef;
+  /** Extra exact-id overrides on top of `MATERIAL_OVERRIDES`. */
+  overrides?: Readonly<Record<MaterialId, Partial<MaterialPhysics>>>;
+}
+
+/**
+ * Resolve a `MaterialId` to a full definition: physics from the exact id then
+ * the family; textures from the manifest reference, else the family's default
+ * set in the texture index; tiling from the reference, else the set's real
+ * tile size × scale. An unknown family or a missing index yields a
+ * texture-less definition (`set: null`), which the library renders as the
+ * procedural fallback. Never throws.
+ */
+export function resolveMaterialDef(id: MaterialId, options: ResolveOptions = {}): MaterialDef {
+  const scale = options.scale ?? DEFAULT_ART_SCALE;
+  const family = knownFamily(id);
+  const base = (family && FAMILY_PHYSICS[family]) || STANDARD;
+  const physics: MaterialPhysics = {
+    ...base,
+    ...MATERIAL_OVERRIDES[id],
+    ...options.overrides?.[id],
+  };
+  const index = options.index ?? null;
+  const ref = options.ref;
+
+  let set: string | null = ref?.set ?? (family && index?.families[family]) ?? null;
+  if (set && index && !index.sets[set]) set = null;
+  const tileMeters = set && index ? index.sets[set]?.tileMeters : undefined;
+  const tiling = ref?.tiling ?? (tileMeters !== undefined ? tilingFor(tileMeters, scale) : scale);
+
+  const detailOwner = physics.detailFamily ?? family;
+  let detailSet: string | null = ref?.detail?.set ?? (detailOwner ? `detail/${detailOwner}` : null);
+  if (detailSet && index && !index.detail[detailFamily(detailSet)]) detailSet = null;
+  const detailTiling = ref?.detail?.tiling ?? physics.detailTiling;
+
+  return {
+    ...physics,
+    id,
+    family: family ?? materialFamily(id),
+    set,
+    tiling,
+    detailSet,
+    detailTiling,
+    color: placeholderColor(id),
+  };
+}
+
+/** `detail/<family>` → `<family>`; anything else is returned unchanged. */
+export function detailFamily(detailSet: string): string {
+  return detailSet.startsWith('detail/') ? detailSet.slice('detail/'.length) : detailSet;
+}
+
+/** Midpoint of a range, for the flat value a texture-less material uses. */
+export function rangeMid(range: Range): number {
+  return (range[0] + range[1]) / 2;
+}
+
+/** True when the definition needs `MeshPhysicalMaterial` (clearcoat, sheen or transmission). */
+export function needsPhysical(def: MaterialPhysics): boolean {
+  return def.clearcoat > 0 || def.sheen > 0 || def.transmission > 0;
+}

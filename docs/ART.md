@@ -50,7 +50,8 @@ MapDef (TypeScript) ──art:mapdef──▶ .cache/<map>.mapdef.json
   Linux `.deb` extracted without root). `source tools/art/env.sh` puts them on `PATH`.
 - `npm run art:fetch` (P63) downloads CC0 sources named in `tools/art/sources.json` (Poly
   Haven, ambientCG) with md5 checks and writes their licenses into the index.
-- `npm run art:textures` (P64) resizes, packs ORM and converts to KTX2.
+- `npm run art:textures` (P64) resizes, packs ORM and converts to KTX2; the material library
+  (P65, section 12) reads the result through `index.json`.
 - `npm run art:props -- <name>` (P66) runs one prop script (`washer`, `dryer`; section 11);
   `art:room` (P69) the shell; `art:scene` (P69, P74) the assembly with decals and scatter.
 - `npm run art:bake -- <map> --quality preview|production` (P70) bakes and packs.
@@ -59,7 +60,8 @@ MapDef (TypeScript) ──art:mapdef──▶ .cache/<map>.mapdef.json
 Iterate against renders, not against intuition: every Blender script can write a still
 (`--still <camera>`), and the `scene` and `materials` hub demos take `?camera=<name>` from
 `MapDef.cameras` so a screenshot of the game and a Cycles still of the same view can be put
-side by side.
+side by side (the `materials` bench has its own cameras: `gallery`, `wall`, `macro`,
+`macro-sphere`).
 
 ## 3. Units and conventions
 
@@ -151,11 +153,11 @@ public/maps/
       index.json                 set → files, source URL, license, real tile size (m)
       <set>/                     e.g. concrete-floor-01/
         albedo.ktx2              sRGB, ETC1S
-        normal.ktx2              linear, UASTC
+        normal.ktx2              linear, ETC1S in normal mode (RGB = X, A = Y; the shader rebuilds Z)
         orm.ktx2                 AO, roughness, metalness in R, G, B; linear, ETC1S
       detail/
-        <family>-normal.ktx2     1 k tiling detail normal, UASTC
-        <family>-rough.ktx2      1 k tiling detail roughness, ETC1S
+        <family>-normal.ktx2     512 tiling detail normal, ETC1S normal mode (same packing)
+        <family>-rough.ktx2      512 tiling detail roughness in R, ETC1S
   <map>/                         e.g. laundry/
     art.json                     the manifest (§7); MapDef.art.manifest points here
     scene.glb                    all static geometry, meshopt, slots by MaterialId, TEXCOORD_1 = Lightmap
@@ -184,19 +186,19 @@ From `docs/DESIGN.md` §12 and the no-LFS decision. The packer writes the measur
 into `art.json` (`budget`), and `tests/art/budget.test.ts` (P75) asserts them. The constants
 live in `ART_BUDGET` (`src/render/art/manifest.ts`).
 
-| Budget                   | Limit                                                                                                                                   |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Committed bundle per map | ≤ 40 MB (`public/maps/<map>/` without the `props/` and `room/` sources; §12 allows 60 MB lazy-loaded, the repository budget is tighter) |
-| Shared textures          | ≤ 8 MB for all of `public/maps/shared/`                                                                                                 |
-| Material textures        | 1 k by default; 2 k at most, for the floor and walls only                                                                               |
-| Detail maps              | 1 k                                                                                                                                     |
-| Lightmap atlas           | 2 k RGBM16; 4 k (the §12 figure) only if the committed bundle still fits                                                                |
-| Static draw calls        | ≤ 300 (merge by material in the pack step)                                                                                              |
-| Static triangles         | ≤ 400 k on the low preset, ≤ 1 M on high                                                                                                |
-| Per prop                 | ≤ 30 k triangles after meshopt (baskets, hoses and lines ≤ 60 k)                                                                        |
-| Room shell               | ≤ 40 k triangles                                                                                                                        |
-| Texture formats          | KTX2: UASTC (`--uastc_quality 2 --zcmp 18`) for normals and lightmaps, ETC1S for albedo and ORM, mipmaps on                             |
-| Frame time               | §12: 60 fps at 1080p on a 2020-era integrated GPU; 30 fps on a phone on the low preset                                                  |
+| Budget                   | Limit                                                                                                                                                                                                                                       |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Committed bundle per map | ≤ 40 MB (`public/maps/<map>/` without the `props/` and `room/` sources; §12 allows 60 MB lazy-loaded, the repository budget is tighter)                                                                                                     |
+| Shared textures          | ≤ 8 MB for all of `public/maps/shared/`                                                                                                                                                                                                     |
+| Material textures        | 1 k by default; 2 k at most, for the floor and walls only                                                                                                                                                                                   |
+| Detail maps              | 1 k                                                                                                                                                                                                                                         |
+| Lightmap atlas           | 2 k RGBM16; 4 k (the §12 figure) only if the committed bundle still fits                                                                                                                                                                    |
+| Static draw calls        | ≤ 300 (merge by material in the pack step)                                                                                                                                                                                                  |
+| Static triangles         | ≤ 400 k on the low preset, ≤ 1 M on high                                                                                                                                                                                                    |
+| Per prop                 | ≤ 30 k triangles after meshopt (baskets, hoses and lines ≤ 60 k)                                                                                                                                                                            |
+| Room shell               | ≤ 40 k triangles                                                                                                                                                                                                                            |
+| Texture formats          | KTX2, mipmaps on: ETC1S for albedo, ORM and detail roughness; ETC1S `--normal_mode` for normals (two-channel, section 12; UASTC `--uastc_quality 2 --zcmp 18` only when `ART_NORMAL_UASTC` is set, 1.1 MB per 1 k map); UASTC for lightmaps |
+| Frame time               | §12: 60 fps at 1080p on a 2020-era integrated GPU; 30 fps on a phone on the low preset                                                                                                                                                      |
 
 When a bundle is over budget, in this order: drop the atlas to 2 k, lower ETC1S quality on
 albedo, decimate props that are never seen within 5 m, then remove detail decals. Never trade
@@ -317,6 +319,8 @@ bulb's direct term is never baked. Record the exposure the stills needed as `exp
 | 2026-12-21 | meshopt, not Draco                                                                             | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
 | 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)   | One script per prop serves every map; tests compare the sidecar to the brushes without Blender             |
 | 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                             | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air          |
+| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)            | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture |
+| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)      | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files   |
 
 ## 11. The prop pattern (P66)
 
@@ -435,3 +439,85 @@ Decisions the two machines made, for the next prop author:
   nobody can tell from a 0.4 m gap under a 34 m tower.
 - Rear hoses and cords run to the wall 0.15 m behind the machines (`_appliance.WALL_GAP`); they
   are render-only and cross the hose-tunnel slot high above the ribs.
+
+## 12. The material pattern (P65)
+
+`src/render/materials/` turns a `MaterialId` into a PBR material with the macro + detail
+layering of DESIGN §8.3. Every later material, map and prop goes through it; nothing textures
+anything by hand. The grey-box `MaterialLibrary` (`src/render/scene/materials.ts`) stays as the
+no-art fallback. The bench is the `materials` hub demo (`/demos/materials.html`).
+
+```
+MaterialId ─▶ resolveMaterialDef(id, { index, ref, scale }) ─▶ MaterialDef
+                 exact id (MATERIAL_OVERRIDES) ▸ family (FAMILY_PHYSICS) ▸ placeholder
+                 texture set: manifest ref ▸ index.families[family]; tiling: ref ▸ tileMeters × 40
+MaterialDef + textures ─▶ createPbrMaterial ─▶ MeshStandardMaterial | MeshPhysicalMaterial
+                 + attachDetailLayer (onBeforeCompile: detail normal/roughness, range remap)
+ArtMaterialLibrary.get(id)  sync: placeholder look now, KTX2 patched in when loaded
+ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
+```
+
+| Module                  | What it holds                                                                                                                                                                                                                                                              |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `materialDef.ts`        | `MaterialDef`: set, tiling (game meters per repeat), roughness and metalness **ranges**, clearcoat, sheen, transmission, ior, thickness, detail set, detail tiling, detail strength, tint. `FAMILY_PHYSICS` per family, `MATERIAL_OVERRIDES` per id, `resolveMaterialDef`. |
+| `detailShader.ts`       | The `onBeforeCompile` extension: replaces four named chunks by string (`DETAIL_HOOK_CHUNKS`), adds a second tiling normal + roughness layer faded from 5 m to 60 m (`DETAIL_FADE`), remaps ORM G and B into the ranges, unpacks two-channel normals.                       |
+| `createPbrMaterial.ts`  | `createPbrMaterial(def, textures)`, `applyPbrTextures` (macro set all-or-nothing), `pbrDetailLayer`.                                                                                                                                                                       |
+| `ktx2.ts`               | `Ktx2TextureSource`: `KTX2Loader` with the transcoder at `/basis/` (`public/basis/`), repeat wrap, anisotropy, sRGB for albedo only, `--normal_mode` detection from the KTX2 metadata; `TextureSource` is the seam the tests fake.                                         |
+| `textureIndex.ts`       | Parser for `public/maps/shared/textures/index.json` (sets, families, detail maps) and `fetchTextureIndex`, which answers `null` on failure.                                                                                                                                |
+| `procedural.ts`         | The fallback's noise detail normal and a neutral roughness texel, both `DataTexture`s.                                                                                                                                                                                     |
+| `artMaterialLibrary.ts` | Cache per id and per file, fallback on any missing or failed texture, `setDetailEnabled`, `dispose` releases every material and texture.                                                                                                                                   |
+
+**Rules the pattern keeps**
+
+1. **UV0 is in repeats of the macro set** (section 3). A surface spans `size / tiling` repeats,
+   with `tiling = tileMeters × MapDef.scale` (a 0.6 m tile is 24 m). Geometry builders scale
+   UVs; textures keep `repeat = 1`. The detail layer samples `UV0 × tiling / detailTiling`, so
+   detail tiling is a plain number of game meters per repeat (2.5 m = 6 cm of real surface).
+2. **Ranges, not factors.** The ORM green channel maps into `[roughness.min, roughness.max]`
+   and blue into the metalness range, so one photo set serves a dull bracket and a polished
+   iron sole with two rows of numbers. Without textures the material sits at the middle of
+   its ranges.
+3. **Only named chunks are replaced**: `normalmap_pars_fragment`, `roughnessmap_fragment`,
+   `metalnessmap_fragment`, `normal_fragment_maps`, each `#include <...>` swapped for the
+   original chunk text plus ours. `materials.test.ts` checks the chunks and the exact lines we
+   edit still exist, so a three.js upgrade fails a test instead of silently dropping the layer.
+4. **Normals are two-channel.** P64 packs every normal map with `toktx --normal_mode`
+   (RGB = X, A = Y). The KTX2 source flags such textures (`userData.packedNormal`, read from the
+   file's `KTXwriterScParams`) and the shader rebuilds Z per texture, so a plain RGB map (the
+   noise fallback, or a future UASTC pack without the flag) still reads correctly. Read a
+   packed map as RGB and you get the hard, blocky light/dark pattern the first bench shots had.
+5. **Never black.** A missing index, set or file leaves the placeholder colour (the grey-box
+   palette) plus the noise detail, logs one `console.warn` line per material and no error, so
+   the preview smoke check stays green and the map plays.
+6. **Physical model by family** (section 4): clearcoat for `enamel` and `porcelain`, sheen for
+   `fabric` (a little for `plastic`), transmission for `glass` and `water`; `MeshPhysicalMaterial`
+   only when one of those is non-zero, `MeshStandardMaterial` otherwise.
+7. **Variants by recolor, not by new scans.** `tintMode: 'recolor'` replaces the albedo with its
+   luminance × `tintGain` × `tint`, keeping the scan's wear and weave: appliance white from the
+   red `PaintedMetal004`, a cream towel, a blue shirt and a tan basket from the red `Fabric087`,
+   product colours on the grey `Plastic010` bottles, galvanised grey on the near-black
+   `Metal027` (gains of 12–16 for those). `multiply` (the default) multiplies the colour in.
+   A family may also borrow another family's detail maps (`detailFamily`): `floor` and `tile`
+   use `detail/porcelain`, because their own P64 detail maps are high-passed grout grids.
+
+**Adding a material**
+
+- A new id of an existing family (`plastic-cap`, `metal-exhaust`) needs nothing: it resolves to
+  the family row and the family's set. Add a row to `MATERIAL_OVERRIDES` only when its look
+  differs (the washer lid is glossier than the cabinet).
+- A new texture set: add it to `tools/art/sources.json`, run the P64 packer, and point the
+  map's manifest `materials[id].set` at it (or make it the family default in the index).
+- A new family is a contracts change (section 4): `MATERIAL_FAMILIES`, the placeholder
+  colours, `FAMILY_PHYSICS`, the index and this handbook, in one Fable packet.
+- A colour variant of an existing set (`fabric-apron`, `plastic-softener`): a row in
+  `MATERIAL_OVERRIDES` with `tint`, `tintMode: 'recolor'` and a `tintGain` that brings the
+  scan's luminance to the colour's brightness (check the sphere on the bench against its plane).
+- Check it on the bench: `?camera=macro&material=<id>` at 0.5 m with `DETAIL` on and off, the
+  `gallery` camera at 5 m, and `node src/demos/materials/capture.ts` for the screenshot set
+  (`src/demos/materials/screenshots/`, with `report.json`), which also fails if any material's
+  compiled shader lacks the hooks or fell back to the placeholder.
+
+**How P72 uses it.** `new ArtMaterialLibrary({ textures: new Ktx2TextureSource(renderer),
+index: await fetchTextureIndex(), scale: map.scale, refs: manifest.materials })`, then
+`library.get(slotName)` per GLB material slot, `lightMap` and `envMap` added by the loader,
+`await library.ready()` before `data-ready`. The library is the owner: `dispose()` on map unload.
