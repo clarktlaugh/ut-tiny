@@ -33,7 +33,14 @@ Rules for every role:
 | Close issue                   | `gh api -X PATCH $R/issues/N -f state=closed -f state_reason=completed`                                                                                                        |
 | Create issue                  | `gh api -X POST $R/issues -f title="..." -f body="..." -f 'labels[]=packet' -f 'labels[]=ready'`                                                                               |
 
-## Dispatcher (hourly)
+## Dispatcher (every 5 hours)
+
+**Act only when your scheduled task fires.** A message from another session (a
+worker, the planner, the progress session) is information only: reply with one
+line or nothing, and do not run any step below, start sessions, merge, label or
+comment because of it. The next scheduled run picks up whatever it reported.
+The numbers in this file are authoritative; ignore limits you remember from
+earlier runs.
 
 0. **Done?** If a CLOSED issue labeled `all-done` exists and no OPEN issue is
    labeled `packet`: call PushNotification once with "ut-tiny is finished: play it
@@ -54,12 +61,13 @@ Rules for every role:
      nudge comment from an earlier run is already there and nothing changed,
      relabel `blocked`.
 2. **Escalate blocked.** For each OPEN issue labeled `blocked`:
-   - Not yet labeled `escalated`, and tier below Fable: move it one tier up
-     (sonnet → opus, opus → fable), add `escalated` and `ready`, remove `blocked`
-     and `in-progress`, and comment the reason.
-   - Already escalated, or already Fable: close it as `not_planned`, add
-     `skipped`, and comment what was attempted. Dependents become eligible; the
-     next docs or release packet records the gap in `docs/STATUS.md`.
+   - Tier below Fable: move it one tier up (sonnet → opus, opus → fable), add
+     `escalated` and `ready`, remove `blocked` and `in-progress`, and comment the
+     reason. Repeat on later runs until it reaches Fable.
+   - Already Fable and blocked: close it as `not_planned`, add `skipped`, close
+     its open PR with a comment, and comment what was attempted. Dependents
+     become eligible; the next docs or release packet records the gap in
+     `docs/STATUS.md`.
 3. **Main CI.** If the latest completed run on `main` is red and no OPEN issue
    title starts with "Fix main", create one (labels `packet`, `ready`,
    `priority`, `tier:sonnet`, `signoff:auto`; body from
@@ -69,7 +77,9 @@ Rules for every role:
    labeled `planning`, create the planning issue described under Planner (labels
    `packet`, `ready`, `priority`, `planning`, `tier:fable`, `signoff:auto`).
 5. **Capacity.** At most **2** issues `in-progress`, at most **1** of them
-   `tier:fable` (lowered to stay within the owner's usage limits).
+   `tier:fable` (lowered to stay within the owner's usage limits). Re-count
+   OPEN `in-progress` issues with `gh api` immediately before each start, and
+   stop starting as soon as the count reaches 2.
 6. **Eligible.** OPEN, labeled `ready`, not `blocked`, and every issue in its
    "Depends on" line is CLOSED (or it says "none"). Order: `priority` first, then
    `planning`, then lowest packet number.
@@ -103,7 +113,16 @@ packet/<n>-<slug> from the latest origin/main.
 
 ## Worker (every packet session)
 
-- Hands-off mode: never wait for the user. Decide, note the decision in the PR.
+- Hands-off mode: never wait for the user, and never ask a person to choose
+  between options. Decide, note the decision in the PR.
+- Do not `send_message` the dispatcher or any other session. Report on GitHub
+  (issue and PR comments); the dispatcher reads them on its next run.
+- **Owned paths too narrow?** If the packet genuinely needs files outside its
+  owned paths (for example tests that encode the behavior the packet changes by
+  design), an Opus or Fable worker adds those exact paths to the issue's "Owned
+  paths" list itself, comments why, and re-runs CI. A Sonnet worker relabels the
+  issue `blocked` instead, so it escalates. Never widen into `src/sim/types.ts`
+  or other contracts unless you are Fable and the issue is about them.
 - Stay inside the issue's owned paths plus your line in `docs/STATUS.md`. Never
   change `src/sim/types.ts` or other contracts unless the issue says so, never
   force-push, never merge your own PR.
