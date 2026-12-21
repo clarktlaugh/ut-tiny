@@ -1,0 +1,388 @@
+{
+  "version": 1,
+  "sets": {
+    "tiles-107": {
+      "source": "ambientcg",
+      "sourceId": "Tiles107",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Tiles107",
+      "tileMeters": 0.6,
+      "size": 1024,
+      "families": ["floor"],
+      "files": {
+        "albedo": "tiles-107/albedo.ktx2",
+        "normal": "tiles-107/normal.ktx2",
+        "orm": "tiles-107/orm.ktx2"
+      },
+      "bytes": 159540
+    },
+    "tiles-141": {
+      "source": "ambientcg",
+      "sourceId": "Tiles141",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Tiles141",
+      "tileMeters": 0.3,
+      "size": 1024,
+      "families": ["tile"],
+      "files": {
+        "albedo": "tiles-141/albedo.ktx2",
+        "normal": "tiles-141/normal.ktx2",
+        "orm": "tiles-141/orm.ktx2"
+      },
+      "bytes": 347315
+    },
+    "concrete-034": {
+      "source": "ambientcg",
+      "sourceId": "Concrete034",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Concrete034",
+      "tileMeters": 1.5,
+      "size": 1024,
+      "families": ["concrete"],
+      "files": {
+        "albedo": "concrete-034/albedo.ktx2",
+        "normal": "concrete-034/normal.ktx2",
+        "orm": "concrete-034/orm.ktx2"
+      },
+      "bytes": 518595
+    },
+    "painted-plaster-017": {
+      "source": "ambientcg",
+      "sourceId": "PaintedPlaster017",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=PaintedPlaster017",
+      "tileMeters": 1,
+      "size": 1024,
+      "families": ["wall"],
+      "files": {
+        "albedo": "painted-plaster-017/albedo.ktx2",
+        "normal": "painted-plaster-017/normal.ktx2",
+        "orm": "painted-plaster-017/orm.ktx2"
+      },
+      "bytes": 530271
+    },
+    "plaster-007": {
+      "source": "ambientcg",
+      "sourceId": "Plaster007",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Plaster007",
+      "tileMeters": 1,
+      "size": 512,
+      "families": ["drywall"],
+      "files": {
+        "albedo": "plaster-007/albedo.ktx2",
+        "normal": "plaster-007/normal.ktx2",
+        "orm": "plaster-007/orm.ktx2"
+      },
+      "bytes": 169844
+    },
+    "office-ceiling-001": {
+      "source": "ambientcg",
+      "sourceId": "OfficeCeiling001",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=OfficeCeiling001",
+      "tileMeters": 0.6,
+      "size": 512,
+      "families": ["ceiling"],
+      "files": {
+        "albedo": "office-ceiling-001/albedo.ktx2",
+        "normal": "office-ceiling-001/normal.ktx2",
+        "orm": "office-ceiling-001/orm.ktx2"
+      },
+      "bytes": 132536
+    },
+    "painted-metal-004": {
+      "source": "ambientcg",
+      "sourceId": "PaintedMetal004",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=PaintedMetal004",
+      "tileMeters": 0.5,
+      "size": 1024,
+      "families": ["enamel"],
+      "files": {
+        "albedo": "painted-metal-004/albedo.ktx2",
+        "normal": "painted-metal-004/normal.ktx2",
+        "orm": "painted-metal-004/orm.ktx2"
+      },
+      "bytes": 501909
+    },
+    "metal-027": {
+      "source": "ambientcg",
+      "sourceId": "Metal027",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Metal027",
+      "tileMeters": 0.5,
+      "size": 1024,
+      "families": ["metal"],
+      "files": {
+        "albedo": "metal-027/albedo.ktx2",
+        "normal": "metal-027/normal.ktx2",
+        "orm": "metal-027/orm.ktx2"
+      },
+      "bytes": 540485
+    },
+    "metal-055-a": {
+      "source": "ambientcg",
+      "sourceId": "Metal055A",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Metal055A",
+      "tileMeters": 0.3,
+      "size": 512,
+      "families": ["chrome"],
+      "files": {
+        "albedo": "metal-055-a/albedo.ktx2",
+        "normal": "metal-055-a/normal.ktx2",
+        "orm": "metal-055-a/orm.ktx2"
+      },
+      "bytes": 96300
+    },
+    "metal-046-b": {
+      "source": "ambientcg",
+      "sourceId": "Metal046B",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Metal046B",
+      "tileMeters": 0.5,
+      "size": 512,
+      "families": ["steel"],
+      "files": {
+        "albedo": "metal-046-b/albedo.ktx2",
+        "normal": "metal-046-b/normal.ktx2",
+        "orm": "metal-046-b/orm.ktx2"
+      },
+      "bytes": 139124
+    },
+    "wood-099": {
+      "source": "ambientcg",
+      "sourceId": "Wood099",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Wood099",
+      "tileMeters": 0.6,
+      "size": 1024,
+      "families": ["wood"],
+      "files": {
+        "albedo": "wood-099/albedo.ktx2",
+        "normal": "wood-099/normal.ktx2",
+        "orm": "wood-099/orm.ktx2"
+      },
+      "bytes": 283510
+    },
+    "plastic-010": {
+      "source": "ambientcg",
+      "sourceId": "Plastic010",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Plastic010",
+      "tileMeters": 0.3,
+      "size": 512,
+      "families": ["plastic"],
+      "files": {
+        "albedo": "plastic-010/albedo.ktx2",
+        "normal": "plastic-010/normal.ktx2",
+        "orm": "plastic-010/orm.ktx2"
+      },
+      "bytes": 41083
+    },
+    "fabric-087": {
+      "source": "ambientcg",
+      "sourceId": "Fabric087",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Fabric087",
+      "tileMeters": 0.3,
+      "size": 1024,
+      "families": ["fabric"],
+      "files": {
+        "albedo": "fabric-087/albedo.ktx2",
+        "normal": "fabric-087/normal.ktx2",
+        "orm": "fabric-087/orm.ktx2"
+      },
+      "bytes": 634463
+    },
+    "cardboard-002": {
+      "source": "ambientcg",
+      "sourceId": "Cardboard002",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Cardboard002",
+      "tileMeters": 0.4,
+      "size": 512,
+      "families": ["cardboard"],
+      "files": {
+        "albedo": "cardboard-002/albedo.ktx2",
+        "normal": "cardboard-002/normal.ktx2",
+        "orm": "cardboard-002/orm.ktx2"
+      },
+      "bytes": 98043
+    },
+    "rubber-004": {
+      "source": "ambientcg",
+      "sourceId": "Rubber004",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Rubber004",
+      "tileMeters": 0.3,
+      "size": 512,
+      "families": ["rubber"],
+      "files": {
+        "albedo": "rubber-004/albedo.ktx2",
+        "normal": "rubber-004/normal.ktx2",
+        "orm": "rubber-004/orm.ktx2"
+      },
+      "bytes": 154853
+    },
+    "porcelain-001": {
+      "source": "ambientcg",
+      "sourceId": "Porcelain001",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Porcelain001",
+      "tileMeters": 0.5,
+      "size": 512,
+      "families": ["porcelain"],
+      "files": {
+        "albedo": "porcelain-001/albedo.ktx2",
+        "normal": "porcelain-001/normal.ktx2",
+        "orm": "porcelain-001/orm.ktx2"
+      },
+      "bytes": 20713
+    },
+    "paper-001": {
+      "source": "ambientcg",
+      "sourceId": "Paper001",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Paper001",
+      "tileMeters": 0.3,
+      "size": 512,
+      "families": ["paper"],
+      "files": {
+        "albedo": "paper-001/albedo.ktx2",
+        "normal": "paper-001/normal.ktx2",
+        "orm": "paper-001/orm.ktx2"
+      },
+      "bytes": 153200
+    },
+    "glass-clear": {
+      "source": "procedural",
+      "license": "CC0",
+      "url": "tools/art/textures/pack.ts",
+      "tileMeters": 1,
+      "size": 256,
+      "families": ["glass"],
+      "files": {
+        "albedo": "glass-clear/albedo.ktx2",
+        "normal": "glass-clear/normal.ktx2",
+        "orm": "glass-clear/orm.ktx2"
+      },
+      "bytes": 6615
+    },
+    "water-ripple": {
+      "source": "procedural",
+      "license": "CC0",
+      "url": "tools/art/textures/pack.ts",
+      "tileMeters": 1,
+      "size": 256,
+      "families": ["water"],
+      "files": {
+        "albedo": "water-ripple/albedo.ktx2",
+        "normal": "water-ripple/normal.ktx2",
+        "orm": "water-ripple/orm.ktx2"
+      },
+      "bytes": 16680
+    }
+  },
+  "families": {
+    "floor": "tiles-107",
+    "tile": "tiles-141",
+    "concrete": "concrete-034",
+    "wall": "painted-plaster-017",
+    "drywall": "plaster-007",
+    "ceiling": "office-ceiling-001",
+    "enamel": "painted-metal-004",
+    "metal": "metal-027",
+    "chrome": "metal-055-a",
+    "steel": "metal-046-b",
+    "wood": "wood-099",
+    "plastic": "plastic-010",
+    "fabric": "fabric-087",
+    "cardboard": "cardboard-002",
+    "rubber": "rubber-004",
+    "porcelain": "porcelain-001",
+    "paper": "paper-001",
+    "glass": "glass-clear",
+    "water": "water-ripple"
+  },
+  "detail": {
+    "floor": {
+      "normal": "detail/floor-normal.ktx2",
+      "rough": "detail/floor-rough.ktx2"
+    },
+    "tile": {
+      "normal": "detail/tile-normal.ktx2",
+      "rough": "detail/tile-rough.ktx2"
+    },
+    "concrete": {
+      "normal": "detail/concrete-normal.ktx2",
+      "rough": "detail/concrete-rough.ktx2"
+    },
+    "wall": {
+      "normal": "detail/wall-normal.ktx2",
+      "rough": "detail/wall-rough.ktx2"
+    },
+    "drywall": {
+      "normal": "detail/drywall-normal.ktx2",
+      "rough": "detail/drywall-rough.ktx2"
+    },
+    "ceiling": {
+      "normal": "detail/ceiling-normal.ktx2",
+      "rough": "detail/ceiling-rough.ktx2"
+    },
+    "enamel": {
+      "normal": "detail/enamel-normal.ktx2",
+      "rough": "detail/enamel-rough.ktx2"
+    },
+    "metal": {
+      "normal": "detail/metal-normal.ktx2",
+      "rough": "detail/metal-rough.ktx2"
+    },
+    "chrome": {
+      "normal": "detail/chrome-normal.ktx2",
+      "rough": "detail/chrome-rough.ktx2"
+    },
+    "steel": {
+      "normal": "detail/steel-normal.ktx2",
+      "rough": "detail/steel-rough.ktx2"
+    },
+    "wood": {
+      "normal": "detail/wood-normal.ktx2",
+      "rough": "detail/wood-rough.ktx2"
+    },
+    "plastic": {
+      "normal": "detail/plastic-normal.ktx2",
+      "rough": "detail/plastic-rough.ktx2"
+    },
+    "fabric": {
+      "normal": "detail/fabric-normal.ktx2",
+      "rough": "detail/fabric-rough.ktx2"
+    },
+    "cardboard": {
+      "normal": "detail/cardboard-normal.ktx2",
+      "rough": "detail/cardboard-rough.ktx2"
+    },
+    "rubber": {
+      "normal": "detail/rubber-normal.ktx2",
+      "rough": "detail/rubber-rough.ktx2"
+    },
+    "porcelain": {
+      "normal": "detail/porcelain-normal.ktx2",
+      "rough": "detail/porcelain-rough.ktx2"
+    },
+    "paper": {
+      "normal": "detail/paper-normal.ktx2",
+      "rough": "detail/paper-rough.ktx2"
+    },
+    "glass": {
+      "normal": "detail/glass-normal.ktx2",
+      "rough": "detail/glass-rough.ktx2"
+    },
+    "water": {
+      "normal": "detail/water-normal.ktx2",
+      "rough": "detail/water-rough.ktx2"
+    }
+  },
+  "detailBytes": 1914373
+}
