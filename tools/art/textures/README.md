@@ -1,6 +1,6 @@
 # CC0 texture packer (P64)
 
-`bash tools/art/textures/run.sh` (to become `npm run art:textures`; the `package.json` line is outside this packet's owned paths) rebuilds `public/maps/shared/textures/` (KTX2 sets, `detail/`, `index.json`).
+`npm run art:textures` (runs `bash tools/art/textures/run.sh`) rebuilds `public/maps/shared/textures/` (KTX2 sets, `detail/`, `index.json`).
 Prerequisites, once: `npm run art:setup`, `npm ci --prefix tools/art`, `npm run art:fetch -- --res 1k`.
 The script sources `tools/art/env.sh` itself. Re-running reproduces the directory byte for byte
 (single-threaded encoders, seeded noise, no timestamps); `--set <id>` repacks one set (no index rewrite).
