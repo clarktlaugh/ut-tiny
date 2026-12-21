@@ -25,12 +25,19 @@ import { applyPoseToCamera } from '../../../src/render/scene/debugCamera';
 import { placeholderColor } from '../../../src/render/scene/materials';
 import type { Vec3 } from '../../../src/sim/types';
 
-const PROPS = ['washer', 'dryer'];
-/** Brush materials each prop replaces (hidden once its GLB is up). */
+/** Brush materials each prop replaces (hidden once its GLB is up); the keys are the props loaded. */
 const HIDES: Record<string, string[]> = {
   washer: ['enamel-washer', 'enamel-lid'],
   dryer: ['enamel-dryer', 'enamel-door'],
+  shelf: ['wood-shelf', 'plastic-detergent', 'cardboard-sheets', 'plastic-bleach', 'metal-bracket'],
+  table: ['wood-table', 'metal-leg'],
+  basket: ['fabric-basket'],
+  ironing_board: ['fabric-ironing-board', 'metal-iron'],
 };
+const PROPS = Object.keys(HIDES);
+/** `metal-bracket` is also the right-wall catch ledges (P51), which no prop replaces yet. */
+const isHidden = (b: { material: string; position: Vec3 }): boolean =>
+  hidden.has(b.material) && !(b.material === 'metal-bracket' && Math.abs(b.position.x) > 21);
 
 interface PropReport {
   nodes: string[];
@@ -71,7 +78,7 @@ scene.add(fill);
 // Grey box without the machines, at placeholder colors, and without the ceiling.
 const hidden = new Set(Object.values(HIDES).flat());
 for (const brush of LAUNDRY_ROOM.brushes) {
-  if (hidden.has(brush.material) || brush.material === 'ceiling-drywall') continue;
+  if (isHidden(brush) || brush.material === 'ceiling-drywall') continue;
   const mesh = new Mesh(
     brushGeometry(brush),
     new MeshStandardMaterial({ color: placeholderColor(brush.material), roughness: 0.9 }),

@@ -144,3 +144,18 @@ def greybox(group: list[Brush], collection, origin=(0.0, 0.0, 0.0), name_prefix:
         obj["brush_index"] = b.index
         out.append(obj)
     return out
+
+
+def local_bounds(brush_or_group, origin):
+    """Bounds in Blender real meters (Z-up) relative to the game-space prop ``origin``.
+
+    Takes one ``Brush`` or a list (their union). Returns ``(lo, hi)`` as ``(x, y, z)`` tuples,
+    so a prop script can size a part straight from its brush: game ``+Z`` (toward the front
+    wall) is Blender ``-Y``.
+    """
+    group = brush_or_group if isinstance(brush_or_group, (list, tuple)) else [brush_or_group]
+    lo, hi = group_bounds(list(group))
+    s = units.SCALE
+    a = ((lo[0] - origin[0]) / s, -(hi[2] - origin[2]) / s, (lo[1] - origin[1]) / s)
+    b = ((hi[0] - origin[0]) / s, -(lo[2] - origin[2]) / s, (hi[1] - origin[1]) / s)
+    return a, b

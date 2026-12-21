@@ -46,6 +46,17 @@ def optimize_glb(path: Path) -> None:
         shutil.move(tmp, path)
 
 
+def _prettier_json(data: dict, print_width: int = 100) -> str:
+    """``json.dumps(indent=2)`` as Prettier prints it (``npm run format:check`` covers the
+    sidecars): the ``materials`` list goes on one line when that line fits ``print_width``."""
+    text = json.dumps(data, indent=2) + "\n"
+    expanded = '  "materials": ' + json.dumps(data["materials"], indent=2).replace("\n", "\n  ")
+    inline = '  "materials": ' + json.dumps(data["materials"])
+    if len(inline) + 1 <= print_width:
+        text = text.replace(expanded, inline)
+    return text
+
+
 def export_prop(name: str, objects: list, placement, out_dir, mapdef: dict | None = None,
                 scale: float = units.SCALE, tiles: dict[str, float] | None = None) -> dict:
     """Write ``<name>.glb`` and ``<name>.bounds.json`` for ``objects`` (one named part each).
@@ -105,6 +116,6 @@ def export_prop(name: str, objects: list, placement, out_dir, mapdef: dict | Non
         "glbBytes": os.path.getsize(glb),
         "generator": Path(sys.argv[sys.argv.index("--python") + 1]).name if "--python" in sys.argv else None,
     }
-    side.write_text(json.dumps(sidecar, indent=2) + "\n")
+    side.write_text(_prettier_json(sidecar))
     print(f"wrote {glb} ({sidecar['glbBytes']} bytes, {triangles} triangles) and {side.name}")
     return sidecar

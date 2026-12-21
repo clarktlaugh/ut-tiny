@@ -112,6 +112,46 @@ def loft(name, loops: list[list[Vector]], col, cap_start=False, cap_end=False, c
     return from_bmesh(name, bm, col)
 
 
+def sweep(name, path, profile, col, closed: bool = False, caps: bool = True,
+          up=(0.0, 0.0, 1.0)) -> bpy.types.Object:
+    """A 2D ``profile`` swept along a polyline ``path`` (rims, weavers, rails, strips).
+
+    ``profile`` is a list of ``(s, t)`` points, counter-clockwise: ``s`` runs along the
+    path's side vector (``tangent x up``, which points outward on a counter-clockwise
+    path in the XY plane) and ``t`` along ``up``. Tangents are central differences, so
+    corners are mitred: the side offset is stretched so both edges stay parallel to their
+    segments, and a sharp rectangle path keeps sharp, exact corners. ``caps`` closes the
+    ends of an open path.
+    """
+    pts = [Vector(p) for p in path]
+    n = len(pts)
+    upv = Vector(up).normalized()
+    bm = bmesh.new()
+    rings = []
+
+    def seg_side(a, b):
+        return (b - a).normalized().cross(upv).normalized()
+
+    for i, p in enumerate(pts):
+        prev = pts[i - 1] if (closed or i > 0) else None
+        nxt = pts[(i + 1) % n] if (closed or i < n - 1) else None
+        sides = [seg_side(a, b) for a, b in ((prev, p), (p, nxt)) if a is not None and b is not None]
+        side = sum(sides, Vector()).normalized()
+        miter = 1.0 / max(0.25, side.dot(sides[0]))
+        t = (nxt if nxt is not None else p) - (prev if prev is not None else p)
+        lift = side.cross(t.normalized()).normalized()
+        rings.append([bm.verts.new(p + side * (s * miter) + lift * h) for s, h in profile])
+    m = len(profile)
+    for a, b in zip(rings, rings[1:] + (rings[:1] if closed else [])):
+        for j in range(m):
+            bm.faces.new((a[j], a[(j + 1) % m], b[(j + 1) % m], b[j]))
+    if caps and not closed:
+        bm.faces.new(list(reversed(rings[0])))
+        bm.faces.new(rings[-1])
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return from_bmesh(name, bm, col)
+
+
 def tube(name, points: list, radius: float, col, sides: int = 8, resolution: int = 8,
          smooth: bool = True) -> bpy.types.Object:
     """A round tube along a smooth curve through ``points`` (hoses, cords)."""
