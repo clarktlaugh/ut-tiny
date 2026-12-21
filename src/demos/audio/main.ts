@@ -4,11 +4,19 @@
  * Plays every catalog sound on the local bus or positionally around the
  * listener (which sits at the origin facing -Z), and runs a short scripted
  * stream of `SimEvent`s through `AudioSystem.handleTick` the way a session does.
+ *
+ * The ambience section (P73) plays the laundry room's bed with the listener
+ * at the drain (room centre) facing the machines: the dryer front right, the
+ * washer ahead, the sink pipe tick behind left every 6–15 s. A reverb A/B
+ * button plays the same shot dry, then through the `small-room` preset.
  */
 import type { VolumeSettings } from '../../app/settings';
 import type { AnnouncerLine, SimEvent, Vec3 } from '../../sim/types';
 import { NO_ENTITY } from '../../sim/types';
+import { Ambience, AMBIENCE_POSITIONS } from '../../audio/ambience';
 import { AudioSystem } from '../../audio/audioSystem';
+import { REVERB_PRESETS } from '../../audio/buses';
+import { LAUNDRY_ROOM } from '../../maps/laundry-room';
 import { resumeOnGesture } from '../../audio/resume';
 import { announcerSoundId, SOUND_IDS, type SoundId } from '../../audio/sounds';
 import { ThreeAudioBackend } from '../../audio/threeBackend';
@@ -26,12 +34,16 @@ const volume: VolumeSettings = { ...DEFAULT_VOLUME };
 const audio = new AudioSystem(backend, { volume });
 audio.preload();
 
+const ambience = new Ambience(audio, LAUNDRY_ROOM);
+
 createDemoShell({
   slug: 'audio',
   tuning: () => ({
     where: where().bus,
     distance: Number(distanceEl.value),
     angle: Number(angleEl.value),
+    ambience: ambience.started,
+    reverb: audio.reverb,
     ...volume,
   }),
 });
@@ -189,5 +201,96 @@ document.querySelector<HTMLButtonElement>('#firefight')!.onclick = () => {
     if (tick >= 240) clearInterval(timer);
   }, 1000 / 60);
 };
+
+// ---------------------------------------------------------------------------
+// Ambience and reverb (P73)
+// ---------------------------------------------------------------------------
+
+const ambienceEl = document.createElement('div');
+ambienceEl.id = 'ambience';
+const ambienceTitle = document.createElement('h2');
+ambienceTitle.textContent = 'Ambience (laundry room)';
+const ambienceNote = document.createElement('div');
+ambienceNote.textContent =
+  'Listener at the drain facing the machines: dryer ahead right, washer ahead, ' +
+  'sink pipe tick behind left (every 6–15 s). Loops follow the music slider. ' +
+  'Headphones help.';
+const ambienceStatus = document.createElement('div');
+ambienceStatus.id = 'ambience-status';
+ambienceStatus.style.fontFamily = 'monospace';
+
+const ambienceBtn = document.createElement('button');
+ambienceBtn.id = 'ambience-toggle';
+const syncAmbienceBtn = () => {
+  ambienceBtn.textContent = ambience.started ? 'Stop ambience' : 'Start ambience';
+  reverbSel.value = audio.reverb;
+};
+ambienceBtn.onclick = () => {
+  if (ambience.started) ambience.stop();
+  else ambience.start();
+  syncAmbienceBtn();
+};
+
+const reverbLabel = document.createElement('label');
+const reverbSel = document.createElement('select');
+reverbSel.id = 'reverb';
+for (const key of Object.keys(REVERB_PRESETS)) reverbSel.append(new Option(key, key));
+reverbSel.onchange = () => audio.setReverb(reverbSel.value);
+reverbLabel.append('reverb ', reverbSel);
+
+const abBtn = document.createElement('button');
+abBtn.id = 'reverb-ab';
+abBtn.textContent = 'Reverb A/B: shot dry, then small-room';
+abBtn.onclick = () => {
+  const keep = audio.reverb;
+  const shot = () => audio.play({ sound: 'shockFire', bus: 'local', volume: 1, rate: 1 });
+  audio.setReverb('none');
+  shot();
+  setTimeout(() => {
+    audio.setReverb('small-room');
+    shot();
+    setTimeout(() => {
+      audio.setReverb(keep);
+      syncAmbienceBtn();
+    }, 1500);
+  }, 1200);
+};
+
+const tickBtn = document.createElement('button');
+tickBtn.textContent = 'Pipe tick now';
+tickBtn.onclick = () => {
+  const position = AMBIENCE_POSITIONS['laundry-room']?.['pipe-tick'];
+  audio.play({
+    sound: 'ambPipeTick',
+    bus: 'music',
+    ...(position ? { position } : {}),
+    volume: 1,
+    rate: 1,
+  });
+};
+
+ambienceEl.append(
+  ambienceTitle,
+  ambienceNote,
+  ambienceBtn,
+  reverbLabel,
+  abBtn,
+  tickBtn,
+  ambienceStatus,
+);
+soundsEl.previousElementSibling?.before(ambienceEl);
+syncAmbienceBtn();
+
+const frame = () => {
+  ambience.update();
+  ambienceStatus.textContent =
+    `ambience ${ambience.started ? (ambience.playing ? 'playing' : 'waiting for audio') : 'off'}` +
+    ` · loops ${audio.activeLoops} · reverb ${audio.reverb}`;
+  requestAnimationFrame(frame);
+};
+requestAnimationFrame(frame);
+
+/** Debug handle for scripted checks (the preview smoke and the P73 reverb measurement). */
+(window as unknown as { __soundBoard?: unknown }).__soundBoard = { audio, backend, ambience };
 
 document.body.dataset.ready = '1';

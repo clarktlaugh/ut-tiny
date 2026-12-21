@@ -8,11 +8,18 @@
  * client.use(hudPlugin(new Hud(root, document, { weapons: WEAPONS, localPawn: client.localPawn })));
  * ```
  *
+ * Map ambience (P73) mounts the same way, with the client's audio system:
+ *
+ * ```ts
+ * client.use(ambiencePlugin(client.audio, LAUNDRY_ROOM));
+ * ```
+ *
  * The adapters only depend on the methods they call, so this module does not
  * pull FX or HUD code into pages that do not use them.
  */
 import type { Camera, Object3D } from 'three';
-import type { SimEvent, WorldState } from '../sim/types';
+import { Ambience, type AmbienceAudio, type AmbienceOptions } from '../audio/ambience';
+import type { MapDef, SimEvent, WorldState } from '../sim/types';
 import type { ClientPlugin } from './client';
 
 /** The part of `FxSystem` the adapter drives. */
@@ -57,5 +64,24 @@ export function hudPlugin(hud: HudLike, options: { dispose?: () => void } = {}):
       hud.update(f.state);
     },
     ...(options.dispose ? { dispose: options.dispose } : {}),
+  };
+}
+
+/**
+ * Plays a map's ambience (loops and room reverb) on the client's audio system
+ * and stops it when removed. With no audio (`client.audio` is null) it does
+ * nothing.
+ */
+export function ambiencePlugin(
+  audio: AmbienceAudio | null,
+  map: Readonly<Pick<MapDef, 'name' | 'ambience'>>,
+  options: AmbienceOptions = {},
+): ClientPlugin {
+  if (!audio) return {};
+  const ambience = new Ambience(audio, map, options);
+  ambience.start();
+  return {
+    frame: () => ambience.update(),
+    dispose: () => ambience.dispose(),
   };
 }

@@ -18,14 +18,31 @@ import {
   type Vec3,
   type WorldState,
 } from '../sim/types';
-import { BUSES, busGains, clamp01, type Bus } from './buses';
+import { BUSES, busGains, clamp01, reverbPreset, type Bus } from './buses';
 import { cuesForEvents, type SoundCue } from './eventSounds';
 import { StateSoundTracker } from './stateSounds';
-import { SOUND_FILES, SOUND_IDS, soundDef, soundUrl, type SoundDef, type SoundId } from './sounds';
-import { renderSynth } from './synth';
+import {
+  SOUND_FILES,
+  SOUND_IDS,
+  renderSound,
+  soundDef,
+  soundUrl,
+  type SoundDef,
+  type SoundId,
+} from './sounds';
+import { renderImpulse, type StereoSamples } from './synth';
 
 export interface VoiceHandle {
   stop(): void;
+}
+
+/** A looping voice: plays until stopped (ambience beds). */
+export interface LoopCue {
+  sound: SoundId;
+  bus: Bus;
+  /** World position; absent for a non-positional loop. */
+  position?: Vec3;
+  volume: number;
 }
 
 /** The Web Audio side, implemented by `ThreeAudioBackend` (and fakes in tests). */
@@ -43,6 +60,10 @@ export interface AudioBackend<TBuffer = unknown> {
   play(buffer: TBuffer, cue: Readonly<SoundCue>, def: Readonly<SoundDef>): VoiceHandle | null;
   setBusGain(bus: Bus, gain: number): void;
   setMasterGain(gain: number): void;
+  /** Start a looping voice on its own source (outside the one-shot pools). Optional. */
+  playLoop?(buffer: TBuffer, cue: Readonly<LoopCue>, def: Readonly<SoundDef>): VoiceHandle | null;
+  /** Set the room reverb on the `REVERB_BUSES`: an impulse and wet gain, or null for none. Optional. */
+  setReverb?(impulse: StereoSamples | null, wet: number): void;
   dispose(): void;
 }
 
@@ -72,6 +93,8 @@ export class AudioSystem<TBuffer = unknown> {
   /** Pawns guiding a warhead at the last state (§5.1 warning tone). */
   private readonly guiding = new Set<EntityId>();
   private readonly stateSounds = new StateSoundTracker();
+  private readonly loops = new Set<VoiceHandle>();
+  private reverbKey = 'none';
 
   constructor(backend: AudioBackend<TBuffer>, options: AudioSystemOptions = {}) {
     this.backend = backend;
@@ -158,10 +181,56 @@ export class AudioSystem<TBuffer = unknown> {
     return true;
   }
 
-  /** Stop everything (match end, map change). */
+  /** Number of loops started and not yet stopped. */
+  get activeLoops(): number {
+    return this.loops.size;
+  }
+
+  /** The current reverb preset key (`none` when off). */
+  get reverb(): string {
+    return this.reverbKey;
+  }
+
+  /**
+   * Start a looping sound (ambience). Returns null while the context is not
+   * running or when the backend has no loop support. Loops do not count
+   * against the one-shot voice limits; stop them through the handle.
+   */
+  startLoop(cue: Readonly<LoopCue>): VoiceHandle | null {
+    if (!this.running || !this.backend.playLoop) return null;
+    const inner = this.backend.playLoop(this.bufferFor(cue.sound), cue, soundDef(cue.sound));
+    if (!inner) return null;
+    const handle: VoiceHandle = {
+      stop: () => {
+        if (!this.loops.delete(handle)) return;
+        inner.stop();
+      },
+    };
+    this.loops.add(handle);
+    return handle;
+  }
+
+  /**
+   * Apply a reverb preset (`REVERB_PRESETS`) to the room buses. Unknown keys
+   * turn it off. Returns true when a reverb is now on.
+   */
+  setReverb(key: string): boolean {
+    const preset = reverbPreset(key);
+    this.reverbKey = preset ? key : 'none';
+    if (this.backend.setReverb) {
+      this.backend.setReverb(
+        preset ? renderImpulse(preset, this.backend.sampleRate, seedFor(`reverb.${key}`)) : null,
+        preset ? preset.wet : 0,
+      );
+    }
+    return preset !== null;
+  }
+
+  /** Stop everything (match end, map change), loops included. */
   stopAll(): void {
     for (const v of this.voices) v.handle.stop();
     this.voices.length = 0;
+    for (const l of [...this.loops]) l.stop();
   }
 
   /** Render every placeholder now instead of on first use (avoids a hitch on the first shot). */
@@ -208,7 +277,7 @@ export class AudioSystem<TBuffer = unknown> {
     let buf = this.buffers.get(id);
     if (buf === undefined) {
       buf = this.backend.createBuffer(
-        renderSynth(soundDef(id).synth, this.backend.sampleRate, seedFor(id)),
+        renderSound(soundDef(id), this.backend.sampleRate, seedFor(id)),
       );
       this.buffers.set(id, buf);
     }

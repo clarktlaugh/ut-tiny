@@ -1,12 +1,28 @@
 import { describe, expect, it, vi } from 'vitest';
 import { defaultSettings } from '../app/settings';
 import type { SimEvent, Vec3, WorldState } from '../sim/types';
-import { AudioSystem, type AudioBackend } from './audioSystem';
-import { BUSES, BUS_TRIM, busGains, type Bus } from './buses';
+import { AudioSystem, type AudioBackend, type LoopCue } from './audioSystem';
+import {
+  BUSES,
+  BUS_TRIM,
+  busGains,
+  REVERB_BUSES,
+  REVERB_PRESETS,
+  reverbPreset,
+  type Bus,
+} from './buses';
 import type { SoundCue } from './eventSounds';
 import { resumeAudio, resumeOnGesture } from './resume';
-import { SOUNDS, SOUND_IDS, announcerSoundId, soundDef, soundUrl, type SoundDef } from './sounds';
-import { recipeDuration, renderSynth, SYNTH_PEAK } from './synth';
+import {
+  SOUNDS,
+  SOUND_IDS,
+  announcerSoundId,
+  renderSound,
+  soundDef,
+  soundUrl,
+  type SoundDef,
+} from './sounds';
+import { recipeDuration, renderSynth, SYNTH_PEAK, type StereoSamples } from './synth';
 
 interface FakeBuffer {
   samples: Float32Array | null;
@@ -21,6 +37,8 @@ class FakeBackend implements AudioBackend<FakeBuffer> {
   busGain = {} as Record<Bus, number>;
   master = -1;
   disposed = false;
+  loops: { cue: LoopCue; def: SoundDef; samples: Float32Array | null; stopped: boolean }[] = [];
+  reverb: { impulse: StereoSamples | null; wet: number }[] = [];
 
   now(): number {
     return this.time;
@@ -47,6 +65,14 @@ class FakeBackend implements AudioBackend<FakeBuffer> {
   }
   setMasterGain(gain: number): void {
     this.master = gain;
+  }
+  playLoop(b: FakeBuffer, cue: LoopCue, def: SoundDef) {
+    const rec = { cue: { ...cue }, def, samples: b.samples, stopped: false };
+    this.loops.push(rec);
+    return { stop: () => (rec.stopped = true) };
+  }
+  setReverb(impulse: StereoSamples | null, wet: number): void {
+    this.reverb.push({ impulse, wet });
   }
   dispose(): void {
     this.disposed = true;
@@ -206,14 +232,69 @@ describe('AudioSystem', () => {
   });
 });
 
+describe('loops and reverb', () => {
+  it('starts loops only while running, renders the loop recipe and stops them with stopAll', () => {
+    const backend = new FakeBackend();
+    const audio = new AudioSystem(backend);
+    const cue: LoopCue = { sound: 'ambDryerTumble', bus: 'music', position: v(5), volume: 1 };
+    expect(audio.startLoop(cue)).toBeNull();
+    backend.state = 'running';
+    const h = audio.startLoop(cue);
+    expect(h).not.toBeNull();
+    expect(audio.activeLoops).toBe(1);
+    expect(backend.loops[0]!.cue).toEqual(cue);
+    expect(backend.loops[0]!.samples!.length).toBe(SOUNDS.ambDryerTumble.loop!.period * 8000);
+    // Loops never count as one-shot voices.
+    expect(audio.activeVoices).toBe(0);
+    audio.startLoop({ ...cue, sound: 'ambWasherSlosh' });
+    audio.stopAll();
+    expect(backend.loops.every((l) => l.stopped)).toBe(true);
+    expect(audio.activeLoops).toBe(0);
+    h!.stop(); // a second stop is harmless
+    expect(audio.activeLoops).toBe(0);
+  });
+
+  it('returns null for loops on a backend without loop support', () => {
+    const backend = new FakeBackend();
+    backend.state = 'running';
+    (backend as { playLoop?: unknown }).playLoop = undefined;
+    const audio = new AudioSystem(backend);
+    expect(audio.startLoop({ sound: 'ambWasherSlosh', bus: 'music', volume: 1 })).toBeNull();
+  });
+
+  it('wires reverb presets to the backend and turns unknown keys off', () => {
+    const { backend, audio } = running();
+    expect(audio.reverb).toBe('none');
+    expect(audio.setReverb('small-room')).toBe(true);
+    expect(audio.reverb).toBe('small-room');
+    const on = backend.reverb.at(-1)!;
+    expect(on.wet).toBe(REVERB_PRESETS['small-room']!.wet);
+    expect(on.impulse!.left.length).toBeGreaterThan(0.3 * 8000);
+    expect(on.impulse!.left).not.toEqual(on.impulse!.right);
+    expect(audio.setReverb('cathedral')).toBe(false);
+    expect(audio.reverb).toBe('none');
+    expect(backend.reverb.at(-1)).toEqual({ impulse: null, wet: 0 });
+    audio.setReverb('none');
+    expect(backend.reverb.at(-1)).toEqual({ impulse: null, wet: 0 });
+  });
+
+  it('feeds the room reverb from world, local and music only', () => {
+    expect([...REVERB_BUSES].sort()).toEqual(['local', 'music', 'world']);
+    expect(reverbPreset('none')).toBeNull();
+    expect(reverbPreset('toString')).toBeNull();
+  });
+});
+
 describe('sound catalog and synth', () => {
   it('renders every sound to non-silent, bounded samples', () => {
     for (const id of SOUND_IDS) {
       const def = soundDef(id);
       expect(def.maxVoices).toBeGreaterThan(0);
       expect(def.refDistance).toBeGreaterThan(1);
-      const s = renderSynth(def.synth, 8000, 7);
-      expect(s.length).toBe(Math.ceil(recipeDuration(def.synth) * 8000));
+      const s = renderSound(def, 8000, 7);
+      expect(s.length).toBe(
+        def.loop ? Math.round(def.loop.period * 8000) : Math.ceil(recipeDuration(def.synth) * 8000),
+      );
       let peak = 0;
       for (const x of s) peak = Math.max(peak, Math.abs(x));
       expect(peak, id).toBeGreaterThan(0.01);
