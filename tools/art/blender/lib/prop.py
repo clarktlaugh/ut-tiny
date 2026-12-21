@@ -47,19 +47,22 @@ def reset_scene() -> None:
 
 
 def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, float] | None = None,
-        anchor: tuple[str, ...] | None = None, origin: tuple[float, float, float] | None = None) -> None:
+        anchor: tuple[str, ...] | None = None, where=None,
+        origin: tuple[float, float, float] | None = None) -> None:
     """Build, optionally render and export the prop ``name``; see the module docstring.
 
     ``brush_materials`` select the brush group handed to ``build``; ``anchor`` (default: the
     first material) selects the brushes whose footprint center is the prop origin, so a door
-    or lid that sticks out does not shift it. ``origin`` (game meters) overrides that, for a
-    prop such as the clothesline whose brushes float far above the floor.
+    or lid that sticks out does not shift it. ``where(brush) -> bool`` narrows the group when
+    a material is shared with brushes elsewhere in the map (``metal-bracket``).
+    ``origin`` (game meters) overrides the computed placement, for a prop such as the
+    clothesline whose brushes float far above the floor.
     """
     args = _args()
     root = export.ROOT
     reset_scene()
     mapdef = brushes.load_mapdef(args.mapdef)
-    group = brushes.by_material(mapdef, *brush_materials)
+    group = [b for b in brushes.by_material(mapdef, *brush_materials) if where is None or where(b)]
     if not group:
         raise SystemExit(f"{name}: no brushes with materials {brush_materials}")
     if origin is None:
