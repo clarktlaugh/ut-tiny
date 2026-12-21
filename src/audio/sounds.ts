@@ -7,7 +7,7 @@
  * explicit so the loader never probes for files that do not exist.
  */
 import type { AnnouncerLine } from '../sim/types';
-import type { SynthLayer } from './synth';
+import { renderLoop, renderSynth, type LoopRecipe, type SynthLayer } from './synth';
 
 export const SOUND_IDS = [
   // Weapons (§5)
@@ -63,6 +63,10 @@ export const SOUND_IDS = [
   'jumpPad',
   'teleportOut',
   'teleportIn',
+  // Map ambience (P73, §7.1): seamless loops and a sparse one-shot
+  'ambDryerTumble',
+  'ambWasherSlosh',
+  'ambPipeTick',
 ] as const;
 
 export type EffectSoundId = (typeof SOUND_IDS)[number];
@@ -84,6 +88,8 @@ export interface SoundDef {
   rateJitter: number;
   /** Placeholder recipe, used until a file is listed in `SOUND_FILES`. */
   synth: readonly SynthLayer[];
+  /** Looping placeholder (ambience beds); rendered instead of `synth` when set. */
+  loop?: Readonly<LoopRecipe>;
 }
 
 /** Distance model for positional sources: tuned for 100 m rooms (§8.4). */
@@ -423,7 +429,69 @@ export const SOUNDS: Readonly<Record<EffectSoundId, SoundDef>> = {
   ),
   teleportOut: def([{ wave: 'triangle', freq: 1500, freqEnd: 300, duration: 0.25 }], 0.6),
   teleportIn: def([{ wave: 'triangle', freq: 300, freqEnd: 1500, duration: 0.25 }], 0.6),
+  // Ambience (§7.1). Quiet: the bed sits under the weapons. Loops play on the
+  // music bus, so the music slider sets their level.
+  ambDryerTumble: loopDef(
+    {
+      // A 4 s drum turn: motor hum, a muffled thump as the clothes fall (3 per
+      // period) and a softer fabric rustle between them.
+      period: 4,
+      layers: [
+        { wave: 'sine', freq: 60, gain: 0.35 },
+        { wave: 'sine', freq: 120, gain: 0.15 },
+        { wave: 'noise', freq: 180, gain: 0.8, amRate: 0.75, amDepth: 0.75, amSharpness: 4 },
+        { wave: 'noise', freq: 1100, gain: 0.12, amRate: 1.5, amDepth: 0.6, amPhase: 0.25 },
+      ],
+    },
+    0.35,
+    { refDistance: 14 },
+  ),
+  ambWasherSlosh: loopDef(
+    {
+      // The agitator swings water back and forth twice per 6 s period.
+      period: 6,
+      layers: [
+        { wave: 'noise', freq: 420, gain: 0.7, amRate: 0.33, amDepth: 0.85, amSharpness: 2 },
+        {
+          wave: 'noise',
+          freq: 1600,
+          gain: 0.18,
+          amRate: 0.33,
+          amDepth: 0.9,
+          amSharpness: 3,
+          amPhase: 0.1,
+        },
+        { wave: 'sine', freq: 45, gain: 0.12 },
+      ],
+    },
+    0.3,
+    { refDistance: 12 },
+  ),
+  ambPipeTick: def(
+    [
+      { wave: 'sine', freq: 2300, freqEnd: 2000, duration: 0.05, gain: 0.6 },
+      { wave: 'noise', freq: 5000, duration: 0.015, gain: 0.5 },
+      { wave: 'triangle', freq: 820, duration: 0.14, gain: 0.25 },
+    ],
+    0.3,
+    { maxVoices: 2, refDistance: 10, rateJitter: 0.2 },
+  ),
 };
+
+function loopDef(
+  loop: LoopRecipe,
+  volume: number,
+  opts: Partial<Omit<SoundDef, 'synth' | 'volume' | 'loop'>> = {},
+): SoundDef {
+  return { ...def([], volume, { maxVoices: 1, rateJitter: 0, ...opts }), loop };
+}
+
+/** Render a sound's placeholder: its loop when it has one, else its one-shot recipe. */
+export function renderSound(sound: Readonly<SoundDef>, sampleRate: number, seed = 1): Float32Array {
+  return sound.loop
+    ? renderLoop(sound.loop, sampleRate, seed)
+    : renderSynth(sound.synth, sampleRate, seed);
+}
 
 /** Announcer placeholder: a two-note chime whose pitch is derived from the line name. */
 export const ANNOUNCER_DEF: Omit<SoundDef, 'synth'> = {
