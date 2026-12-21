@@ -47,13 +47,16 @@ def reset_scene() -> None:
 
 
 def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, float] | None = None,
-        anchor: tuple[str, ...] | None = None, where=None) -> None:
+        anchor: tuple[str, ...] | None = None, where=None,
+        origin: tuple[float, float, float] | None = None) -> None:
     """Build, optionally render and export the prop ``name``; see the module docstring.
 
     ``brush_materials`` select the brush group handed to ``build``; ``anchor`` (default: the
     first material) selects the brushes whose footprint center is the prop origin, so a door
     or lid that sticks out does not shift it. ``where(brush) -> bool`` narrows the group when
     a material is shared with brushes elsewhere in the map (``metal-bracket``).
+    ``origin`` (game meters) overrides the computed placement, for a prop such as the
+    clothesline whose brushes float far above the floor.
     """
     args = _args()
     root = export.ROOT
@@ -62,7 +65,8 @@ def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, flo
     group = [b for b in brushes.by_material(mapdef, *brush_materials) if where is None or where(b)]
     if not group:
         raise SystemExit(f"{name}: no brushes with materials {brush_materials}")
-    origin = brushes.placement([b for b in group if b.material in (anchor or brush_materials[:1])])
+    if origin is None:
+        origin = brushes.placement([b for b in group if b.material in (anchor or brush_materials[:1])])
     col = mesh.collection(name)
     parts = build(col, group, origin)
     print(f"{name}: {len(parts)} parts at game {origin}, "

@@ -33,6 +33,11 @@ const HIDES: Record<string, string[]> = {
   table: ['wood-table', 'metal-leg'],
   basket: ['fabric-basket'],
   ironing_board: ['fabric-ironing-board', 'metal-iron'],
+  sink: ['porcelain-sink', 'porcelain-rim', 'chrome-faucet', 'metal-pipe'],
+  hose: ['metal-hose', 'metal-vent'],
+  clothesline: ['rubber-clothesline', 'fabric-shirt', 'fabric-sock', 'fabric-towel'],
+  clothes_pile: ['fabric-clothes'],
+  floor_fixtures: ['steel-drain', 'wood-door'],
 };
 const PROPS = Object.keys(HIDES);
 /** `metal-bracket` is also the right-wall catch ledges (P51), which no prop replaces yet. */
