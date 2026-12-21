@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { FpsMeter, formatFeedback } from './feedback';
 import { FrameStats, perfNumbers } from './perf';
-import { QUALITY, chooseQuality, pixelRatioFor } from './quality';
+import { MemoryStorage, SettingsStore } from '../../app/settings';
+import { POST_PRESETS } from '../../render/post';
+import { QUALITY, chooseQuality, persistQuality, pixelRatioFor } from './quality';
 
 describe('chooseQuality', () => {
   it('picks low on touch and high otherwise', () => {
@@ -10,6 +12,8 @@ describe('chooseQuality', () => {
   });
 
   it('honours a valid override and ignores junk', () => {
+    expect(chooseQuality({ touch: true, override: 'medium' }).level).toBe('medium');
+    expect(chooseQuality({ touch: false, override: 'medium' }).level).toBe('medium');
     expect(chooseQuality({ touch: true, override: 'high' }).level).toBe('high');
     expect(chooseQuality({ touch: false, override: 'low' }).level).toBe('low');
     expect(chooseQuality({ touch: true, override: 'ultra' }).level).toBe('low');
@@ -21,6 +25,31 @@ describe('chooseQuality', () => {
       expect(q.renderScale).toBeLessThanOrEqual(1);
     }
     expect(QUALITY.low.shadows).toBe(false);
+  });
+
+  it('uses the game presets: same table as the post chain and the settings', () => {
+    for (const level of ['low', 'medium', 'high'] as const) {
+      const { antialias, ...preset } = QUALITY[level];
+      expect(preset).toEqual(POST_PRESETS[level]);
+      expect(antialias).toBe(level !== 'low');
+    }
+    expect(QUALITY.low.renderScale).toBe(0.75);
+    expect(QUALITY.medium.shadowMapSize).toBe(1024);
+    expect(QUALITY.high.shadowMapSize).toBe(2048);
+  });
+});
+
+describe('persistQuality', () => {
+  it('writes the preset to the settings store, which persists it', () => {
+    const storage = new MemoryStorage();
+    const store = new SettingsStore(storage);
+    expect(store.get().quality).toBe('medium');
+    expect(persistQuality(store, QUALITY.low)).toBe(true);
+    expect(persistQuality(store, QUALITY.low)).toBe(false);
+    // A fresh store on the same storage (the client's) reads it back.
+    expect(new SettingsStore(storage).get().quality).toBe('low');
+    persistQuality(store, chooseQuality({ touch: false, override: 'medium' }));
+    expect(new SettingsStore(storage).get().quality).toBe('medium');
   });
 });
 
@@ -63,6 +92,12 @@ describe('formatFeedback', () => {
     expect(text).toContain('TestAgent/1.0');
     expect(text).toContain(info.url);
     expect(text).not.toContain('Tuning');
+    expect(text).not.toContain('Post:');
+  });
+
+  it('lists the post passes when a chain drew the page', () => {
+    const text = formatFeedback({ ...info, passes: ['render', 'bloom', 'output', 'fxaa'] });
+    expect(text).toContain('- Post: render > bloom > output > fxaa');
   });
 
   it('lists tuning values', () => {
@@ -133,6 +168,26 @@ describe('perfNumbers', () => {
     expect(n.textures).toBe('3');
     expect(n['JS heap']).toBe('25.0 MB');
     expect(n.particles).toBe('16');
+  });
+
+  it('reports the preset and the post passes', () => {
+    const n = perfNumbers({
+      ...base,
+      post: {
+        quality: 'medium',
+        passes: ['render', 'gtao', 'output'],
+        exposure: 1.25,
+        buffer: { width: 1600, height: 900 },
+      },
+    });
+    expect(n.preset).toBe('medium');
+    expect(n.post).toBe('render > gtao > output');
+    expect(n.exposure).toBe('1.25');
+    expect(n.buffer).toBe('1600×900');
+    expect(perfNumbers({ ...base, post: { quality: 'low', passes: [], exposure: 1 } }).post).toBe(
+      'off',
+    );
+    expect(perfNumbers(base).post).toBeUndefined();
   });
 
   it('goes into the feedback text', () => {
