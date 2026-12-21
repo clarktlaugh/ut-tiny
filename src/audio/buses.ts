@@ -41,3 +41,37 @@ export function busGains(volume: Readonly<VolumeSettings>): Record<Bus, number> 
 export function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0;
 }
+
+/**
+ * Buses that feed the room reverb (P73): the sfx buses that sound inside the
+ * room (`world`, `local`) and the ambience bed (`music`). UI and announcer
+ * stay dry.
+ */
+export const REVERB_BUSES: readonly Bus[] = ['world', 'local', 'music'];
+
+/** A room reverb: the impulse to synthesize and how much of it to mix in. */
+export interface ReverbPreset {
+  /** Seconds for the tail to fall 60 dB. */
+  decay: number;
+  /** Gap before the tail, seconds. */
+  preDelay: number;
+  /** Low-pass cutoff of the tail, Hz. */
+  damping: number;
+  /** Linear gain of the wet (reverb) return. */
+  wet: number;
+}
+
+/**
+ * Reverb presets keyed by `AmbienceDef.reverb`. `none` (and any unknown key)
+ * turns the reverb off.
+ */
+export const REVERB_PRESETS: Readonly<Record<string, ReverbPreset | null>> = {
+  none: null,
+  // A bare laundry room: hard walls, short bright tail.
+  'small-room': { decay: 0.8, preDelay: 0.008, damping: 4500, wet: 1.2 },
+};
+
+/** The preset for a key, or null for none / unknown. */
+export function reverbPreset(key: string): ReverbPreset | null {
+  return Object.hasOwn(REVERB_PRESETS, key) ? (REVERB_PRESETS[key] ?? null) : null;
+}

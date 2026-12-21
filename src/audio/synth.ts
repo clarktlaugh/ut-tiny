@@ -111,3 +111,165 @@ function oscillator(wave: Exclude<Waveform, 'noise'>, phase: number): number {
       return phase < 0.5 ? phase * 4 - 1 : 3 - phase * 4;
   }
 }
+
+// ---------------------------------------------------------------------------
+// Seamless loops (ambience beds, P73)
+// ---------------------------------------------------------------------------
+
+/**
+ * One sustained layer of a loop. Unlike `SynthLayer` it has no envelope: it
+ * plays for the whole period, optionally pulsed by a slow amplitude LFO.
+ */
+export interface LoopLayer {
+  wave: Waveform;
+  /** Oscillator frequency, or the noise low-pass cutoff (0 = unfiltered). */
+  freq: number;
+  /** Peak gain of the layer. Default 1. */
+  gain?: number;
+  /** Amplitude LFO rate in Hz; rounded to a whole number of cycles per period. */
+  amRate?: number;
+  /** LFO depth 0..1 (0 = steady). Default 0. */
+  amDepth?: number;
+  /** LFO shape exponent: 1 is a sine swell, higher values give short thumps. Default 1. */
+  amSharpness?: number;
+  /** LFO phase offset in cycles. Default 0. */
+  amPhase?: number;
+}
+
+export interface LoopRecipe {
+  /** Loop length in seconds; the buffer holds exactly one period. */
+  period: number;
+  layers: readonly LoopLayer[];
+  /**
+   * Seconds rendered past the period and folded back over its start, so the
+   * noise layers join without a click. Default 0.05.
+   */
+  crossfade?: number;
+}
+
+/** Round a rate to a whole number of cycles per period (at least one when positive). */
+export function periodicRate(rate: number, period: number): number {
+  if (!(rate > 0) || !(period > 0)) return 0;
+  return Math.max(1, Math.round(rate * period)) / period;
+}
+
+/**
+ * Render one period of a loop to mono samples. Tonal layers and LFOs are
+ * snapped to whole cycles per period, and the tail past the period is
+ * crossfaded into the head, so the buffer repeats without a seam.
+ * Deterministic for a given `seed`.
+ */
+export function renderLoop(
+  recipe: Readonly<LoopRecipe>,
+  sampleRate: number,
+  seed = 1,
+): Float32Array {
+  const n = Math.max(2, Math.round(recipe.period * sampleRate));
+  const period = n / sampleRate;
+  const fade = Math.min(
+    Math.floor(n / 2),
+    Math.max(1, Math.round((recipe.crossfade ?? 0.05) * sampleRate)),
+  );
+  const raw = new Float32Array(n + fade);
+  const noise = noiseSource(seed);
+
+  for (const layer of recipe.layers) {
+    const gain = layer.gain ?? 1;
+    const depth = Math.min(1, Math.max(0, layer.amDepth ?? 0));
+    const amRate = periodicRate(layer.amRate ?? 0, period);
+    const sharp = Math.max(0.1, layer.amSharpness ?? 1);
+    const amPhase = layer.amPhase ?? 0;
+    const freq = layer.wave === 'noise' ? layer.freq : periodicRate(layer.freq, period);
+    const a = freq > 0 ? 1 - Math.exp((-2 * Math.PI * freq) / sampleRate) : 1;
+    const comp = freq > 0 ? Math.min(4, Math.sqrt(sampleRate / (4 * freq))) : 1;
+    let lp = 0;
+    for (let i = 0; i < raw.length; i++) {
+      const t = i / sampleRate;
+      let s: number;
+      if (layer.wave === 'noise') {
+        lp += a * (noise() - lp);
+        s = lp * comp;
+      } else {
+        const ph = freq * t;
+        s = oscillator(layer.wave, ph - Math.floor(ph));
+      }
+      const lfo =
+        depth > 0
+          ? 1 -
+            depth +
+            depth * Math.pow(0.5 + 0.5 * Math.sin(2 * Math.PI * (amRate * t + amPhase)), sharp)
+          : 1;
+      raw[i]! += s * lfo * gain;
+    }
+  }
+
+  const out = raw.slice(0, n);
+  for (let i = 0; i < fade; i++) {
+    const w = i / fade;
+    out[i] = raw[i]! * w + raw[n + i]! * (1 - w);
+  }
+  normalise(out);
+  return out;
+}
+
+/** Stereo impulse response for a convolver reverb. */
+export interface StereoSamples {
+  left: Float32Array;
+  right: Float32Array;
+}
+
+export interface ImpulseSpec {
+  /** Seconds for the tail to fall 60 dB. */
+  decay: number;
+  /** Silent gap before the tail, seconds. */
+  preDelay: number;
+  /** Low-pass cutoff of the tail in Hz: lower sounds softer walls. */
+  damping: number;
+}
+
+/**
+ * Synthetic room impulse: decorrelated low-passed noise per channel under an
+ * exponential decay (−60 dB at `decay`). Deterministic for a given `seed`.
+ */
+export function renderImpulse(
+  spec: Readonly<ImpulseSpec>,
+  sampleRate: number,
+  seed = 1,
+): StereoSamples {
+  const pre = Math.max(0, Math.round(spec.preDelay * sampleRate));
+  const length = pre + Math.max(1, Math.round(spec.decay * sampleRate));
+  const a = spec.damping > 0 ? 1 - Math.exp((-2 * Math.PI * spec.damping) / sampleRate) : 1;
+  const channel = (s: number): Float32Array => {
+    const out = new Float32Array(length);
+    const noise = noiseSource(s);
+    let lp = 0;
+    for (let i = pre; i < length; i++) {
+      lp += a * (noise() - lp);
+      const t = (i - pre) / sampleRate;
+      out[i] = lp * Math.pow(10, (-3 * t) / spec.decay);
+    }
+    normalise(out);
+    return out;
+  };
+  return { left: channel(seed), right: channel((seed ^ 0x9e3779b9) >>> 0) };
+}
+
+function noiseSource(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    let t = (state = (state + 0x6d2b79f5) >>> 0);
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return (((t ^ (t >>> 14)) >>> 0) / 4294967296) * 2 - 1;
+  };
+}
+
+/** Scale to `SYNTH_PEAK` (up or down) unless silent. */
+function normalise(out: Float32Array): void {
+  let peak = 0;
+  for (let i = 0; i < out.length; i++) peak = Math.max(peak, Math.abs(out[i]!));
+  if (peak > 0) {
+    const k = SYNTH_PEAK / peak;
+    for (let i = 0; i < out.length; i++) out[i]! *= k;
+  }
+}

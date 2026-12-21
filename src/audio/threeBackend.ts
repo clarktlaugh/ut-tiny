@@ -7,12 +7,16 @@
  *   `root` (add `root` to the scene), and a pool of plain `Audio` sources for
  *   the non-positional buses. Pools are allocated up front; when one is
  *   exhausted the oldest voice in it is reused (§12: no per-frame allocation).
+ * - Loops (ambience, P73) get their own sources, created when started.
+ * - A convolver reverb fed by the `REVERB_BUSES`, returned through a wet gain
+ *   (0 until `setReverb` sets an impulse).
  */
 import { Audio, AudioListener, Object3D, PositionalAudio } from 'three';
-import type { AudioBackend, VoiceHandle } from './audioSystem';
-import { BUSES, type Bus } from './buses';
+import type { AudioBackend, LoopCue, VoiceHandle } from './audioSystem';
+import { BUSES, REVERB_BUSES, type Bus } from './buses';
 import type { SoundCue } from './eventSounds';
 import { DISTANCE_MODEL, type SoundDef } from './sounds';
+import type { StereoSamples } from './synth';
 
 export interface ThreeAudioBackendOptions {
   /** Defaults to a new listener (which creates the shared AudioContext). */
@@ -40,6 +44,9 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
   private readonly busNodes: Record<Bus, GainNode>;
   private readonly worldPool: Slot<PositionalAudio>[] = [];
   private readonly flatPool: Slot<Audio>[] = [];
+  private readonly loops = new Set<Audio<GainNode | PannerNode>>();
+  private readonly convolver: ConvolverNode;
+  private readonly wet: GainNode;
 
   constructor(options: ThreeAudioBackendOptions = {}) {
     this.listener = options.listener ?? new AudioListener();
@@ -53,6 +60,13 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
       nodes[bus] = g;
     }
     this.busNodes = nodes;
+
+    this.convolver = this.context.createConvolver();
+    this.wet = this.context.createGain();
+    this.wet.gain.value = 0;
+    this.convolver.connect(this.wet);
+    this.wet.connect(this.listener.getInput());
+    for (const bus of REVERB_BUSES) nodes[bus].connect(this.convolver);
 
     for (let i = 0; i < (options.worldVoices ?? 24); i++) {
       const audio = new PositionalAudio(this.listener);
@@ -105,7 +119,8 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
   }
 
   play(buffer: AudioBuffer, cue: Readonly<SoundCue>, def: Readonly<SoundDef>): VoiceHandle | null {
-    const positional = cue.bus === 'world';
+    // Ambience one-shots (the pipe tick) are placed in the room on the music bus.
+    const positional = cue.bus === 'world' || (cue.bus === 'music' && !!cue.position);
     const slot = positional ? pick(this.worldPool) : pick(this.flatPool);
     if (!slot) return null;
     const { audio } = slot;
@@ -133,6 +148,44 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
     };
   }
 
+  playLoop(buffer: AudioBuffer, cue: Readonly<LoopCue>, def: Readonly<SoundDef>): VoiceHandle {
+    let audio: Audio<GainNode | PannerNode>;
+    if (cue.position) {
+      const pa = new PositionalAudio(this.listener);
+      pa.setDistanceModel(DISTANCE_MODEL.model);
+      pa.setRolloffFactor(DISTANCE_MODEL.rolloffFactor);
+      pa.setMaxDistance(DISTANCE_MODEL.maxDistance);
+      pa.setRefDistance(def.refDistance);
+      pa.position.set(cue.position.x, cue.position.y, cue.position.z);
+      this.root.add(pa);
+      pa.updateMatrixWorld(true);
+      snapPanner(pa.panner, this.context.currentTime, pa);
+      audio = pa;
+    } else {
+      audio = new Audio(this.listener);
+    }
+    audio.gain.disconnect();
+    audio.gain.connect(this.busNodes[cue.bus]);
+    audio.setBuffer(buffer);
+    audio.setLoop(true);
+    audio.setVolume(def.volume * cue.volume);
+    audio.play();
+    this.loops.add(audio);
+    return { stop: () => this.stopLoop(audio) };
+  }
+
+  setReverb(impulse: StereoSamples | null, wet: number): void {
+    const t = this.context.currentTime;
+    if (impulse) {
+      const len = Math.max(1, impulse.left.length);
+      const buf = this.context.createBuffer(2, len, this.context.sampleRate);
+      buf.getChannelData(0).set(impulse.left);
+      buf.getChannelData(1).set(impulse.right);
+      this.convolver.buffer = buf;
+    }
+    this.wet.gain.setTargetAtTime(impulse ? Math.max(0, wet) : 0, t, 0.02);
+  }
+
   setBusGain(bus: Bus, gain: number): void {
     this.busNodes[bus].gain.setTargetAtTime(gain, this.context.currentTime, 0.01);
   }
@@ -142,13 +195,23 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
   }
 
   dispose(): void {
+    for (const audio of [...this.loops]) this.stopLoop(audio);
     for (const slot of [...this.worldPool, ...this.flatPool]) {
       if (slot.audio.isPlaying) slot.audio.stop();
       slot.audio.gain.disconnect();
     }
     for (const bus of BUSES) this.busNodes[bus].disconnect();
+    this.convolver.disconnect();
+    this.wet.disconnect();
     this.root.removeFromParent();
     this.root.clear();
+  }
+
+  private stopLoop(audio: Audio<GainNode | PannerNode>): void {
+    if (!this.loops.delete(audio)) return;
+    if (audio.isPlaying) audio.stop();
+    audio.gain.disconnect();
+    audio.removeFromParent();
   }
 
   /** Point a source's output at a bus (sources default to the listener input). */

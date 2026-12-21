@@ -1,0 +1,221 @@
+/**
+ * Map ambience (docs/DESIGN.md §7.1, §8.4; packet P73).
+ *
+ * Plays a map's `AmbienceDef`: each loop key becomes a looping sound on the
+ * music bus (so the music slider sets its level), placed in the room where
+ * the key implies a place, and the reverb key sets the room reverb on the sfx
+ * and ambience buses. Sparse keys (the pipe tick) are one-shots fired at a
+ * random interval instead of loops.
+ *
+ * The layer waits for the AudioContext: loops start on the first `update`
+ * after it runs. While the context is suspended the sources pause with it and
+ * the tick clock (context time) stops, so both resume together.
+ *
+ * ```ts
+ * const ambience = new Ambience(audio, LAUNDRY_ROOM);
+ * ambience.start();
+ * // every frame:
+ * ambience.update();
+ * ```
+ */
+import { LAUNDRY_LANDMARKS } from '../maps/laundry-room';
+import type { AmbienceDef, MapDef, Vec3 } from '../sim/types';
+import type { LoopCue, VoiceHandle } from './audioSystem';
+import type { SoundCue } from './eventSounds';
+import { soundDef, type SoundId } from './sounds';
+
+/** How one `AmbienceDef.loops` key plays. */
+export interface AmbienceSoundDef {
+  sound: SoundId;
+  /** `loop` plays continuously; `interval` fires one-shots at a random spacing. */
+  mode: 'loop' | 'interval';
+  /** Seconds between one-shots, [min, max], for `interval`. */
+  interval?: readonly [number, number];
+  /** Extra gain on top of the sound's own volume. Default 1. */
+  volume?: number;
+}
+
+/** Ambience keys the audio module knows. Unknown keys in a map are skipped. */
+export const AMBIENCE_SOUNDS: Readonly<Record<string, AmbienceSoundDef>> = {
+  'dryer-tumble': { sound: 'ambDryerTumble', mode: 'loop' },
+  'washer-slosh': { sound: 'ambWasherSlosh', mode: 'loop' },
+  'pipe-tick': { sound: 'ambPipeTick', mode: 'interval', interval: [6, 15] },
+};
+
+const L = LAUNDRY_LANDMARKS;
+const at = (p: Vec3 | undefined, y: number): Vec3 | undefined =>
+  p ? { x: p.x, y, z: p.z } : undefined;
+
+/**
+ * Where each ambience key sounds, per map name. Positions come from the map's
+ * landmarks; keys without a position play non-positionally.
+ */
+export const AMBIENCE_POSITIONS: Readonly<Record<string, Readonly<Record<string, Vec3>>>> = {
+  'laundry-room': definedOnly({
+    // Mid-height on the dryer: its drum.
+    'dryer-tumble': at(L.dryerTop, (L.dryerTop?.y ?? 34) / 2),
+    // Just under the washer's open lid, at the water.
+    'washer-slosh': at(L.washerRim, (L.washerRim?.y ?? 34) - 6),
+    // The drain pipe under the sink.
+    'pipe-tick': at(L.sinkBasin, 12),
+  }),
+};
+
+function definedOnly(r: Record<string, Vec3 | undefined>): Record<string, Vec3> {
+  const out: Record<string, Vec3> = {};
+  for (const [k, p] of Object.entries(r)) if (p) out[k] = p;
+  return out;
+}
+
+/** One playable layer of a map's ambience. */
+export interface AmbienceLayer {
+  key: string;
+  def: AmbienceSoundDef;
+  position?: Vec3;
+}
+
+/** The layers a map's ambience plays, in `loops` order; unknown and repeated keys are skipped. */
+export function ambienceLayers(
+  ambience: Readonly<AmbienceDef>,
+  mapName = '',
+  positions: Readonly<Record<string, Readonly<Record<string, Vec3>>>> = AMBIENCE_POSITIONS,
+): AmbienceLayer[] {
+  const table = Object.hasOwn(positions, mapName) ? positions[mapName] : undefined;
+  const seen = new Set<string>();
+  const layers: AmbienceLayer[] = [];
+  for (const key of ambience.loops) {
+    if (seen.has(key) || !Object.hasOwn(AMBIENCE_SOUNDS, key)) continue;
+    seen.add(key);
+    const p = table && Object.hasOwn(table, key) ? table[key] : undefined;
+    layers.push({ key, def: AMBIENCE_SOUNDS[key]!, ...(p ? { position: { ...p } } : {}) });
+  }
+  return layers;
+}
+
+/** The part of `AudioSystem` the ambience uses. */
+export interface AmbienceAudio {
+  readonly running: boolean;
+  readonly backend: { now(): number };
+  startLoop(cue: Readonly<LoopCue>): VoiceHandle | null;
+  play(cue: Readonly<SoundCue>): boolean;
+  setReverb(key: string): boolean;
+}
+
+export interface AmbienceOptions {
+  /** Position tables to use instead of `AMBIENCE_POSITIONS`. */
+  positions?: Readonly<Record<string, Readonly<Record<string, Vec3>>>>;
+  /** Random source for tick spacing and pitch, [0, 1). Default `Math.random` (presentation only). */
+  random?: () => number;
+}
+
+interface IntervalState {
+  layer: AmbienceLayer;
+  nextAt: number;
+}
+
+export class Ambience {
+  readonly layers: readonly AmbienceLayer[];
+  readonly reverb: string;
+
+  private readonly audio: AmbienceAudio;
+  private readonly random: () => number;
+  private wanted = false;
+  private loopsStarted = false;
+  private readonly handles: VoiceHandle[] = [];
+  private readonly intervals: IntervalState[] = [];
+
+  constructor(
+    audio: AmbienceAudio,
+    map: Readonly<Pick<MapDef, 'name' | 'ambience'>>,
+    options: AmbienceOptions = {},
+  ) {
+    this.audio = audio;
+    this.random = options.random ?? Math.random;
+    this.layers = ambienceLayers(map.ambience, map.name, options.positions);
+    this.reverb = map.ambience.reverb;
+  }
+
+  /** True between `start` and `stop`. */
+  get started(): boolean {
+    return this.wanted;
+  }
+
+  /** True once the loops are actually playing. */
+  get playing(): boolean {
+    return this.loopsStarted;
+  }
+
+  /** Number of live loop handles. */
+  get loopCount(): number {
+    return this.handles.length;
+  }
+
+  /** Turn the ambience on: reverb now, loops as soon as the context runs. Idempotent. */
+  start(): void {
+    if (this.wanted) return;
+    this.wanted = true;
+    this.audio.setReverb(this.reverb);
+    this.update();
+  }
+
+  /** Turn it off: stop loops, forget pending ticks, reverb off. Idempotent. */
+  stop(): void {
+    if (!this.wanted) return;
+    this.wanted = false;
+    this.stopLoops();
+    this.audio.setReverb('none');
+  }
+
+  /** Call every frame: starts the loops once the context runs and fires due ticks. */
+  update(): void {
+    if (!this.wanted || !this.audio.running) return;
+    const now = this.audio.backend.now();
+    if (!this.loopsStarted) this.startLoops(now);
+    for (const it of this.intervals) {
+      if (now < it.nextAt) continue;
+      const { layer } = it;
+      const span = soundDef(layer.def.sound).rateJitter;
+      this.audio.play({
+        sound: layer.def.sound,
+        bus: 'music',
+        ...(layer.position ? { position: { ...layer.position } } : {}),
+        volume: layer.def.volume ?? 1,
+        rate: 1 + (this.random() * 2 - 1) * span,
+      });
+      it.nextAt = now + this.spacing(layer.def);
+    }
+  }
+
+  dispose(): void {
+    this.stop();
+  }
+
+  private startLoops(now: number): void {
+    this.loopsStarted = true;
+    for (const layer of this.layers) {
+      if (layer.def.mode === 'interval') {
+        this.intervals.push({ layer, nextAt: now + this.spacing(layer.def) });
+        continue;
+      }
+      const handle = this.audio.startLoop({
+        sound: layer.def.sound,
+        bus: 'music',
+        ...(layer.position ? { position: { ...layer.position } } : {}),
+        volume: layer.def.volume ?? 1,
+      });
+      if (handle) this.handles.push(handle);
+    }
+  }
+
+  private stopLoops(): void {
+    for (const h of this.handles) h.stop();
+    this.handles.length = 0;
+    this.intervals.length = 0;
+    this.loopsStarted = false;
+  }
+
+  private spacing(def: AmbienceSoundDef): number {
+    const [lo, hi] = def.interval ?? [6, 15];
+    return lo + this.random() * Math.max(0, hi - lo);
+  }
+}
