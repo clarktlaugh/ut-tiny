@@ -25,11 +25,16 @@ import { applyPoseToCamera } from '../../../src/render/scene/debugCamera';
 import { placeholderColor } from '../../../src/render/scene/materials';
 import type { Vec3 } from '../../../src/sim/types';
 
-const PROPS = ['washer', 'dryer'];
+const PROPS = ['washer', 'dryer', 'sink', 'hose', 'clothesline', 'clothes_pile', 'floor_fixtures'];
 /** Brush materials each prop replaces (hidden once its GLB is up). */
 const HIDES: Record<string, string[]> = {
   washer: ['enamel-washer', 'enamel-lid'],
   dryer: ['enamel-dryer', 'enamel-door'],
+  sink: ['porcelain-sink', 'porcelain-rim', 'chrome-faucet', 'metal-pipe'],
+  hose: ['metal-hose', 'metal-vent'],
+  clothesline: ['rubber-clothesline', 'fabric-shirt', 'fabric-sock', 'fabric-towel'],
+  clothes_pile: ['fabric-clothes'],
+  floor_fixtures: ['steel-drain', 'wood-door'],
 };
 
 interface PropReport {
