@@ -51,8 +51,8 @@ MapDef (TypeScript) ──art:mapdef──▶ .cache/<map>.mapdef.json
 - `npm run art:fetch` (P63) downloads CC0 sources named in `tools/art/sources.json` (Poly
   Haven, ambientCG) with md5 checks and writes their licenses into the index.
 - `npm run art:textures` (P64) resizes, packs ORM and converts to KTX2.
-- `npm run art:props -- <name>` (P66) runs one prop script; `art:room` (P69) the shell;
-  `art:scene` (P69, P74) the assembly with decals and scatter.
+- `npm run art:props -- <name>` (P66) runs one prop script (`washer`, `dryer`; section 11);
+  `art:room` (P69) the shell; `art:scene` (P69, P74) the assembly with decals and scatter.
 - `npm run art:bake -- <map> --quality preview|production` (P70) bakes and packs.
 - `tools/art/build/build-<map>.sh` (P75) runs the whole chain; M6 maps copy it.
 
@@ -294,8 +294,10 @@ bulb's direct term is never baked. Record the exposure the stills needed as `exp
   under twenty on four cores.
 - KTX-Software 4.3.2 (`toktx`, `ktx info`) from the GitHub release `.deb`, extracted with `ar`
   and `tar` into `.tools/ktx/`, no root needed.
-- `gltf-transform` CLI and `sharp` from `tools/art/package.json`; `@gltf-transform/core` for
-  the tests that read slot names and triangle counts.
+- `gltf-transform` CLI and `sharp` from `tools/art/package.json`. `@gltf-transform/core` and
+  `extensions` are also pinned (same version) in the root `devDependencies`, because the CI
+  `check` job installs only the root package and `tests/art/` reads the GLBs; the Meshopt
+  decoder in the tests is the one three.js ships.
 - Three.js 0.186 ships `KTX2Loader`, `MeshoptDecoder`, `GLTFLoader` and `PMREMGenerator`; the
   basis transcoder is copied to `public/basis/`. SwiftShader in CI has no ETC1S or ASTC
   hardware formats, so the transcoder falls back to RGBA8 there, which is fine for tests.
@@ -313,3 +315,123 @@ bulb's direct term is never baked. Record the exposure the stills needed as `exp
 | 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                       | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                |
 | 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                 | Pawns need a shadow from the key light; one shadow-casting light is within §12                             |
 | 2026-12-21 | meshopt, not Draco                                                                             | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
+| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)   | One script per prop serves every map; tests compare the sidecar to the brushes without Blender             |
+| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                             | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air          |
+
+## 11. The prop pattern (P66)
+
+A prop is one Python script under `tools/art/blender/props/` that builds named parts with the
+library in `tools/art/blender/lib/`, and one call to `prop.run`. Blender runs it headless:
+
+```
+npm run art:props -- washer                 # public/maps/laundry/props/washer.glb + washer.bounds.json
+npm run art:props -- washer --still prop    # plus tools/art/blender/renders/washer-prop.jpg (Cycles)
+npm run art:props -- washer --still prop --greybox --no-export   # the brushes from the same camera
+npx vitest run tests/art                    # bounds vs brushes, slot names, triangle budget
+node tools/art/blender/preview.ts --camera machines   # headless Three.js load + screenshot
+```
+
+The whole pipeline for a new prop, in about thirty lines:
+
+```python
+"""Detergent bottle on the shelf (plastic-detergent brush)."""
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True  # keep __pycache__ out of the repo
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from lib import materials, mesh, prop  # noqa: E402
+
+
+def build(col, group, origin):
+    # Real meters, Z-up, origin at the footprint center on the floor, front toward -Y.
+    # `group` holds the brushes (game meters) so sizes can be read from them: here 6 x 12 x 4 m.
+    body = mesh.box("body", (0.15, 0.10, 0.27), (0, 0, 0.135), col, radius=0.012)
+    mesh.inset(body, lambda c, n: n.y < -0.9 and abs(c.z - 0.14) < 0.01, 0.01, -0.001)  # label panel
+    materials.assign(body, "plastic-detergent")
+    materials.assign_where(body, "paper-label", lambda c, n: n.y < -0.9 and abs(c.z - 0.14) < 0.03)
+    cap = mesh.cylinder("cap", 0.03, 0.03, (0, 0, 0.285), col, segments=32)
+    materials.assign(cap, "plastic-cap")
+    return [body, cap]  # one object per named part; names become GLB nodes and sidecar keys
+
+
+if __name__ == "__main__":
+    prop.run("detergent", ("plastic-detergent",), build)
+```
+
+What `prop.run` does: reset the scene, load `.cache/<map>.mapdef.json` (`run.sh` refreshes it
+from `src/maps/<map>.ts`), select the brush group by material, put the prop origin at the
+group's footprint center on its lowest surface (`anchor=` picks a subset when a door or lid
+sticks out of the footprint), call `build`, render the still when asked, and hand the parts to
+`export.export_prop`, which bakes modifiers, writes both UV sets, scales by 40, exports GLB
+(Y-up), runs `gltf-transform dedup` (materials kept apart), `prune`, `weld` and `meshopt`, and
+writes the sidecar.
+
+| Module          | What it gives a prop script                                                                                                                                                                                                                                                 |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `lib/units`     | `SCALE`, Blender ⇄ game axis conversion (`(x, y, z)` real → `(40x, 40z, −40y)` game), `game_bounds`.                                                                                                                                                                        |
+| `lib/brushes`   | `load_mapdef`, `by_material`, `group_bounds`, `placement`, `camera`; `greybox` builds the brushes as Blender meshes for a "before" still or a visual fit check.                                                                                                             |
+| `lib/mesh`      | `box` (optionally rounded), `cylinder`, `rounded_rect`, `plate`/`polygon`, `loft` (closed or open profiles), `tube` (hoses and cords from a curve), `bevel`, `boolean`, `solidify`, `array`, `inset`, `shade_smooth` (sharp edges by angle), `join` (slots kept), `bounds`. |
+| `lib/uv`        | `box_project` (UV0 in real meters per material tile), `lightmap_unwrap` (UV1 `Lightmap`, packed, checked inside 0..1), `ensure` (both, idempotent; `export_prop` calls it).                                                                                                 |
+| `lib/materials` | `get`/`assign`/`assign_where` by `MaterialId`; the family is checked against section 4 and gets the grey-box placeholder color for stills. The GLB carries no textures.                                                                                                     |
+| `lib/export`    | `export_prop`: the GLB + sidecar step above.                                                                                                                                                                                                                                |
+| `lib/render`    | `studio` (neutral lights and a floor) and `still` from a `MapDef` camera or the `prop` three-quarter view, 75° vertical FOV like the game.                                                                                                                                  |
+| `lib/prop`      | `run`: the driver and its flags (`--out`, `--mapdef`, `--still`, `--greybox`, `--no-export`, `--samples`).                                                                                                                                                                  |
+
+Rules a prop script keeps:
+
+1. **Walkable surfaces sit on the brushes within 5 mm real (0.2 m game).** Tops, rims, floors
+   and ramps the sim lets a pawn stand on are modelled at exactly the brush height and extent;
+   bevels on those edges stay at 4 mm or under (`_appliance.EDGE`). Edges nobody stands on can
+   be rounder. Detail that would break a walkable plane (a raised control panel on a flat top,
+   a drum rib on the drum floor) moves somewhere else or sinks into a recess.
+2. **One object per named part.** Object names become GLB node names and sidecar keys, so the
+   test can ask for `top`, `drumFloor` or `door` by name. Keep the walkable pieces as their own
+   parts (the washer's `top`, `tub`, `water`, `lid`, `console`; the dryer's `top`, `drumFloor`,
+   `drumBack`, `door`) and put decoration in others.
+3. **Materials by `MaterialId` only** (section 4); a prop may add variants (`steel-tub`,
+   `glass-window`, `plastic-knob`) as long as the family exists. Nothing is textured in Blender.
+4. **Stay in budget:** 30 k triangles after meshopt per prop (60 k for baskets, hoses, lines).
+   The washer is 5.4 k, the dryer 8.3 k.
+5. **Check it three ways** before the PR: the sidecar test, a still next to its grey box, and the
+   Three.js preview (which also proves `uv1` and the slot names survive the exporter).
+
+The sidecar (`<prop>.bounds.json`) is game meters, Y-up, placed in the map:
+
+```json
+{
+  "prop": "washer", "map": "laundry-room", "scale": 40,
+  "placement": { "x": 20, "y": 0, "z": -32 },
+  "bounds": { "min": {...}, "max": {...} },
+  "parts": { "top": { "min": { "x": 8, "y": 32.8, "z": -44 }, "max": { "x": 32, "y": 34, "z": -20 } }, ... },
+  "materials": ["enamel-lid", "enamel-washer", ...],
+  "triangles": 5398, "glbBytes": 131652
+}
+```
+
+The washer, before (the `enamel-washer` and `enamel-lid` brushes) and after, from the same
+`prop` camera:
+
+| Before                                                                   | After                                                         |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------- |
+| ![washer grey box](../tools/art/blender/renders/washer-prop-greybox.jpg) | ![washer model](../tools/art/blender/renders/washer-prop.jpg) |
+
+And the dryer (`dryer-prop-greybox.jpg`, `dryer-prop.jpg` in the same folder); both machines on
+the grey box in Three.js from the `machines` camera: `three-machines.jpg`.
+
+Decisions the two machines made, for the next prop author:
+
+- The washer's control console is the bottom 0.1 m of the lid brush strip and the lid stands on
+  it: the brush says the back strip is solid from the top to 0.5 m above it, and a console in
+  front of the lid would have risen out of the walkable top. Knobs sit in a recess so they stay
+  within a millimetre of the console face.
+- The dryer is a front-loader with its controls on the front face, so its top is the flat
+  platform the brushes promise (spawn, pickup and jump pad live there). The drum is a
+  rounded-rectangle tunnel: the sim room is a box with a flat floor, and ribs and baffles keep
+  off the floor. The open door is a slab whose top face is the ramp brush plane, clipped at the
+  floor and at the cabinet face.
+- Both cabinets float 1 cm on feet, as real ones do; the brushes are solid to the floor, which
+  nobody can tell from a 0.4 m gap under a 34 m tower.
+- Rear hoses and cords run to the wall 0.15 m behind the machines (`_appliance.WALL_GAP`); they
+  are render-only and cross the hose-tunnel slot high above the ribs.
