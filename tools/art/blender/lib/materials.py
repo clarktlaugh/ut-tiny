@@ -60,7 +60,8 @@ def get(material_id: str) -> bpy.types.Material:
     bsdf.inputs["Base Color"].default_value = (*rgb, 1.0)
     if fam in ("metal", "chrome", "steel"):
         bsdf.inputs["Metallic"].default_value = 1.0
-        bsdf.inputs["Roughness"].default_value = {"chrome": 0.15, "steel": 0.35, "metal": 0.5}[fam]
+        # Mid-range of P65's FAMILY_PHYSICS roughness, so stills and the game's metals agree.
+        bsdf.inputs["Roughness"].default_value = {"chrome": 0.15, "steel": 0.45, "metal": 0.5}[fam]
     elif fam in ("enamel", "porcelain"):
         bsdf.inputs["Roughness"].default_value = 0.25
         bsdf.inputs["Coat Weight"].default_value = 1.0

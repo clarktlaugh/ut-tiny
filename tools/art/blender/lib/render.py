@@ -19,7 +19,8 @@ from . import brushes, materials, mesh, units
 FOV_DEG = 75.0
 
 
-def _camera_from_pose(pose: dict, origin, name: str = "StillCamera") -> bpy.types.Object:
+def camera_from_pose(pose: dict, origin=(0.0, 0.0, 0.0), name: str = "StillCamera") -> bpy.types.Object:
+    """A camera object at a ``MapDef`` pose (game meters, relative to ``origin``), 75° vertical FOV."""
     pos = pose["position"]
     yaw, pitch = float(pose["yaw"]), float(pose["pitch"])
     # Game forward at yaw 0 is -Z; positive pitch looks up.
@@ -86,7 +87,7 @@ def still(mapdef: dict, camera: str, out, origin=(0.0, 0.0, 0.0), width: int = 9
     out.parent.mkdir(parents=True, exist_ok=True)
     scene = bpy.context.scene
     pose = prop_pose(origin) if camera == "prop" else brushes.camera(mapdef, camera)["pose"]
-    scene.camera = _camera_from_pose(pose, origin)
+    scene.camera = camera_from_pose(pose, origin)
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
     scene.cycles.samples = samples
