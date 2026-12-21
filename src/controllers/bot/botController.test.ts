@@ -200,6 +200,9 @@ describe('bot controller roaming alone (P35)', () => {
       let back = -1;
       const { self } = await lone(start, 40, (bot, me) => {
         if (!me.alive || !me.grounded) return;
+        // Since P51 the route graph knows the way down from the start, so wait
+        // until the bot has actually come down before asking what it can reach.
+        if (me.position.y > start.y - 5) return;
         if (bot.follower.canReach(feetOf(me), drain, 0)) {
           back = me.position.y;
           return true;
