@@ -33,6 +33,23 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'materials',
+    title: 'Materials',
+    milestone: 'M5',
+    status: 'dev',
+    packet: 'P65',
+    updated: '2026-12-21',
+    whatToCheck:
+      'The laundry room materials on a wall of spheres and planes: real texture at 5 m, weave, grain and brushing from 0.5 m, enamel clearcoat and fabric sheen.',
+    checklist: [
+      'From the gallery camera, each sphere and plane reads as its real thing: enamel, painted steel, wood, fabric, concrete, porcelain, rubber.',
+      'CAM › to the macro camera (0.5 m from a plane): the weave, grain or brushed pattern is visible and tiles without seams. MAT › cycles which material it faces.',
+      'DETAIL off and on at the macro camera: off is the blurry macro texture alone; on brings the surface back.',
+      'Enamel spheres have a tight clearcoat highlight from the warm bulb; the towel and clothes have a soft sheen at grazing angles; glass and water see through.',
+      'Frame rate on the phone with the Perf overlay open; textures and draw calls stay flat while the camera moves.',
+    ],
+  },
+  {
     slug: 'arsenal-sandbox',
     title: 'Arsenal sandbox',
     milestone: 'M4',

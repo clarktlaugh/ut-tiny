@@ -1,0 +1,200 @@
+[
+  {
+    "shot": "desktop-wall",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-wall.jpg",
+    "fps": 1,
+    "errors": [],
+    "drawCalls": 185,
+    "triangles": 324536,
+    "textures": 85,
+    "shaders": {
+      "materials": 39,
+      "hooked": 39,
+      "linked": 39,
+      "uncompiled": 0,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 18
+    }
+  },
+  {
+    "shot": "desktop-gallery",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-gallery.jpg",
+    "fps": 3,
+    "errors": [],
+    "drawCalls": 69,
+    "triangles": 151812,
+    "textures": 41,
+    "shaders": {
+      "materials": 39,
+      "hooked": 18,
+      "linked": 18,
+      "uncompiled": 21,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 10
+    }
+  },
+  {
+    "shot": "desktop-macro-towel-detail",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-macro-towel-detail.jpg",
+    "fps": 3,
+    "errors": [],
+    "drawCalls": 42,
+    "triangles": 110122,
+    "textures": 26,
+    "shaders": {
+      "materials": 39,
+      "hooked": 7,
+      "linked": 7,
+      "uncompiled": 32,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 8
+    }
+  },
+  {
+    "shot": "desktop-macro-towel-nodetail",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-macro-towel-nodetail.jpg",
+    "fps": 2,
+    "errors": [],
+    "drawCalls": 42,
+    "triangles": 110122,
+    "textures": 26,
+    "shaders": {
+      "materials": 39,
+      "hooked": 7,
+      "linked": 7,
+      "uncompiled": 32,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 8
+    }
+  },
+  {
+    "shot": "desktop-macro-steel-detail",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-macro-steel-detail.jpg",
+    "fps": 3,
+    "errors": [],
+    "drawCalls": 42,
+    "triangles": 110122,
+    "textures": 26,
+    "shaders": {
+      "materials": 39,
+      "hooked": 7,
+      "linked": 7,
+      "uncompiled": 32,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 6
+    }
+  },
+  {
+    "shot": "desktop-macro-steel-nodetail",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-macro-steel-nodetail.jpg",
+    "fps": 3,
+    "errors": [],
+    "drawCalls": 42,
+    "triangles": 110122,
+    "textures": 26,
+    "shaders": {
+      "materials": 39,
+      "hooked": 7,
+      "linked": 7,
+      "uncompiled": 32,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 6
+    }
+  },
+  {
+    "shot": "desktop-macro-concrete-detail",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-macro-concrete-detail.jpg",
+    "fps": 4,
+    "errors": [],
+    "drawCalls": 41,
+    "triangles": 110120,
+    "textures": 16,
+    "shaders": {
+      "materials": 39,
+      "hooked": 4,
+      "linked": 4,
+      "uncompiled": 35,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 6
+    }
+  },
+  {
+    "shot": "desktop-macro-wood-detail",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-macro-wood-detail.jpg",
+    "fps": 3,
+    "errors": [],
+    "drawCalls": 42,
+    "triangles": 110122,
+    "textures": 21,
+    "shaders": {
+      "materials": 39,
+      "hooked": 7,
+      "linked": 7,
+      "uncompiled": 32,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 6
+    }
+  },
+  {
+    "shot": "desktop-macro-sphere-enamel",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/desktop-macro-sphere-enamel.jpg",
+    "fps": 2,
+    "errors": [],
+    "drawCalls": 47,
+    "triangles": 119054,
+    "textures": 26,
+    "shaders": {
+      "materials": 39,
+      "hooked": 9,
+      "linked": 9,
+      "uncompiled": 30,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 8
+    }
+  },
+  {
+    "shot": "phone-gallery",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/phone-gallery.jpg",
+    "fps": 4,
+    "errors": [],
+    "drawCalls": 40,
+    "triangles": 53612,
+    "textures": 39,
+    "shaders": {
+      "materials": 39,
+      "hooked": 22,
+      "linked": 22,
+      "uncompiled": 17,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 9
+    }
+  },
+  {
+    "shot": "phone-macro-towel-detail",
+    "file": "/home/user/ut-tiny/src/demos/materials/screenshots/phone-macro-towel-detail.jpg",
+    "fps": 4,
+    "errors": [],
+    "drawCalls": 5,
+    "triangles": 10,
+    "textures": 24,
+    "shaders": {
+      "materials": 39,
+      "hooked": 7,
+      "linked": 7,
+      "uncompiled": 32,
+      "fallbacks": [],
+      "detailFallbacks": [],
+      "programs": 7
+    }
+  }
+]
