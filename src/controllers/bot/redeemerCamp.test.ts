@@ -3,7 +3,10 @@
  * the Redeemer away, goes to the shelf before it returns, paces there (never
  * standing still long enough to count as stuck), and takes it within 5 s of
  * the respawn. The shelf is reached by the dryer-corner pad and its wall
- * dodge (R4), since the map's translocate link is out of the disc's reach.
+ * dodge (R4): the translocate link starts on the cross line (P54), far from
+ * the dryer top. Since P51 the shelf has drop links down (R11), so once the
+ * Redeemer is back every pickup in the room is a reachable roam target; the
+ * camper still has to step onto the Redeemer at its feet first.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../../maps/laundry-room';
