@@ -1,0 +1,18 @@
+{
+  "sets": [
+    {
+      "id": "concrete_floor_02",
+      "source": "polyhaven",
+      "license": "CC0",
+      "url": "https://polyhaven.com/a/concrete_floor_02",
+      "fetched": "2026-12-21"
+    },
+    {
+      "id": "Fabric030",
+      "source": "ambientcg",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Fabric030",
+      "fetched": "2026-12-21"
+    }
+  ]
+}
