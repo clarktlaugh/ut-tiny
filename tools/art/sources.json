@@ -1,17 +1,167 @@
 {
   "sets": [
     {
-      "id": "concrete_floor_02",
-      "source": "polyhaven",
+      "id": "Tiles107",
+      "source": "ambientcg",
+      "families": ["floor"],
+      "tileMeters": 0.6,
       "license": "CC0",
-      "url": "https://polyhaven.com/a/concrete_floor_02",
+      "url": "https://ambientcg.com/view?id=Tiles107",
+      "fetched": "2026-12-21",
+      "size": 1024
+    },
+    {
+      "id": "Tiles141",
+      "source": "ambientcg",
+      "families": ["tile"],
+      "tileMeters": 0.3,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Tiles141",
+      "fetched": "2026-12-21",
+      "size": 1024
+    },
+    {
+      "id": "Concrete034",
+      "source": "ambientcg",
+      "families": ["concrete"],
+      "tileMeters": 1.5,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Concrete034",
+      "fetched": "2026-12-21",
+      "size": 1024
+    },
+    {
+      "id": "PaintedPlaster017",
+      "source": "ambientcg",
+      "families": ["wall"],
+      "tileMeters": 1,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=PaintedPlaster017",
+      "fetched": "2026-12-21",
+      "size": 1024
+    },
+    {
+      "id": "Plaster007",
+      "source": "ambientcg",
+      "families": ["drywall"],
+      "tileMeters": 1,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Plaster007",
       "fetched": "2026-12-21"
     },
     {
-      "id": "Fabric030",
+      "id": "OfficeCeiling001",
       "source": "ambientcg",
+      "families": ["ceiling"],
+      "tileMeters": 0.6,
       "license": "CC0",
-      "url": "https://ambientcg.com/view?id=Fabric030",
+      "url": "https://ambientcg.com/view?id=OfficeCeiling001",
+      "fetched": "2026-12-21"
+    },
+    {
+      "id": "PaintedMetal004",
+      "source": "ambientcg",
+      "families": ["enamel"],
+      "tileMeters": 0.5,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=PaintedMetal004",
+      "fetched": "2026-12-21",
+      "size": 1024
+    },
+    {
+      "id": "Metal027",
+      "source": "ambientcg",
+      "families": ["metal"],
+      "tileMeters": 0.5,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Metal027",
+      "fetched": "2026-12-21",
+      "size": 1024
+    },
+    {
+      "id": "Metal055A",
+      "source": "ambientcg",
+      "families": ["chrome"],
+      "tileMeters": 0.3,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Metal055A",
+      "fetched": "2026-12-21",
+      "detailPattern": "fine-brushed"
+    },
+    {
+      "id": "Metal046B",
+      "source": "ambientcg",
+      "families": ["steel"],
+      "tileMeters": 0.5,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Metal046B",
+      "fetched": "2026-12-21",
+      "detailPattern": "brushed"
+    },
+    {
+      "id": "Wood099",
+      "source": "ambientcg",
+      "families": ["wood"],
+      "tileMeters": 0.6,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Wood099",
+      "fetched": "2026-12-21",
+      "size": 1024
+    },
+    {
+      "id": "Plastic010",
+      "source": "ambientcg",
+      "families": ["plastic"],
+      "tileMeters": 0.3,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Plastic010",
+      "fetched": "2026-12-21"
+    },
+    {
+      "id": "Fabric087",
+      "source": "ambientcg",
+      "families": ["fabric"],
+      "tileMeters": 0.3,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Fabric087",
+      "fetched": "2026-12-21",
+      "detailPattern": "weave",
+      "size": 1024
+    },
+    {
+      "id": "Cardboard002",
+      "source": "ambientcg",
+      "families": ["cardboard"],
+      "tileMeters": 0.4,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Cardboard002",
+      "fetched": "2026-12-21"
+    },
+    {
+      "id": "Rubber004",
+      "source": "ambientcg",
+      "families": ["rubber"],
+      "tileMeters": 0.3,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Rubber004",
+      "fetched": "2026-12-21"
+    },
+    {
+      "id": "Porcelain001",
+      "source": "ambientcg",
+      "families": ["porcelain"],
+      "tileMeters": 0.5,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Porcelain001",
+      "fetched": "2026-12-21"
+    },
+    {
+      "id": "Paper001",
+      "source": "ambientcg",
+      "families": ["paper"],
+      "tileMeters": 0.3,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Paper001",
       "fetched": "2026-12-21"
     }
   ]
