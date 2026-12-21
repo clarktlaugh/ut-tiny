@@ -26,7 +26,7 @@ DEFAULT_OUT = "public/maps/laundry/props"
 def _args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     p = argparse.ArgumentParser(prog="run.sh <prop>.py")
-    p.add_argument("--out", default=DEFAULT_OUT, help="GLB and sidecar directory (repo-relative)")
+    p.add_argument("--out", default=None, help=f"GLB and sidecar directory (repo-relative; default {DEFAULT_OUT}, or the script's own)")
     p.add_argument("--mapdef", default=None, help="MapDef JSON (default .cache/laundry-room.mapdef.json)")
     p.add_argument("--still", default=None, metavar="CAMERA", help="render a still from this MapDef camera, or `prop` for a three-quarter view")
     p.add_argument("--still-out", default=None, help="image path for --still (default tools/art/blender/renders/<name>-<camera>[-greybox].jpg)")
@@ -48,7 +48,7 @@ def reset_scene() -> None:
 
 def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, float] | None = None,
         anchor: tuple[str, ...] | None = None, where=None,
-        origin: tuple[float, float, float] | None = None) -> None:
+        origin: tuple[float, float, float] | None = None, out: str | None = None) -> None:
     """Build, optionally render and export the prop ``name``; see the module docstring.
 
     ``brush_materials`` select the brush group handed to ``build``; ``anchor`` (default: the
@@ -56,7 +56,8 @@ def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, flo
     or lid that sticks out does not shift it. ``where(brush) -> bool`` narrows the group when
     a material is shared with brushes elsewhere in the map (``metal-bracket``).
     ``origin`` (game meters) overrides the computed placement, for a prop such as the
-    clothesline whose brushes float far above the floor.
+    clothesline whose brushes float far above the floor. ``out`` is the script's default
+    output directory (the room shell writes to ``public/maps/laundry/room``); ``--out`` wins.
     """
     args = _args()
     root = export.ROOT
@@ -85,4 +86,4 @@ def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, flo
         render.still(mapdef, args.still, still_out, origin=origin, samples=args.samples)
 
     if not args.no_export:
-        export.export_prop(name, parts, origin, root / args.out, mapdef, tiles=tiles)
+        export.export_prop(name, parts, origin, root / (args.out or out or DEFAULT_OUT), mapdef, tiles=tiles)

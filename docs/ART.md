@@ -53,7 +53,9 @@ MapDef (TypeScript) ──art:mapdef──▶ .cache/<map>.mapdef.json
 - `npm run art:textures` (P64) resizes, packs ORM and converts to KTX2; the material library
   (P65, section 12) reads the result through `index.json`.
 - `npm run art:props -- <name>` (P66) runs one prop script (`washer`, `dryer`; section 11);
-  `art:room` (P69) the shell; `art:scene` (P69, P74) the assembly with decals and scatter.
+  `tools/art/blender/run.sh rooms/laundry_shell.py` (P69, section 13) the shell and
+  `rooms/laundry_scene.py` the assembly, lights and reference stills (P74 adds decals and
+  scatter; P70 adds the `art:room` / `art:scene` aliases with `package.json`).
 - `npm run art:bake -- <map> --quality preview|production` (P70) bakes and packs.
 - `tools/art/build/build-<map>.sh` (P75) runs the whole chain; M6 maps copy it.
 
@@ -521,3 +523,123 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
 index: await fetchTextureIndex(), scale: map.scale, refs: manifest.materials })`, then
 `library.get(slotName)` per GLB material slot, `lightMap` and `envMap` added by the loader,
 `await library.ready()` before `data-ready`. The library is the owner: `dispose()` on map unload.
+
+## 13. The room pattern (P69)
+
+A room is two scripts under `tools/art/blender/rooms/` and the light units in
+`tools/art/blender/lib/lighting.py`. The laundry room is the first instance; an M6 map copies
+`laundry_shell.py` and `laundry_scene.py`, renames the constants and keeps the rules below.
+
+```
+tools/art/blender/run.sh rooms/laundry_shell.py          # public/maps/laundry/room/shell.glb + shell.bounds.json
+tools/art/blender/run.sh rooms/laundry_scene.py          # .cache/laundry-scene.blend, six stills in docs/art/laundry/
+tools/art/blender/run.sh rooms/laundry_scene.py --no-stills            # assemble and save only (seconds)
+tools/art/blender/run.sh rooms/laundry_scene.py --cameras shelf --samples 16 --size 480x270   # a quick look
+npx vitest run tests/art/room.test.ts                    # shell slabs vs the shell brushes, slots, budget
+```
+
+(P70 owns `package.json` and adds the `art:room` / `art:scene` aliases of section 2.)
+
+**The shell** (`laundry_shell.py`) is a prop script in every respect of section 11, run with
+`origin=(0, 0, 0)` and `out="public/maps/laundry/room"`: the brush group is the six `shell`
+brushes and the parts are the slabs those brushes are, so the sidecar can be checked against
+them. Rules it keeps, on top of section 11:
+
+1. **The room-side faces are the brush planes.** Floor top at y 0, wall faces at x ±60 and
+   z ±50, ceiling at 96, every slab as thick as its brush (1 m game, 25 mm real), read from the
+   MapDef with `brushes.local_bounds`, never typed in. `tests/art/room.test.ts` holds each slab
+   part (`floor`, `wallBack`, `wallFront`, `wallLeft`, `wallRight`, `ceiling`) to its brush within
+   0.2 m and the union of the six to the union of the brushes.
+2. **Fixtures sit where the MapDef puts them.** The bulb globe is centred on the `point` light
+   (game (0, 90, 0)); the window slit is cut through the wall the `directional` light's
+   direction enters by (it travels +z, so the back wall), above the shelf brush; the door jamb
+   lines the `wood-door` brush; the vent duct runs through the wall behind the `metal-vent`
+   brush. The test checks all four, so a map edit that moves a light or the door fails here.
+3. **Render-only trim stays thin.** Collision is the brush plane, so anything proud of a wall
+   (baseboard, outlet plates, the window stool) is a few millimetres real and nothing a pawn
+   stands on. Pockets (door jamb, window, hookup box, gang boxes) are cut into the slab and
+   never through it except the window and the vent, and the vent is capped outside so no
+   daylight leaks.
+4. **One object per named part, by `MaterialId`.** The per-wall ids of the grey box
+   (`wall-back` ... `ceiling-drywall`) name the drywall so the material library serves both; the
+   floor adds `floor-vinyl` and `floor-grout` (12-inch tiles centred on the room, so UV0 maps
+   one tile per cell), trim is `wood-trim` (P68's casing id), new ids follow section 4.
+5. **Budget: 40 k triangles after meshopt.** The laundry shell is 11.4 k: 90 chamfered tiles
+   are 4 k, the rest is fixtures. Imperfections are geometry only where a tiny player would see
+   relief (tape seams 0.5 mm proud, nail pops, a mop scuff groove above the baseboard);
+   colour wear is P74's decals.
+
+**The assembly** (`laundry_scene.py`) builds the whole room in one Blender scene, in real meters,
+and never fails on a missing file:
+
+- The shell and every prop GLB under `public/maps/laundry/props/` are imported under an empty
+  scaled by 1/40 at the sidecar's `placement`, and their slots are re-pointed at
+  `lib/materials` so the stills use one placeholder palette. Blender's importer has no meshopt
+  decoder, so `lib/glb-decode.ts` (gltf-transform + three's decoder) first writes plain copies
+  under `.cache/glb-plain/`, only for files newer than their copy.
+- A prop whose GLB is missing is stood in by its brush boxes: `PROPS` maps each prop to the
+  brush materials (and `where` filter) its script selects, mirrored from `props/*.py`. Every
+  brush no prop covers is drawn as a box too (today the three P51 catch ledges), so the scene
+  is complete whatever has merged. The record (`.cache/laundry-scene.json`) says which.
+- `MapDef.lights` become Cycles lights in real units; `cameras` become `cam:<name>` objects.
+  The `.blend` is saved before any render, so P70 can open it headless.
+
+**Light units** (`lib/lighting.py`): Cycles' white is 683 lm per radiant watt, so
+
+| Real quantity                   | Cycles                                                                                 | Helper                       |
+| ------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------- |
+| Bulb of _L_ lumens              | point light power _L_ / 683 W, radius = globe                                          | `point_watts`, `point_light` |
+| Sun of _E_ lux                  | sun strength _E_ / 683 W/m², 0.53° disc                                                | `sun_strength`, `sun_light`  |
+| Sky fill of _E_ lux at a window | area light of _E_ / 683 × area W in the opening                                        | `area_watts`, `area_light`   |
+| Colour temperature              | `kelvinToRgb` (`src/render/scene/materials.ts`) made linear, normalised to luminance 1 | `kelvin_rgb`                 |
+
+The laundry rig: the bulb is a 100 W-equivalent 1600 lm 2700 K A19 (30 mm globe radius, so its
+shadow edge is hard but not razor), the daylight is a 5500 K sun of 1500 lx along the MapDef
+direction through the slit, with a 6500 K fill of 700 lx at the window plane and a camera-only
+sky card behind the glass; the world is near black. A real noon sun is ten stops over a bare
+bulb and prints as white, so the sun is a low winter sun through a dusty basement slit: both
+sources read in one exposure, which is the design's point. A third, diegetic practical is the
+dryer's own drum lamp (80 lm 2700 K at the top of the door opening, `DRUM_LAMP`): neither room
+source reaches the drum (the bulb enters the opening at 75°, the sun travels away from it) and
+the Super Shield room has to read; it is static, so the bake carries it whole. The grey box's
+`ambient` entry is not a light here; the bake carries the indirect light. In the scene the bulb globe glows for the
+camera only (an emission material, invisible to diffuse, glossy and shadow rays) and glass
+casts no shadow, so the sun and the point light pass through the window and the globe.
+
+**Exposure.** Stills and bakes render in the Standard view transform with no look (Filmic and
+AgX off): the game applies three.js' ACES filmic with the manifest's `exposure`, a linear gain,
+and Blender's exposure is in stops, so `exposure = 2 ** stops`. The scene script renders each
+camera to a linear EXR, picks the stops that put the pooled median luminance of the room
+cameras (`overview`, `machines`, `table`, `sink`) at middle grey (`auto_stops`, quarter-stop
+steps; `--exposure` overrides), then tonemaps every EXR through `aces_tonemap`, a line-for-line
+port of `ACESFilmicToneMapping`, so a reference still is what the game will show at that
+exposure. The laundry room needs **exposure 19.03** (+4.25 stops); P70 writes it into
+`art.json` and bakes at the same stops.
+
+**Reference stills.** `docs/art/laundry/<camera>.jpg`, 960 × 540, 128 samples, OpenImageDenoise,
+one per `LAUNDRY_ROOM.cameras` entry, indexed in `docs/art/laundry/README.md` with the light
+list and per-still times. The design's two light sources are the check: the bulb's hard shadow
+(the machines on the floor, the towel on the washer), the cool slit of daylight on the shelf
+and the back wall, and readable detail inside the dryer drum (lit by the bulb through the open
+door and by bounce). Headless here: assembly 1 s, the six stills 11.6 min on four
+cores.
+
+Decisions the laundry room made, for the next room author:
+
+- The bulb is a porcelain keyless lampholder with a pull chain, not a pendant: the MapDef light
+  is 15 cm under the ceiling, which is exactly a surface-mounted holder plus an A19.
+- The baseboard is 9 mm proud of the collision wall (0.36 m game) rather than recessed: a wall
+  face set back from the brush plane would move every shot and decal off the surface, and a
+  pawn's feet inside a skirting board are invisible at speed.
+- The window is 1.2 × 0.35 m with its sill 8 cm above the shelf (1.88 m): with the MapDef's
+  34° ray, a sill any higher throws the sun past the shelf's front edge onto the table; this
+  low, the band rakes the shelf front and the bottles cast long shadows across it.
+- The hose tunnel reads only by its ends and the upper rib gaps at the map exposure: the shelf
+  and the machine tops shade the slot, which is what the bake will give too. The `hose` camera
+  looks downhill at its darkest stretch; a tunnel practical is a P70 / P76 call, not made here.
+- The duplex outlet is under P66's washer plug; the 240 V receptacle is left of the vent plate,
+  because P66's dryer plug lands on P68's plate (the dryer cord's x should move; noted on the
+  dryer script).
+- The washer box is one recessed plastic box with hot and cold bibbs under a single shut-off
+  lever, its standpipe elbowing out of the wall: the gap behind the machines is the hose
+  tunnel, so nothing plumbed can stand on that floor.
