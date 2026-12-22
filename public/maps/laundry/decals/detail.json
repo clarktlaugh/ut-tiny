@@ -1,0 +1,345 @@
+{
+  "map": "laundry-room",
+  "generator": "tools/art/blender/detail (rooms/laundry_scene.py)",
+  "decals": {
+    "file": "decals.glb",
+    "bytes": 58768,
+    "triangles": 3126,
+    "placed": [
+      {
+        "name": "label-detergent",
+        "material": "decal-label-detergent",
+        "target": "shelf:detergent",
+        "object": "decal:label-detergent:0",
+        "triangles": 154,
+        "center": {
+          "x": -20.0,
+          "y": 77.5,
+          "z": -42.98
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "label-bleach",
+        "material": "decal-label-bleach",
+        "target": "shelf:bleach",
+        "object": "decal:label-bleach:0",
+        "triangles": 132,
+        "center": {
+          "x": 45.0,
+          "y": 77.5,
+          "z": -43.039
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "print-sheets",
+        "material": "decal-print-sheets",
+        "target": "shelf:sheets",
+        "object": "decal:print-sheets:0",
+        "triangles": 192,
+        "center": {
+          "x": -4.0,
+          "y": 75.6,
+          "z": -41.98
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "panel-washer",
+        "material": "decal-panel-washer",
+        "target": "washer:console",
+        "object": "decal:panel-washer:0",
+        "triangles": 288,
+        "center": {
+          "x": 20.0,
+          "y": 36.0,
+          "z": -42.57
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "panel-dryer",
+        "material": "decal-panel-dryer",
+        "target": "dryer:cabinet",
+        "object": "decal:panel-dryer:0",
+        "triangles": 192,
+        "center": {
+          "x": 48.0,
+          "y": 31.4,
+          "z": -20.041
+        },
+        "missedRays": 13
+      },
+      {
+        "name": "badge-quellvane",
+        "material": "decal-badge-quellvane",
+        "target": "washer:cabinet",
+        "object": "decal:badge-quellvane:0",
+        "triangles": 12,
+        "center": {
+          "x": 20.0,
+          "y": 30.2,
+          "z": -20.041
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "badge-quellvane",
+        "material": "decal-badge-quellvane",
+        "target": "dryer:cabinet",
+        "object": "decal:badge-quellvane:1",
+        "triangles": 10,
+        "center": {
+          "x": 38.6,
+          "y": 29.6,
+          "z": -20.041
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "print-outlet",
+        "material": "decal-print-outlet",
+        "target": "shell:outlets",
+        "object": "decal:print-outlet:0",
+        "triangles": 4,
+        "center": {
+          "x": 9.6,
+          "y": 42.08,
+          "z": -49.981
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-scuffs",
+        "material": "decal-wear-scuffs",
+        "target": "shell:wallLeft",
+        "object": "decal:wear-scuffs:0",
+        "triangles": 288,
+        "center": {
+          "x": -59.98,
+          "y": 5.6,
+          "z": -38.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-scuffs",
+        "material": "decal-wear-scuffs",
+        "target": "shell:wallLeft",
+        "object": "decal:wear-scuffs:1",
+        "triangles": 220,
+        "center": {
+          "x": -59.983,
+          "y": 5.2,
+          "z": 18.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-scuffs",
+        "material": "decal-wear-scuffs",
+        "target": "shell:wallBack",
+        "object": "decal:wear-scuffs:2",
+        "triangles": 288,
+        "center": {
+          "x": -46.0,
+          "y": 5.4,
+          "z": -49.985
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-scuffs",
+        "material": "decal-wear-scuffs",
+        "target": "shell:wallBack",
+        "object": "decal:wear-scuffs:3",
+        "triangles": 152,
+        "center": {
+          "x": -6.0,
+          "y": 5.0,
+          "z": -49.981
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-scuffs",
+        "material": "decal-wear-scuffs",
+        "target": "shell:wallFront",
+        "object": "decal:wear-scuffs:4",
+        "triangles": 288,
+        "center": {
+          "x": -14.0,
+          "y": 5.4,
+          "z": 49.981
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-scuffs",
+        "material": "decal-wear-scuffs",
+        "target": "shell:wallFront",
+        "object": "decal:wear-scuffs:5",
+        "triangles": 240,
+        "center": {
+          "x": 12.0,
+          "y": 5.0,
+          "z": 49.981
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-scuffs",
+        "material": "decal-wear-scuffs",
+        "target": "shell:wallRight",
+        "object": "decal:wear-scuffs:6",
+        "triangles": 288,
+        "center": {
+          "x": 59.98,
+          "y": 5.4,
+          "z": -2.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-rust-ring",
+        "material": "decal-wear-rust-ring",
+        "target": "shell:floor",
+        "object": "decal:wear-rust-ring:0",
+        "triangles": 128,
+        "center": {
+          "x": -37.6,
+          "y": 0.018,
+          "z": 31.4
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-detergent-drip",
+        "material": "decal-wear-detergent-drip",
+        "target": "shelf:shelf",
+        "object": "decal:wear-detergent-drip:0",
+        "triangles": 32,
+        "center": {
+          "x": -19.4,
+          "y": 72.019,
+          "z": -41.5
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-fingerprints",
+        "material": "decal-wear-fingerprints",
+        "target": "washer:top",
+        "object": "decal:wear-fingerprints:0",
+        "triangles": 40,
+        "center": {
+          "x": 13.5,
+          "y": 34.021,
+          "z": -40.6
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-fingerprints",
+        "material": "decal-wear-fingerprints",
+        "target": "washer:top",
+        "object": "decal:wear-fingerprints:1",
+        "triangles": 40,
+        "center": {
+          "x": 27.0,
+          "y": 34.021,
+          "z": -40.4
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-fingerprints",
+        "material": "decal-wear-fingerprints",
+        "target": "washer:lid",
+        "object": "decal:wear-fingerprints:2",
+        "triangles": 40,
+        "center": {
+          "x": 26.0,
+          "y": 41.5,
+          "z": -42.6
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-fingerprints",
+        "material": "decal-wear-fingerprints",
+        "target": "dryer:cabinet",
+        "object": "decal:wear-fingerprints:3",
+        "triangles": 40,
+        "center": {
+          "x": 57.6,
+          "y": 17.0,
+          "z": -20.041
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-fingerprints",
+        "material": "decal-wear-fingerprints",
+        "target": "dryer:top",
+        "object": "decal:wear-fingerprints:4",
+        "triangles": 40,
+        "center": {
+          "x": 47.5,
+          "y": 34.021,
+          "z": -23.2
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-lint-trap",
+        "material": "decal-wear-lint-trap",
+        "target": "dryer:lintTrap",
+        "object": "decal:wear-lint-trap:0",
+        "triangles": 18,
+        "center": {
+          "x": 42.0,
+          "y": 33.98,
+          "z": -22.4
+        },
+        "missedRays": 0
+      }
+    ]
+  },
+  "scatter": {
+    "file": "scatter.glb",
+    "bytes": 58284,
+    "seed": 74,
+    "budget": 400,
+    "instances": 325,
+    "triangles": 31356,
+    "kinds": {
+      "lint": {
+        "count": 100,
+        "material": "fabric-lint",
+        "triangles": 80
+      },
+      "dust": {
+        "count": 60,
+        "material": "fabric-dust",
+        "triangles": 320
+      },
+      "sock": {
+        "count": 3,
+        "material": "fabric-sock",
+        "triangles": 236
+      },
+      "clothespin": {
+        "count": 2,
+        "material": "wood-clothespin",
+        "triangles": 124
+      },
+      "granule": {
+        "count": 160,
+        "material": "plastic-granule",
+        "triangles": 20
+      }
+    }
+  }
+}
