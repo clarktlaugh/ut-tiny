@@ -31,7 +31,10 @@ const ROOT = fileURLToPath(new URL('../../../..', import.meta.url)) as string;
 const PAGE = '/tools/art/blender/detail/preview.html';
 
 const argv = process.argv.slice(2);
+/** `--name value` or `--name=value` (a `--look` value starts with `-` for negative x). */
 const opt = (name: string, fallback: string): string => {
+  const eq = argv.find((a) => a.startsWith(`--${name}=`));
+  if (eq) return eq.slice(name.length + 3);
   const i = argv.indexOf(`--${name}`);
   return i !== -1 && argv[i + 1] ? argv[i + 1]! : fallback;
 };
