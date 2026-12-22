@@ -27,6 +27,11 @@
  * is back, the Redeemer above all) paces around the spot instead of standing
  * still, and a pickup that appears under a waiting bot is stepped onto.
  *
+ * P82: pickups are rated by route length. Each decision builds one
+ * `RouteCostField` from the bot's feet, lazily, over the links the follower
+ * may plan through right now (`routeLinkFilter`), and passes it to the goals
+ * as `GoalContext.routeDistance`.
+ *
  * Determinism: all randomness is a seeded `Rng` per bot.
  */
 import { WEAPONS } from '../../data/weapons';
@@ -68,7 +73,13 @@ import {
   type GoalWeights,
 } from './goals';
 import { padHazards } from './hazards';
-import { copy, horizontalDirection, horizontalDistance } from './math';
+import {
+  RouteCostField,
+  copy,
+  horizontalDirection,
+  horizontalDistance,
+  type RouteLinkFilter,
+} from './math';
 import { PathFollower, feetOf, type FollowStep } from './pathFollower';
 import { Perception, type EnemyMemory } from './perception';
 import type { RoutePlanner } from './routeGraph';
@@ -125,6 +136,13 @@ export const SCAN_RATE = 2.5;
  */
 export const ESCAPE_SLACK_SECONDS = 4;
 export const ESCAPE_HEALTH_MARGIN = 1;
+/**
+ * P82: after a region offered no escape landing, wait this long before the
+ * next search there. The search scans a third of the mesh (about 0.35 s on
+ * the laundry room), and a bot stuck in the washer drum, which has no exit,
+ * repeated it every decision.
+ */
+export const ESCAPE_RETRY_SECONDS = 10;
 /** Waiting at a pickup that is still away, the bot paces within this of it, m. */
 export const CAMP_RADIUS = 2.5;
 /** Pace speed as a fraction of ground speed, and seconds per leg. */
@@ -177,6 +195,23 @@ function mainRegionOf(nav: NavMesh): { region: number; point: Vec3 } | null {
   return out;
 }
 
+/**
+ * P82: the links a route estimate may use right now, the same ones the path
+ * follower plans through: the profile's kinds, `translocate` only at
+ * `TRANSLOCATOR_SKILL` while the bot owns the translocator, and none of the
+ * `blocked` link indices.
+ */
+export function routeLinkFilter(
+  profile: Readonly<SkillProfile>,
+  self: Readonly<PawnState>,
+  blocked: Iterable<number>,
+): RouteLinkFilter {
+  const out = new Set(blocked);
+  const disc = profile.level >= TRANSLOCATOR_SKILL && owns(self, 'teleporter');
+  return (index, kind) =>
+    !out.has(index) && (kind === 'translocate' ? disc : profile.allowedLinks.has(kind));
+}
+
 export class BotController implements Controller {
   readonly pawnId: PawnId;
   readonly profile: SkillProfile;
@@ -208,6 +243,8 @@ export class BotController implements Controller {
   /** The escape in progress, kept stable while the helper runs. */
   private escaping: { heading: Vec3; threat: Vec3 } | null = null;
   private escapeReadyTick = 0;
+  /** A region that offered no escape landing, and when to search it again (P82). */
+  private noEscape: { region: number; until: Tick } | null = null;
   /** Pacing while camping. */
   private paceDir: Vec3 | null = null;
   private paceFlipTick = 0;
@@ -558,8 +595,25 @@ export class BotController implements Controller {
       visited: this.visited,
       isBlacklisted: (key) => this.isBlacklisted(key, tick),
       canReach: (position) => this.follower.canReach(feetOf(self), position, tick),
+      routeDistance: this.routeEstimate(tick, self),
       groundSpeed: this.groundSpeed,
       ...(this.weights ? { weights: this.weights } : {}),
+    };
+  }
+
+  /**
+   * P82: route-length estimate from the bot's feet, m (Infinity off the mesh
+   * or out of reach). The field is built on the first query, once per call.
+   */
+  routeEstimate(tick: Tick, self: Readonly<PawnState>): (position: Readonly<Vec3>) => number {
+    let field: RouteCostField | null = null;
+    return (position) => {
+      field ??= new RouteCostField(
+        this.nav,
+        feetOf(self),
+        routeLinkFilter(this.profile, self, this.follower.blocked(tick)),
+      );
+      return field.to(position);
     };
   }
 
@@ -697,7 +751,14 @@ export class BotController implements Controller {
     if (!main) return null;
     const feet = feetOf(self);
     if (this.follower.canReach(feet, main.point, tick)) return null;
+    const here = this.nav.nearest(feet);
+    const region = here >= 0 ? this.nav.data.region[here]! : OFF_MESH;
+    const n = this.noEscape;
+    if (n && n.region === region && tick < n.until) return null;
     this.escape = this.pickEscape(tick, self, feet);
+    if (!this.escape && region !== OFF_MESH) {
+      this.noEscape = { region, until: tick + Math.round(ESCAPE_RETRY_SECONDS * TICK_RATE) };
+    }
     return this.escape;
   }
 

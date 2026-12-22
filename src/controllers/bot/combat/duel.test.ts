@@ -24,13 +24,20 @@
  *   plain shock. Pickup rating now halves the priority of precision weapons
  *   below `TACTICS_LEVEL`, and the mean is 12.8 on seeds 1–10 (13.4 on seeds
  *   1–40, blocks 12.8 / 13.8 / 13.9 / 13.0), so the floor is back to 12.
+ * - P82 (#172): pickups are rated by the route estimate (`RouteCostField`)
+ *   and below `TACTICS_LEVEL` weapon choice halves precision weapons too.
+ *   Both are neutral here: 13.3 on seeds 1–40 (blocks 13.4 / 13.4 / 13.6 /
+ *   12.9; route alone 13.3, weapon choice alone 13.4, neither 13.4), since
+ *   after P78 a Novice rarely picks up a precision weapon. With the
+ *   `assault, shock, shockScoped` loadout the weapon choice is worth 12.5 →
+ *   15.4 frags (seeds 1–40).
  */
 import { describe, expect, it } from 'vitest';
 import { LAUNDRY_ROOM } from '../../../maps/laundry-room';
 import { NavMesh, bakeNavMesh } from '../../../nav';
 import { describeSeries, runSeries } from './duel';
 
-/** Floor for the Novice vs Novice frags per match (P78 measured 12.8; P51 12.1; P56 14.4; P50 8.6). */
+/** Floor for the Novice vs Novice frags per match (P82 measured 13.4; P78 12.8; P51 12.1; P56 14.4; P50 8.6). */
 const NOVICE_FRAGS = 12;
 
 describe('bot duel acceptance (laundry room)', () => {
@@ -44,7 +51,7 @@ describe('bot duel acceptance (laundry room)', () => {
     expect(series.wins[0]).toBeGreaterThanOrEqual(18);
   }, 600_000);
 
-  it('Novice vs Novice finishes fights: ≥ 12 frags per 4-minute match (P50, P56, P78)', async () => {
+  it('Novice vs Novice finishes fights: ≥ 12 frags per 4-minute match (P50, P56, P78, P82)', async () => {
     const t0 = performance.now();
     const series = await runSeries(10, { skills: [0, 0], nav, seed: 1 });
     const frags = series.results.map((r) => r.frags[0] + r.frags[1]);

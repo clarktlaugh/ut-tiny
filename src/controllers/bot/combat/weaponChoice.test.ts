@@ -3,6 +3,7 @@ import { WEAPONS } from '../../../data/weapons';
 import { PAWN_STATS } from '../../../sim/types';
 import {
   RETREAT_MINES_BOOST,
+  UNSKILLED_PRECISION_FACTOR,
   chooseWeapon,
   redeemerSafeDistance,
   redeemerShot,
@@ -10,7 +11,7 @@ import {
 } from './weaponChoice';
 import { fakePawn } from './testing';
 import { idleWeaponSlot } from './controller';
-import { REDEEMER_FAR, REDEEMER_RISK, WEAPON_RANGES } from './tuning';
+import { REDEEMER_FAR, REDEEMER_RISK, TACTICS_LEVEL, WEAPON_RANGES } from './tuning';
 
 const arsenal = fakePawn(
   1,
@@ -135,5 +136,39 @@ describe('weapon choice', () => {
     expect(idleWeaponSlot(empty, WEAPONS)).toBe(0);
     expect(idleWeaponSlot({ ...arsenal, weapon: 'redeemer' }, WEAPONS)).toBe(WEAPONS.shock.slot);
     expect(idleWeaponSlot({ ...arsenal, weapon: 'shock' }, WEAPONS)).toBe(0);
+  });
+
+  it('rates precision weapons lower below TACTICS_LEVEL (P82)', () => {
+    const scoped = fakePawn(
+      1,
+      { x: 0, y: 0.9, z: 0 },
+      {
+        owned: ['assault', 'rocket', 'shock', 'shockScoped', 'sniper'],
+        ammo: { assault: 100, rocket: 12, sniper: 20 },
+        weapon: 'shockScoped',
+      },
+    );
+    const novice = { level: 0 };
+    const skilled = { level: TACTICS_LEVEL };
+    for (const id of ['shockScoped', 'sniper'] as const) {
+      expect(weaponScore(scoped, id, 40, WEAPONS, novice)).toBeCloseTo(
+        weaponScore(scoped, id, 40, WEAPONS) * UNSKILLED_PRECISION_FACTOR,
+      );
+      expect(weaponScore(scoped, id, 40, WEAPONS, skilled)).toBe(
+        weaponScore(scoped, id, 40, WEAPONS),
+      );
+    }
+    expect(weaponScore(scoped, 'shock', 40, WEAPONS, novice)).toBe(
+      weaponScore(scoped, 'shock', 40, WEAPONS),
+    );
+    // Holding the scoped shock: a Novice swaps to the plain one, a Skilled bot keeps it.
+    expect(chooseWeapon(scoped, 30, WEAPONS, undefined, novice)).toBe('shock');
+    expect(chooseWeapon(scoped, 30, WEAPONS, undefined, skilled)).toBe('shockScoped');
+    // With only the scoped shock and the rifle it still beats the rifle.
+    const thin = { ...scoped, owned: ['assault', 'shockScoped'] as typeof scoped.owned };
+    expect(chooseWeapon(thin, 30, WEAPONS, undefined, novice)).toBe('shockScoped');
+    // Idle: the slot follows the level too.
+    expect(idleWeaponSlot(scoped, WEAPONS, 0)).toBe(WEAPONS.shock.slot);
+    expect(idleWeaponSlot(scoped, WEAPONS, TACTICS_LEVEL)).toBe(0);
   });
 });
