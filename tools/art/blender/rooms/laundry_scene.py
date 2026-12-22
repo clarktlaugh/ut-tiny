@@ -15,7 +15,12 @@ GLBs this script builds the whole room in one Blender scene, in real meters:
   slit as a 5500 K sun of ``SUN_LUX`` travelling along the MapDef direction through the
   shell's window, a weak sky fill (an area light in the window) and a sky card behind
   the glass, the world near black; the grey box's ambient entry is not a light here;
-- cameras for the six ``MapDef.cameras``.
+- cameras for the six ``MapDef.cameras``;
+- the signature detail (P74, ``detail/``): label, print and wear decals projected onto
+  the props from ``public/maps/laundry/decals/index.json``, and the seeded, instanced
+  scatter (lint, dust bunnies, socks, clothespins, detergent granules), exported again
+  as ``decals.glb`` and ``scatter.glb`` next to the index (``--no-detail`` skips it,
+  ``--no-detail-export`` keeps it in the scene only).
 
 Then it saves ``.cache/laundry-scene.blend`` for the bake packet (P70), renders each
 camera to a linear EXR, picks one exposure for the map (the stops that put the pooled
@@ -44,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
+import detail  # noqa: E402
 from lib import brushes, export, lighting, materials, mesh, prop, render, units  # noqa: E402
 
 ROOT = export.ROOT
@@ -110,6 +116,9 @@ def _args() -> argparse.Namespace:
     p.add_argument("--size", default="960x540")
     p.add_argument("--exposure", type=float, default=None, help="manifest exposure (linear gain) instead of auto")
     p.add_argument("--no-denoise", action="store_true")
+    p.add_argument("--no-detail", action="store_true", help="skip the decals and scatter (P74)")
+    p.add_argument("--no-detail-export", action="store_true",
+                   help="place the detail in the scene but do not rewrite decals.glb / scatter.glb")
     p.add_argument("--look", default=None, metavar="EYE:TARGET",
                    help="an extra camera `look` from game EYE to TARGET, e.g. -10,20,10:48,15,-30 (debugging)")
     return p.parse_args(argv)
@@ -341,6 +350,13 @@ def main() -> None:
     assembly = assemble(args, mapdef)
     light_list = lights(mapdef)
     dress_for_cycles()
+    detail_record = None
+    if not args.no_detail:
+        made = detail.add(mapdef)
+        detail_record = {"decals": len(made["decals"]), "seconds": made["seconds"],
+                         "scatter": {k: len(v["objects"]) for k, v in made["scatter"].items()}}
+        if not args.no_detail_export:
+            detail.export(made)
     cams = {c["name"]: render.camera_from_pose(c["pose"], name=f"cam:{c['name']}") for c in mapdef["cameras"]}
     if args.look:
         cams["look"] = render.camera_from_pose(look_pose(args.look), name="cam:look")
@@ -354,7 +370,7 @@ def main() -> None:
           f"{assembly['uncovered']} uncovered brushes; saved {blend}")
 
     record = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "assembly": assembly,
-              "assembleSeconds": round(assembled, 1), "lights": light_list, "stills": {}}
+              "assembleSeconds": round(assembled, 1), "lights": light_list, "detail": detail_record, "stills": {}}
     if args.no_stills:
         (ROOT / RECORD).write_text(json.dumps(record, indent=2) + "\n")
         return
