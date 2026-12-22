@@ -42,7 +42,8 @@ const DRYER_ROOM_FLOOR = 6;
 const SINK_BASIN = 33;
 const SINK_RIM = 34;
 const LINE_TOP = 60.6;
-const IRON_TOP = TABLE_TOP + 1.5;
+/** The iron body's collision top near its nose (P79: a body brush on the 1.5 m plate). */
+const IRON_TOP = LAUNDRY_LANDMARKS.ironTop?.y ?? TABLE_TOP + 2.5;
 const HOSE_TOP = 40;
 const BOARD_FOOT_Z = 24 - TABLE_TOP / Math.tan((35 * Math.PI) / 180);
 
@@ -235,9 +236,9 @@ export const ROUTES: readonly RouteDef[] = [
     title: 'Double jump onto the iron',
     start: pose(v(-18, TABLE_TOP, 40), FACE_NEG_Z),
     howTo:
-      'The iron is taller than a jump: jump, then jump again near the top to get onto its plate. Standing on it costs 10 health a second.',
+      'The iron is taller than a jump: jump, then jump again near the top to get onto its body. Standing on it costs 10 health a second.',
     steps: [
-      walkTo(v(-18, IRON_TOP, 29), { radius: 1.2, jump: 'double', name: 'onto the iron plate' }),
+      walkTo(v(-18, IRON_TOP, 29), { radius: 1.2, jump: 'double', name: 'onto the iron' }),
       hold(0, 90),
     ],
     expect: {
