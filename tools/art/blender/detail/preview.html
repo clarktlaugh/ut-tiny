@@ -1,0 +1,29 @@
+<!doctype html>
+<!--
+  Headless check (P74) that the detail GLBs load in three.js: the instanced scatter through
+  GLTFLoader's EXT_mesh_gpu_instancing support, the decal quads with their KTX2 textures, on
+  the laundry props. Served by the Vite dev server for preview.ts; not a hub demo and not in
+  the production build. Query: ?camera=<MapDef camera> or ?look=x,y,z:x,y,z (game meters).
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>ut-tiny detail preview</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #222;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <script type="module" src="./preview-page.ts"></script>
+  </body>
+</html>
