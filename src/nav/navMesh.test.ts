@@ -112,8 +112,8 @@ describe('laundry room navmesh', () => {
     expect(mesh.nearest(v(-48, 20, 40), 1, 1)).toBe(-1);
   });
 
-  it('marks the washer drum as water and the iron as damage', () => {
-    expect(data.area[mesh.nearest(v(20, 20, -32))]).toBe(NavArea.water);
+  it('marks the washer drum and the iron as damage (the drum water drains you, P85)', () => {
+    expect(data.area[mesh.nearest(v(20, 20, -32))]).toBe(NavArea.damage);
     expect(data.area[mesh.nearest(L.ironTop!, 1, 0.5)]).toBe(NavArea.damage);
   });
 
