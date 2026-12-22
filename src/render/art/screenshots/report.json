@@ -1,0 +1,22 @@
+[
+  {
+    "shot": "desktop-shelf",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-shelf.jpg",
+    "fps": 2.8,
+    "loadMs": 17929,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 105,
+    "triangles": 180284,
+    "textures": 76,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 52,
+      "probeLit": 6,
+      "programs": 23,
+      "artPrograms": 18
+    }
+  }
+]
