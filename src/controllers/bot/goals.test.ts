@@ -11,22 +11,27 @@ import {
   type WorldState,
 } from '../../sim/types';
 import {
+  AT_FEET_DISTANCE,
+  AT_FEET_SCORE,
   HUNT_SECONDS,
   MINE_SKILL,
   MINE_SPACING,
   REARM_SCORE,
+  REDEEMER_NEAR_DISTANCE,
   UPGRADE_BONUS,
   canLayMines,
   chooseGoal,
   combatWeapon,
   isUpgrade,
   mineSpots,
+  pickupPriority,
   pickupValue,
   ratePickups,
   sameGoal,
   scoreGoals,
   type GoalContext,
 } from './goals';
+import { RouteCostField, walkDistance, type RouteCostMesh } from './math';
 import type { EnemyHint, EnemyMemory } from './perception';
 import { skillProfile } from './skill';
 
@@ -449,5 +454,127 @@ describe('mine laying goal (P47)', () => {
     expect(
       chooseGoal(ctx(miner, [pack], { ...skilled, weights: { layMines: 0 } }), null)?.kind,
     ).not.toBe('layMines');
+  });
+});
+
+describe('route-length estimate (P78)', () => {
+  // Two walking regions: the floor (y 0) and a ledge (y 20) reached only by a
+  // pad from the floor's far end; a drop link comes back down.
+  const nodes: Vec3[] = [v(0, 0, 0), v(40, 0, 0), v(40, 20, 10), v(0, 20, 10), v(10, 0, 0)];
+  const mesh: RouteCostMesh = {
+    data: {
+      region: [0, 0, 1, 1, 0],
+      links: [
+        { index: 0, kind: 'pad', from: 1, to: 2, cost: 30 },
+        { index: 1, kind: 'drop', from: 3, to: 4, cost: 25 },
+      ],
+    },
+    nearest: (p) => {
+      let best = -1;
+      let bestD = Infinity;
+      nodes.forEach((n, i) => {
+        const d = Math.hypot(n.x - p.x, n.y - p.y, n.z - p.z);
+        if (d < bestD && d < 3) {
+          bestD = d;
+          best = i;
+        }
+      });
+      return best;
+    },
+    position: (i) => ({ ...nodes[i]! }),
+  };
+
+  it('walks inside a region and goes through the links between regions', () => {
+    const field = new RouteCostField(mesh, v(0, 0, 0));
+    expect(field.to(v(10, 0, 0))).toBeCloseTo(10);
+    // Floor to the pad (40), the pad (30), then along the ledge (40).
+    expect(field.to(v(0, 20, 10))).toBeCloseTo(40 + 30 + 40);
+    expect(field.to(v(0, 20, 10))).toBeGreaterThan(walkDistance(v(0, 0, 0), v(0, 20, 10)));
+    // Off the mesh.
+    expect(field.to(v(100, 0, 100))).toBe(Infinity);
+  });
+
+  it('only uses the links the filter allows', () => {
+    const noPads = new RouteCostField(mesh, v(0, 0, 0), (_i, kind) => kind !== 'pad');
+    expect(noPads.to(v(0, 20, 10))).toBe(Infinity);
+    const down = new RouteCostField(mesh, v(0, 20, 10), (_i, kind) => kind !== 'pad');
+    expect(down.to(v(0, 0, 0))).toBeCloseTo(25 + 10);
+  });
+});
+
+describe('route scoring, pickups at the feet and precision weapons (P78)', () => {
+  const me = pawn(1, v(0, 0.9, 0));
+
+  it('rates pickups by the route estimate when the context has one', () => {
+    const near = pickup(2, 'shieldPack', v(5, 1, 0));
+    const ledge = pickup(3, 'shieldPack', v(8, 1, 0));
+    const route = (p: Readonly<Vec3>): number => (p.x === 8 ? 120 : p.x);
+    const rated = ratePickups(ctx(me, [near, ledge], { routeDistance: route }));
+    expect(rated.map((o) => [o.pickup.id, o.distance])).toEqual([
+      [2, 5],
+      [3, 120],
+    ]);
+    const blocked = ratePickups(ctx(me, [near, ledge], { routeDistance: () => Infinity }));
+    expect(blocked).toHaveLength(0);
+  });
+
+  it('a wanted pickup at the feet beats roaming toward a better one', () => {
+    const vial = pickup(2, 'healthVial', v(1, 1, 0));
+    const udamage = pickup(3, 'udamage', v(20, 1, 0));
+    const c = ctx({ ...me, health: 90 }, [vial, udamage]);
+    const goals = scoreGoals(c);
+    const roam = goals.find((g) => g.kind === 'roam');
+    const take = goals.find((g) => g.kind === 'getHealth' && g.pickup === 2);
+    expect(roam?.pickup).toBe(3);
+    expect(take?.score).toBeGreaterThanOrEqual(AT_FEET_SCORE);
+    expect(take!.score).toBeGreaterThan(roam!.score);
+    expect(chooseGoal(c, null)?.pickup).toBe(2);
+    // A step beyond the feet it is an ordinary pickup again.
+    const away = pickup(2, 'healthVial', v(AT_FEET_DISTANCE + 2, 1, 0));
+    expect(chooseGoal(ctx({ ...me, health: 90 }, [away, udamage]), null)?.kind).toBe('roam');
+  });
+
+  it('a little-wanted weapon at the feet still beats roaming', () => {
+    // Armed with the shock, the mines rate 0.1: far below roaming to the
+    // damage amplifier, but they are right here.
+    const armed = { ...me, owned: [...me.owned, 'shock' as const], ammo: { shock: 20 } };
+    const mines = pickup(2, 'weapon', v(1, 1, 0), { weapon: 'mines' });
+    const udamage = pickup(3, 'udamage', v(15, 1, 0));
+    const goal = chooseGoal(ctx(armed, [mines, udamage]), null);
+    expect(goal?.kind).toBe('getWeapon');
+    expect(goal?.pickup).toBe(2);
+  });
+
+  it('a camping-skill bot values the Redeemer close by like one at its feet', () => {
+    // With getWeapon weighted down, only the floor can lift the Redeemer.
+    const redeemer = pickup(2, 'weapon', v(REDEEMER_NEAR_DISTANCE - 2, 1, 0), {
+      weapon: 'redeemer',
+    });
+    const score = (skill: number): number =>
+      scoreGoals(
+        ctx(me, [redeemer], { profile: skillProfile(skill), weights: { getWeapon: 0.1 } }),
+      ).find((g) => g.kind === 'getWeapon')?.score ?? 0;
+    expect(score(4)).toBeGreaterThanOrEqual(AT_FEET_SCORE);
+    expect(score(3)).toBeLessThan(AT_FEET_SCORE);
+    const respawning = { ...redeemer, available: false, respawnAt: 600 + TICK_RATE };
+    const camp = scoreGoals(
+      ctx(me, [respawning], { profile: skillProfile(4), weights: { getWeapon: 0.1 } }),
+    ).find((g) => g.kind === 'getWeapon');
+    expect(camp?.score ?? 0).toBeLessThan(AT_FEET_SCORE);
+  });
+
+  it('rates precision weapons lower below the M4 tactics level', () => {
+    expect(pickupPriority('shockScoped', WEAPONS)).toBe(WEAPONS.shockScoped.priority);
+    expect(pickupPriority('shockScoped', WEAPONS, 0)).toBeLessThan(WEAPONS.shock.priority);
+    expect(pickupPriority('sniper', WEAPONS, 2)).toBeLessThan(WEAPONS.sniper.priority);
+    expect(pickupPriority('shockScoped', WEAPONS, 3)).toBe(WEAPONS.shockScoped.priority);
+    expect(pickupPriority('rocket', WEAPONS, 0)).toBe(WEAPONS.rocket.priority);
+    const scoped = pickup(2, 'weapon', v(5, 1, 0), { weapon: 'shockScoped' });
+    const shock = pickup(3, 'weapon', v(5, 1, 0), { weapon: 'shock' });
+    expect(pickupValue(me, scoped, WEAPONS, 0)).toBeLessThan(pickupValue(me, shock, WEAPONS, 0));
+    expect(pickupValue(me, scoped, WEAPONS, 4)).toBeGreaterThan(pickupValue(me, shock, WEAPONS, 4));
+    const withShock = { ...me, owned: [...me.owned, 'shock' as const], ammo: { shock: 20 } };
+    expect(isUpgrade(withShock, 'shock', scoped, WEAPONS, 0)).toBe(false);
+    expect(isUpgrade(withShock, 'shock', scoped, WEAPONS, 4)).toBe(true);
   });
 });
