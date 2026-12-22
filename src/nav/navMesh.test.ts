@@ -114,7 +114,14 @@ describe('laundry room navmesh', () => {
 
   it('marks the washer drum as water and the iron as damage', () => {
     expect(data.area[mesh.nearest(v(20, 20, -32))]).toBe(NavArea.water);
-    expect(data.area[mesh.nearest(v(-18, 31.5, 29), 1, 0.5)]).toBe(NavArea.damage);
+    expect(data.area[mesh.nearest(L.ironTop!, 1, 0.5)]).toBe(NavArea.damage);
+  });
+
+  it('double jumps onto the iron body and drops back to the table (R6, P79)', () => {
+    const up = mesh.findPath(L.tableTop!, L.ironTop!);
+    expect(linkKinds(up)).toEqual(['doubleJump']);
+    const down = mesh.findPath(L.ironTop!, L.tableTop!);
+    expect(linkKinds(down)).toEqual(['drop']);
   });
 
   it('string-pulls open floor into a straight segment', () => {

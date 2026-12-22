@@ -6,13 +6,16 @@
  * so every walkable surface and gap sits on its brush group within `TOLERANCE`
  * game meters (0.2 m = 5 mm real): the shelf top, the bottle and box tops, the
  * table top, the basket rim, floor, weave gap and doorway, the board's ramp plane
- * and the iron plate. Bounds come from the sidecars; the plane, the gap and the
+ * and the iron plate, and the iron body's top (P79). Bounds come from the sidecars; the plane, the gap and the
  * doorway are checked on the GLB vertices themselves.
  */
 import { describe, expect, it } from 'vitest';
 import { LAUNDRY_ROOM } from '../../src/maps/laundry-room';
 import { MATERIAL_FAMILIES } from '../../src/render/art/manifest';
-import type { Box3, Brush, Vec3 } from '../../src/sim/types';
+import { PAWN_CAPSULE } from '../../src/sim/physics/physicsWorld';
+import { NULL_INPUT, TICK_RATE, type Box3, type Brush, type Vec3 } from '../../src/sim/types';
+import { createWorld } from '../../src/sim/world';
+import { worldOptions } from '../../src/sim/world/testing';
 import { readGlb, readSidecar, unionBox, type PropSidecar } from './gltf';
 
 const DIR = new URL('../../public/maps/laundry/props/', import.meta.url).pathname;
@@ -113,6 +116,54 @@ async function vertices(name: string): Promise<Map<string, Vec3[]>> {
     out.set(node.getName(), pts);
   }
   return out;
+}
+
+const v3 = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
+
+/** Height of the iron's shell at z: its top ring, whose height depends on z alone (`iron_parts`). */
+function visibleTop(shell: readonly Vec3[], z: number): number {
+  let top = -Infinity;
+  for (const p of shell) if (Math.abs(p.z - z) <= 0.4) top = Math.max(top, p.y);
+  expect(top, `shell vertices near z ${z}`).toBeGreaterThan(0);
+  return top;
+}
+
+/** Seconds a pawn stands on the iron while its health is watched. */
+const BURN_SECONDS = 3;
+
+/**
+ * Spawn a pawn just above `at` in the laundry room (no spawn protection), let
+ * it settle for a second, then stand still for `BURN_SECONDS`: feet height,
+ * grounded and the health lost while standing.
+ */
+async function standOnIron(at: Vec3): Promise<{ feet: number; grounded: boolean; lost: number }> {
+  const base = worldOptions({ seed: 79 });
+  const world = await createWorld({
+    ...base,
+    map: { ...LAUNDRY_ROOM, spawns: [{ position: at, yaw: 0, pitch: 0 }] },
+    rules: { ...base.rules, spawnProtection: 0 },
+  });
+  try {
+    const pawn = world.addPlayer('p', { name: 'Ironer', isBot: false });
+    const state = () => {
+      const e = world.getState().entities.find((x) => x.kind === 'pawn' && x.id === pawn);
+      if (!e || e.kind !== 'pawn') throw new Error('pawn missing');
+      return e;
+    };
+    const step = () => world.step(new Map([[pawn, { ...NULL_INPUT, seq: world.tick + 1 }]]));
+    for (let i = 0; i < TICK_RATE; i++) step();
+    const before = state().health;
+    for (let i = 0; i < BURN_SECONDS * TICK_RATE; i++) step();
+    const after = state();
+    expect(after.alive).toBe(true);
+    return {
+      feet: after.position.y - PAWN_CAPSULE.halfHeight - PAWN_CAPSULE.radius,
+      grounded: after.grounded,
+      lost: before - after.health,
+    };
+  } finally {
+    world.dispose();
+  }
 }
 
 describe.each(PROPS)('%s.glb', (name) => {
@@ -303,6 +354,15 @@ describe('ironing board and iron against their brushes', () => {
   const surface = (z: number): number => box.min.y + (ramp.size.y * (z - box.min.z)) / ramp.size.z;
   const iron = only('metal-iron');
   const burn = LAUNDRY_ROOM.volumes.find((v) => v.kind === 'damage');
+  const bodyBrushes = brushesOf('plastic-iron');
+  const bodyRamp = bodyBrushes.find((b) => b.shape === 'ramp')!;
+  /** Collision top of the iron body at z: the ramp climbs toward −z (yaw π), from the box top. */
+  const bodyTop = (z: number): number => {
+    const r = brushBounds(bodyRamp);
+    expect(bodyRamp.yaw).toBeCloseTo(Math.PI, 9);
+    const t = Math.min(1, Math.max(0, (r.max.z - z) / (r.max.z - r.min.z)));
+    return r.min.y + bodyRamp.size.y * t;
+  };
 
   it('reads the ramp brush as the 35 degree board', () => {
     expect(ramp.shape).toBe('ramp');
@@ -336,16 +396,46 @@ describe('ironing board and iron against their brushes', () => {
     expect(onPlane).toBeGreaterThan((parts.get('cover')?.length ?? 0) / 4);
   });
 
-  it('fills the iron brush with the plate, its top the burning surface', () => {
+  it('fills the iron brush with the plate, its rim the burning surface', () => {
     sameBox(part(side, 'ironPlate'), iron, 'iron plate');
     expect(burn).toBeDefined();
     near(part(side, 'ironPlate').max.y, burn!.box.min.y, 'plate top under the burn volume');
-    within(
-      part(side, 'ironBody'),
-      { min: iron.min, max: { ...iron.max, y: iron.max.y + 4 } },
-      'body over the plate',
-    );
+    sameBox(part(side, 'ironPlate'), burn!.box, 'plate footprint under the burn volume', [
+      'x',
+      'z',
+    ]);
   });
+
+  it('holds the iron body to its brushes (P79)', () => {
+    const body = part(side, 'ironBody');
+    sameBox(body, unionBox(...bodyBrushes.map(brushBounds)), 'iron body', ['x', 'z']);
+    near(body.min.y, iron.max.y, 'body seated on the plate');
+    // The burn volume reaches above anyone standing on the body.
+    expect(burn!.box.max.y).toBeGreaterThan(body.max.y + 1);
+  });
+
+  it('puts the body brush top on the shell top along the iron (P79)', async () => {
+    const shell = (await vertices('ironing_board')).get('ironBody')!;
+    const z0 = Math.ceil(part(side, 'ironBody').min.z + 1);
+    const z1 = Math.floor(part(side, 'ironBody').max.z - 1);
+    for (let z = z0; z <= z1; z += 0.5) {
+      near(bodyTop(z), visibleTop(shell, z), `body top at z ${z}`);
+    }
+  });
+
+  it('stands a pawn on the visible iron top and burns it at 10 dps (P79)', async () => {
+    const shell = (await vertices('ironing_board')).get('ironBody')!;
+    for (const z of [26, 29, 32]) {
+      const run = await standOnIron(v3(-18, bodyTop(z) + 0.5, z));
+      near(run.feet, visibleTop(shell, z), `feet on the iron at z ${z}`);
+      expect(run.grounded, `grounded on the iron at z ${z}`).toBe(true);
+      // 10 dps over the measured seconds, released in whole points.
+      expect(
+        Math.abs(run.lost - 10 * BURN_SECONDS),
+        `burn at z ${z}: ${run.lost}`,
+      ).toBeLessThanOrEqual(1);
+    }
+  }, 60_000);
 
   it('runs the cord over the table edge to the floor and the front wall', () => {
     const cord = part(side, 'ironCord');
