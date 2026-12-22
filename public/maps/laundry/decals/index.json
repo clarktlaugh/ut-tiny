@@ -1,0 +1,448 @@
+{
+  "version": 1,
+  "map": "laundry-room",
+  "generator": "tools/art/decals/build.ts",
+  "font": "'DejaVu Sans', 'Inter', 'FreeSans', sans-serif",
+  "note": "Sizes are real meters; placement `at` is game meters (MapDef frame). Material slots are `decal-<name>`, alpha-blended with a polygon offset.",
+  "decals": [
+    {
+      "name": "label-detergent",
+      "material": "decal-label-detergent",
+      "file": "label-detergent.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.124,
+        "h": 0.186
+      },
+      "pixels": {
+        "w": 256,
+        "h": 512
+      },
+      "roughness": 0.45,
+      "bytes": 15068,
+      "placements": [
+        {
+          "target": "shelf:detergent",
+          "face": "+z",
+          "at": {
+            "x": -20,
+            "y": 77.5,
+            "z": -43
+          }
+        }
+      ]
+    },
+    {
+      "name": "label-bleach",
+      "material": "decal-label-bleach",
+      "file": "label-bleach.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.104,
+        "h": 0.186
+      },
+      "pixels": {
+        "w": 256,
+        "h": 512
+      },
+      "roughness": 0.45,
+      "bytes": 12055,
+      "placements": [
+        {
+          "target": "shelf:bleach",
+          "face": "+z",
+          "at": {
+            "x": 45,
+            "y": 77.5,
+            "z": -43
+          }
+        }
+      ]
+    },
+    {
+      "name": "print-sheets",
+      "material": "decal-print-sheets",
+      "file": "print-sheets.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.2,
+        "h": 0.13
+      },
+      "pixels": {
+        "w": 512,
+        "h": 256
+      },
+      "roughness": 0.75,
+      "bytes": 11116,
+      "placements": [
+        {
+          "target": "shelf:sheets",
+          "face": "+z",
+          "at": {
+            "x": -4,
+            "y": 75.6,
+            "z": -42
+          }
+        }
+      ]
+    },
+    {
+      "name": "panel-washer",
+      "material": "decal-panel-washer",
+      "file": "panel-washer.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.58,
+        "h": 0.094
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 256
+      },
+      "roughness": 0.3,
+      "bytes": 13520,
+      "placements": [
+        {
+          "target": "washer:console",
+          "face": "+z",
+          "at": {
+            "x": 20,
+            "y": 36,
+            "z": -42.5
+          }
+        }
+      ]
+    },
+    {
+      "name": "panel-dryer",
+      "material": "decal-panel-dryer",
+      "file": "panel-dryer.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.5,
+        "h": 0.068
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 256
+      },
+      "roughness": 0.3,
+      "bytes": 10660,
+      "placements": [
+        {
+          "target": "dryer:cabinet",
+          "face": "+z",
+          "at": {
+            "x": 48,
+            "y": 31.4,
+            "z": -19.9
+          }
+        }
+      ]
+    },
+    {
+      "name": "badge-quellvane",
+      "material": "decal-badge-quellvane",
+      "file": "badge-quellvane.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.1,
+        "h": 0.022
+      },
+      "pixels": {
+        "w": 512,
+        "h": 128
+      },
+      "roughness": 0.2,
+      "bytes": 7861,
+      "placements": [
+        {
+          "target": "washer:cabinet",
+          "face": "+z",
+          "at": {
+            "x": 20,
+            "y": 30.2,
+            "z": -19.9
+          }
+        },
+        {
+          "target": "dryer:cabinet",
+          "face": "+z",
+          "at": {
+            "x": 38.6,
+            "y": 29.6,
+            "z": -19.9
+          },
+          "scale": 0.75
+        }
+      ]
+    },
+    {
+      "name": "print-outlet",
+      "material": "decal-print-outlet",
+      "file": "print-outlet.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.04,
+        "h": 0.009
+      },
+      "pixels": {
+        "w": 256,
+        "h": 64
+      },
+      "roughness": 0.5,
+      "bytes": 4322,
+      "placements": [
+        {
+          "target": "shell:outlets",
+          "face": "+z",
+          "at": {
+            "x": 9.6,
+            "y": 42.08,
+            "z": -49.8
+          }
+        }
+      ]
+    },
+    {
+      "name": "wear-scuffs",
+      "material": "decal-wear-scuffs",
+      "file": "wear-scuffs.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.45,
+        "h": 0.1
+      },
+      "pixels": {
+        "w": 512,
+        "h": 128
+      },
+      "roughness": 0.7,
+      "bytes": 22067,
+      "placements": [
+        {
+          "target": "shell:wallLeft",
+          "face": "+x",
+          "at": {
+            "x": -60,
+            "y": 5.6,
+            "z": -38
+          }
+        },
+        {
+          "target": "shell:wallLeft",
+          "face": "+x",
+          "at": {
+            "x": -60,
+            "y": 5.2,
+            "z": 18
+          },
+          "rotate": 1.5,
+          "scale": 0.8
+        },
+        {
+          "target": "shell:wallBack",
+          "face": "+z",
+          "at": {
+            "x": -46,
+            "y": 5.4,
+            "z": -50
+          }
+        },
+        {
+          "target": "shell:wallBack",
+          "face": "+z",
+          "at": {
+            "x": -6,
+            "y": 5,
+            "z": -50
+          },
+          "rotate": -1,
+          "scale": 0.7
+        },
+        {
+          "target": "shell:wallFront",
+          "face": "-z",
+          "at": {
+            "x": -14,
+            "y": 5.4,
+            "z": 50
+          },
+          "rotate": 1
+        },
+        {
+          "target": "shell:wallFront",
+          "face": "-z",
+          "at": {
+            "x": 12,
+            "y": 5,
+            "z": 50
+          },
+          "scale": 0.9
+        },
+        {
+          "target": "shell:wallRight",
+          "face": "-x",
+          "at": {
+            "x": 60,
+            "y": 5.4,
+            "z": -2
+          },
+          "rotate": -1.5
+        }
+      ]
+    },
+    {
+      "name": "wear-rust-ring",
+      "material": "decal-wear-rust-ring",
+      "file": "wear-rust-ring.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.14,
+        "h": 0.14
+      },
+      "pixels": {
+        "w": 256,
+        "h": 256
+      },
+      "roughness": 0.8,
+      "bytes": 18273,
+      "placements": [
+        {
+          "target": "shell:floor",
+          "face": "+y",
+          "at": {
+            "x": -37.6,
+            "y": 0,
+            "z": 31.4
+          },
+          "rotate": 20
+        }
+      ]
+    },
+    {
+      "name": "wear-detergent-drip",
+      "material": "decal-wear-detergent-drip",
+      "file": "wear-detergent-drip.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.07,
+        "h": 0.06
+      },
+      "pixels": {
+        "w": 256,
+        "h": 256
+      },
+      "roughness": 0.12,
+      "bytes": 11401,
+      "placements": [
+        {
+          "target": "shelf:shelf",
+          "face": "+y",
+          "at": {
+            "x": -19.4,
+            "y": 72,
+            "z": -41.5
+          },
+          "rotate": 8
+        }
+      ]
+    },
+    {
+      "name": "wear-fingerprints",
+      "material": "decal-wear-fingerprints",
+      "file": "wear-fingerprints.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.08,
+        "h": 0.06
+      },
+      "pixels": {
+        "w": 256,
+        "h": 256
+      },
+      "roughness": 0.18,
+      "bytes": 9590,
+      "placements": [
+        {
+          "target": "washer:top",
+          "face": "+y",
+          "at": {
+            "x": 13.5,
+            "y": 34,
+            "z": -40.6
+          },
+          "rotate": 12
+        },
+        {
+          "target": "washer:top",
+          "face": "+y",
+          "at": {
+            "x": 27,
+            "y": 34,
+            "z": -40.4
+          },
+          "rotate": -20
+        },
+        {
+          "target": "washer:lid",
+          "face": "+z",
+          "at": {
+            "x": 26,
+            "y": 41.5,
+            "z": -42.5
+          },
+          "rotate": 180
+        },
+        {
+          "target": "dryer:cabinet",
+          "face": "+z",
+          "at": {
+            "x": 57.6,
+            "y": 17,
+            "z": -19.9
+          },
+          "rotate": 80
+        },
+        {
+          "target": "dryer:top",
+          "face": "+y",
+          "at": {
+            "x": 47.5,
+            "y": 34,
+            "z": -23.2
+          },
+          "rotate": -8
+        }
+      ]
+    },
+    {
+      "name": "wear-lint-trap",
+      "material": "decal-wear-lint-trap",
+      "file": "wear-lint-trap.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.15,
+        "h": 0.02
+      },
+      "pixels": {
+        "w": 512,
+        "h": 64
+      },
+      "roughness": 0.95,
+      "bytes": 14479,
+      "placements": [
+        {
+          "target": "dryer:lintTrap",
+          "face": "+y",
+          "at": {
+            "x": 42,
+            "y": 34,
+            "z": -22.4
+          }
+        }
+      ]
+    }
+  ],
+  "totalBytes": 150412
+}
