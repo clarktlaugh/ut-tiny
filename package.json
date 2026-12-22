@@ -23,7 +23,10 @@
     "art:fetch": "node tools/art/fetch-cc0.ts",
     "art:mapdef": "node tools/art/mapdef-json.ts",
     "art:props": "bash tools/art/blender/run.sh",
-    "art:textures": "bash tools/art/textures/run.sh"
+    "art:textures": "bash tools/art/textures/run.sh",
+    "art:room": "bash tools/art/blender/run.sh rooms/laundry_shell.py",
+    "art:scene": "bash tools/art/blender/run.sh rooms/laundry_scene.py",
+    "art:bake": "bash tools/art/pack/art-bake.sh"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

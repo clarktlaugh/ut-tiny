@@ -7,7 +7,8 @@
  *   node scripts/preview-smoke.ts --self-test
  *
  * Waits (up to `--wait` minutes, default 15) until `<base>/version.json`
- * serves the head SHA, then loads each demo in `src/demos/registry.ts` once
+ * serves the head SHA (failing at once if Netlify's commit status on GitHub
+ * says the deploy for that SHA failed), then loads each demo in `src/demos/registry.ts` once
  * per device. A demo fails on a console error, an uncaught page error, a
  * failed request, a bad HTTP status, `body[data-ready="1"]` never appearing,
  * or a blank frame (the canvas, or the page when there is none, is
@@ -194,8 +195,69 @@ export async function checkPage(
   return [...new Set(failures)];
 }
 
-/** Poll `<base>/version.json` until it serves `sha`. */
-async function waitForDeploy(base: string, sha: string, minutes: number): Promise<void> {
+/** Netlify's deploy-preview commit status for one commit, as GitHub reports it. */
+export interface DeployStatus {
+  readonly state: string;
+  readonly description: string;
+  readonly url: string;
+}
+
+/** The newest Netlify deploy-preview status in a GitHub statuses list (newest first). */
+export function latestDeployStatus(
+  statuses: readonly {
+    context?: string;
+    state?: string;
+    description?: string | null;
+    target_url?: string | null;
+  }[],
+): DeployStatus | undefined {
+  const s = statuses.find((x) => /^netlify\/.+\/deploy-preview$/.test(x.context ?? ''));
+  return s
+    ? { state: s.state ?? '', description: s.description ?? '', url: s.target_url ?? '' }
+    : undefined;
+}
+
+/**
+ * Reads Netlify's commit status for `sha` from GitHub (`GITHUB_TOKEN`, optional on
+ * a public repo). Undefined when GitHub cannot be asked or there is none yet.
+ */
+async function fetchDeployStatus(repo: string, sha: string): Promise<DeployStatus | undefined> {
+  const token = process.env.GITHUB_TOKEN;
+  try {
+    const res = await fetch(
+      `https://api.github.com/repos/${repo}/commits/${sha}/statuses?per_page=100`,
+      {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      },
+    );
+    if (!res.ok) return undefined;
+    return latestDeployStatus((await res.json()) as Parameters<typeof latestDeployStatus>[0]);
+  } catch {
+    return undefined;
+  }
+}
+
+/** What one poll of `<base>/version.json` found. */
+interface VersionBody {
+  commit?: string;
+  commitRef?: string;
+}
+
+/**
+ * Poll `<base>/version.json` until it serves `sha`. With `deployStatus`, a failed
+ * Netlify deploy for `sha` ends the wait at once (Netlify does not retry it, so
+ * waiting out the clock only hides the reason), and a deploy reported ready that
+ * still serves another commit is named as a stale build.
+ */
+async function waitForDeploy(
+  base: string,
+  sha: string,
+  minutes: number,
+  deployStatus?: () => Promise<DeployStatus | undefined>,
+): Promise<void> {
   const deadline = Date.now() + minutes * 60_000;
   let last: string;
   for (;;) {
@@ -204,8 +266,9 @@ async function waitForDeploy(base: string, sha: string, minutes: number): Promis
         headers: { 'Cache-Control': 'no-cache' },
       });
       if (res.ok) {
-        const body = (await res.json()) as { commit?: string };
+        const body = (await res.json()) as VersionBody;
         last = `serving ${body.commit ?? 'unknown commit'}`;
+        if (body.commitRef) last += ` (Netlify's COMMIT_REF ${body.commitRef})`;
         if (body.commit === sha) return;
       } else {
         last = `HTTP ${res.status}`;
@@ -213,6 +276,16 @@ async function waitForDeploy(base: string, sha: string, minutes: number): Promis
     } catch (err) {
       last = err instanceof Error ? err.message : String(err);
     }
+    const status = await deployStatus?.();
+    if (status?.state === 'failure' || status?.state === 'error') {
+      throw new Error(
+        `Netlify's deploy preview for ${sha} failed: ${status.description} ${status.url}\n` +
+          `  ${base}/version.json is ${last}. Netlify does not retry a failed preview: ` +
+          'push a new commit, or retry the deploy in Netlify.',
+      );
+    }
+    if (status?.state === 'success')
+      last += `; Netlify reports the deploy for ${sha} ready (stale build?)`;
     if (Date.now() > deadline) {
       throw new Error(`${base}/version.json never served ${sha} within ${minutes} min (${last})`);
     }
@@ -374,6 +447,27 @@ async function selfTest(browser: Browser, outDir: string): Promise<boolean> {
       ok = false;
       console.error('self-test: waitForDeploy accepted the wrong SHA');
     }
+    // A failed Netlify deploy for the SHA must end the wait at once, not at the deadline.
+    const started = Date.now();
+    const failedFast = await waitForDeploy(base, 'b'.repeat(40), 5, () =>
+      Promise.resolve({ state: 'failure', description: 'Deploy Preview failed.', url: '' }),
+    ).then(
+      () => false,
+      () => Date.now() - started < 10_000,
+    );
+    if (!failedFast) {
+      ok = false;
+      console.error('self-test: waitForDeploy did not fail fast on a failed Netlify deploy');
+    }
+    const picked = latestDeployStatus([
+      { context: 'check', state: 'failure' },
+      { context: 'netlify/tinyut/deploy-preview', state: 'success', description: 'ready' },
+      { context: 'netlify/tinyut/deploy-preview', state: 'pending' },
+    ]);
+    if (picked?.state !== 'success') {
+      ok = false;
+      console.error('self-test: latestDeployStatus did not pick the newest Netlify status');
+    }
   } finally {
     server.close();
     other.server.close();
@@ -398,7 +492,11 @@ try {
       args.get('base') ?? (pr ? `https://deploy-preview-${pr}--tinyut.netlify.app` : '')
     ).replace(/\/$/, '');
     if (!base || !sha) throw new Error('usage: preview-smoke.ts (--pr N | --base URL) --sha SHA');
-    await waitForDeploy(base, sha, Number(args.get('wait') ?? 15));
+    // Netlify's commit status on GitHub tells a failed deploy from a slow one.
+    const repo = args.get('repo') ?? process.env.GITHUB_REPOSITORY ?? 'clarktlaugh/ut-tiny';
+    await waitForDeploy(base, sha, Number(args.get('wait') ?? 15), () =>
+      fetchDeployStatus(repo, sha),
+    );
     const only = args.get('demo')?.split(',');
     const slugs = DEMOS.map((d) => d.slug).filter((s) => !only || only.includes(s));
     const results = await runSlugs(browser, base, slugs, outDir);

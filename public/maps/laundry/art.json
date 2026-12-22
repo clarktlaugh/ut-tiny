@@ -1,0 +1,810 @@
+{
+  "version": 1,
+  "map": "laundry-room",
+  "scene": [
+    {
+      "file": "scene.glb",
+      "lightmap": 0
+    }
+  ],
+  "lightmaps": [
+    {
+      "file": "lightmaps/atlas-0.ktx2",
+      "encoding": "rgbm16",
+      "range": 2.6414,
+      "size": 1024
+    }
+  ],
+  "probes": {
+    "file": "probes.bin",
+    "bounds": {
+      "min": {
+        "x": -56,
+        "y": 4,
+        "z": -46
+      },
+      "max": {
+        "x": 56,
+        "y": 92,
+        "z": 46
+      }
+    },
+    "dims": {
+      "x": 8,
+      "y": 6,
+      "z": 7
+    },
+    "bytes": 36288
+  },
+  "environment": {
+    "file": "env.ktx2"
+  },
+  "exposure": 19.03,
+  "materials": {
+    "cardboard-sheets": {
+      "set": "cardboard-002",
+      "tiling": 16,
+      "detail": {
+        "set": "detail/cardboard",
+        "tiling": 2
+      }
+    },
+    "ceiling-drywall": {
+      "set": "office-ceiling-001",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/ceiling",
+        "tiling": 3
+      }
+    },
+    "chrome-faucet": {
+      "set": "metal-055-a",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/chrome",
+        "tiling": 2
+      }
+    },
+    "chrome-knob": {
+      "set": "metal-055-a",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/chrome",
+        "tiling": 2
+      }
+    },
+    "enamel-door": {
+      "set": "painted-metal-004",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/enamel",
+        "tiling": 2.5
+      }
+    },
+    "enamel-dryer": {
+      "set": "painted-metal-004",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/enamel",
+        "tiling": 2.5
+      }
+    },
+    "enamel-lid": {
+      "set": "painted-metal-004",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/enamel",
+        "tiling": 2.5
+      }
+    },
+    "enamel-washer": {
+      "set": "painted-metal-004",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/enamel",
+        "tiling": 2.5
+      }
+    },
+    "fabric-basket": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-basket-border": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-basket-rim": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-clothes": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-ironing-board": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-sheet": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-shirt": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-shirt-blue": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-sock": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-sweater": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-towel": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "floor-grout": {
+      "set": "tiles-107",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/porcelain",
+        "tiling": 2.5
+      }
+    },
+    "floor-vinyl": {
+      "set": "tiles-107",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/porcelain",
+        "tiling": 2.5
+      }
+    },
+    "glass-bulb": {
+      "set": "glass-clear",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/glass",
+        "tiling": 4
+      }
+    },
+    "glass-display": {
+      "set": "glass-clear",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/glass",
+        "tiling": 4
+      }
+    },
+    "glass-lens": {
+      "set": "glass-clear",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/glass",
+        "tiling": 4
+      }
+    },
+    "glass-window": {
+      "set": "glass-clear",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/glass",
+        "tiling": 4
+      }
+    },
+    "metal-board": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-bracket": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-clamp": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-drain": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-duct": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-exhaust": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-fixture": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-hinge": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-hook": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-hose": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-inlet": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-iron": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-leg": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-leg-board": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-pipe": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-rail": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-screw": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-spring": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-stand": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-valve": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-vent": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "metal-wire": {
+      "set": "metal-027",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/metal",
+        "tiling": 2
+      }
+    },
+    "paper-label": {
+      "set": "paper-001",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/paper",
+        "tiling": 1.5
+      }
+    },
+    "plastic-agitator": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-baffle": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-bezel": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-bleach": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-cap": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-cap-cold": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-cap-hot": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-detergent": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-duct-jacket": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-edge": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-handle": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-hookup": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-housing": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-iron": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-iron-handle": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-knob": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-lint": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-outlet": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-plug": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-standpipe": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "plastic-window": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
+    "porcelain-fixture": {
+      "set": "porcelain-001",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/porcelain",
+        "tiling": 3
+      }
+    },
+    "porcelain-rim": {
+      "set": "porcelain-001",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/porcelain",
+        "tiling": 3
+      }
+    },
+    "porcelain-sink": {
+      "set": "porcelain-001",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/porcelain",
+        "tiling": 3
+      }
+    },
+    "rubber-clothesline": {
+      "set": "rubber-004",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/rubber",
+        "tiling": 1.5
+      }
+    },
+    "rubber-cord": {
+      "set": "rubber-004",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/rubber",
+        "tiling": 1.5
+      }
+    },
+    "rubber-drain": {
+      "set": "rubber-004",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/rubber",
+        "tiling": 1.5
+      }
+    },
+    "rubber-foot": {
+      "set": "rubber-004",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/rubber",
+        "tiling": 1.5
+      }
+    },
+    "rubber-hose": {
+      "set": "rubber-004",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/rubber",
+        "tiling": 1.5
+      }
+    },
+    "rubber-trampoline": {
+      "set": "rubber-004",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/rubber",
+        "tiling": 1.5
+      }
+    },
+    "steel-drain": {
+      "set": "metal-046-b",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/steel",
+        "tiling": 1.5
+      }
+    },
+    "steel-drum": {
+      "set": "metal-046-b",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/steel",
+        "tiling": 1.5
+      }
+    },
+    "steel-duct": {
+      "set": "metal-046-b",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/steel",
+        "tiling": 1.5
+      }
+    },
+    "steel-tub": {
+      "set": "metal-046-b",
+      "tiling": 20,
+      "detail": {
+        "set": "detail/steel",
+        "tiling": 1.5
+      }
+    },
+    "wall-back": {
+      "set": "painted-plaster-017",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/wall",
+        "tiling": 3
+      }
+    },
+    "wall-front": {
+      "set": "painted-plaster-017",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/wall",
+        "tiling": 3
+      }
+    },
+    "wall-left": {
+      "set": "painted-plaster-017",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/wall",
+        "tiling": 3
+      }
+    },
+    "wall-right": {
+      "set": "painted-plaster-017",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/wall",
+        "tiling": 3
+      }
+    },
+    "water-tub": {
+      "set": "water-ripple",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/water",
+        "tiling": 6
+      }
+    },
+    "wood-clothespin": {
+      "set": "wood-099",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/wood",
+        "tiling": 2
+      }
+    },
+    "wood-door": {
+      "set": "wood-099",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/wood",
+        "tiling": 2
+      }
+    },
+    "wood-pad": {
+      "set": "wood-099",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/wood",
+        "tiling": 2
+      }
+    },
+    "wood-plank": {
+      "set": "wood-099",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/wood",
+        "tiling": 2
+      }
+    },
+    "wood-shelf": {
+      "set": "wood-099",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/wood",
+        "tiling": 2
+      }
+    },
+    "wood-table": {
+      "set": "wood-099",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/wood",
+        "tiling": 2
+      }
+    },
+    "wood-trim": {
+      "set": "wood-099",
+      "tiling": 24,
+      "detail": {
+        "set": "detail/wood",
+        "tiling": 2
+      }
+    }
+  },
+  "hideBrushes": true,
+  "budget": {
+    "bytes": 6772206,
+    "triangles": 173447,
+    "drawCalls": 94
+  },
+  "notes": {
+    "lightmap": "irradiance in three.js' lightMap convention (E; Cycles' diffuse pass × π); decode rgb × a × range, range = 16π / exposure",
+    "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
+    "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
+    "quality": "preview",
+    "texelsPerMeter": 85.2
+  }
+}
