@@ -129,12 +129,21 @@ export class Ktx2TextureSource implements TextureSource {
     const buffer = await res.arrayBuffer();
     // Read the metadata before parse(): the loader transfers the buffer to a worker.
     const packed = kind === 'normal' && isPackedNormalKtx2(buffer);
-    const texture = await new Promise<Texture>((resolve, reject) => {
-      this.loader.parse(buffer, resolve, (err: unknown) => reject(toError(err, url)));
-    });
+    const texture = await this.parse(buffer, url);
     configureArtTexture(texture, kind, this.anisotropy);
     if (packed) texture.userData[PACKED_NORMAL_FLAG] = true;
     return texture;
+  }
+
+  /**
+   * Transcode a KTX2 file already in memory, leaving the texture as the
+   * loader made it (the art bundle's lightmap atlas and environment set
+   * their own wrapping and color space). `label` names the file in errors.
+   */
+  parse(buffer: ArrayBuffer, label = 'ktx2'): Promise<Texture> {
+    return new Promise<Texture>((resolve, reject) => {
+      this.loader.parse(buffer, resolve, (err: unknown) => reject(toError(err, label)));
+    });
   }
 
   dispose(): void {

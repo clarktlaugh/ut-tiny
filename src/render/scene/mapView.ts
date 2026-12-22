@@ -29,6 +29,13 @@ import {
 } from 'three';
 import type { LightDef, MapDef, PickupType, Vec3, VolumeKind } from '../../sim/types';
 import { brushIsValid } from '../../sim/physics/shapes';
+import {
+  DEFAULT_BULB_LUMENS,
+  configureArtBulb,
+  restoreBulb,
+  snapshotBulb,
+  type BulbSnapshot,
+} from '../art/lightmapped';
 import { brushGeometry } from './brushGeometry';
 import { MaterialLibrary, kelvinToColor } from './materials';
 
@@ -72,6 +79,14 @@ export interface MapViewOptions {
   showMarkers?: boolean;
 }
 
+/** How the art layer is shown (`MapView.setArtVisible`). */
+export interface ArtVisibilityOptions {
+  /** Hide the placeholder brushes and prop boxes (the manifest's `hideBrushes`; default true). */
+  hideBrushes?: boolean;
+  /** Luminous flux of the map's bulb for its real-time light (default `DEFAULT_BULB_LUMENS`). */
+  bulbLumens?: number;
+}
+
 /** Counts of what was built, for tests and the debug overlay. */
 export interface MapViewStats {
   brushes: number;
@@ -112,12 +127,17 @@ export class MapView {
   readonly props = new Group();
   readonly lights = new Group();
   readonly markers = new Group();
+  /** The realistic art layer (P72): hidden until `setArtVisible(true)`. */
+  readonly art = new Group();
   readonly bounds: Box3;
   readonly stats: MapViewStats;
 
   private readonly materials: MaterialLibrary;
   private readonly ownsMaterials: boolean;
   private readonly markerMaterials: Material[] = [];
+  /** The bulb's placeholder settings while art drives it. */
+  private bulbSnapshot: BulbSnapshot | null = null;
+  private artOn = false;
 
   constructor(
     readonly map: MapDef,
@@ -130,7 +150,9 @@ export class MapView {
     this.props.name = 'props';
     this.lights.name = 'lights';
     this.markers.name = 'markers';
-    this.root.add(this.brushes, this.props, this.lights, this.markers);
+    this.art.name = 'art';
+    this.art.visible = false;
+    this.root.add(this.brushes, this.props, this.lights, this.markers, this.art);
     this.bounds = mapBounds(map);
 
     let skipped = 0;
@@ -175,6 +197,72 @@ export class MapView {
     this.markers.visible = visible;
   }
 
+  /** True while the art layer is shown in place of the brushes. */
+  get artVisible(): boolean {
+    return this.artOn;
+  }
+
+  /**
+   * The map's bulb: its first shadow-casting point light, else its first
+   * point light (docs/ART.md section 8: the one light that stays real-time
+   * when the art is on). Null for a map without one.
+   */
+  get bulb(): PointLight | null {
+    let shadowed: PointLight | null = null;
+    let any: PointLight | null = null;
+    for (const light of this.lights.children) {
+      if (!(light instanceof PointLight)) continue;
+      any ??= light;
+      if (light.castShadow) {
+        shadowed ??= light;
+      }
+    }
+    return shadowed ?? any;
+  }
+
+  /** The `LightDef` a light object was built from. */
+  private lightDef(light: Object3D): LightDef | undefined {
+    return (light.userData as { def?: LightDef }).def;
+  }
+
+  /** Add a prepared art scene root to the art layer. */
+  addArt(object: Object3D): void {
+    this.art.add(object);
+  }
+
+  /**
+   * Show the art layer (once the bundle is ready) or go back to the grey box.
+   * On: the brushes and prop boxes hide (unless the manifest keeps them),
+   * markers are left alone, and the real-time light list shrinks to the
+   * bulb, driven in the bake's physical units (inverse-square falloff, the
+   * bulb's lumens); every other light, the ambient and the fill included, is
+   * hidden because the lightmap and the probes already hold it. Off restores
+   * all of it.
+   */
+  setArtVisible(visible: boolean, options: ArtVisibilityOptions = {}): void {
+    const hideBrushes = options.hideBrushes ?? true;
+    this.artOn = visible;
+    this.art.visible = visible;
+    this.brushes.visible = !(visible && hideBrushes);
+    this.props.visible = this.brushes.visible;
+    const bulb = this.bulb;
+    for (const light of this.lights.children) light.visible = !visible || light === bulb;
+    if (!bulb) return;
+    if (visible) {
+      this.bulbSnapshot ??= snapshotBulb(bulb);
+      const def = this.lightDef(bulb);
+      configureArtBulb(
+        bulb,
+        { temperatureK: def?.temperatureK ?? 2700 },
+        this.map.scale,
+        options.bulbLumens ?? DEFAULT_BULB_LUMENS,
+      );
+    } else if (this.bulbSnapshot) {
+      restoreBulb(bulb, this.bulbSnapshot);
+      this.bulbSnapshot = null;
+    }
+  }
+
   dispose(): void {
     this.root.traverse((obj) => {
       if (obj instanceof Mesh || obj instanceof Line) (obj.geometry as BufferGeometry).dispose();
@@ -212,6 +300,12 @@ export class MapView {
   }
 
   private buildLight(def: LightDef): Object3D {
+    const light = this.buildLightObject(def);
+    light.userData = { ...light.userData, def };
+    return light;
+  }
+
+  private buildLightObject(def: LightDef): Object3D {
     const color = kelvinToColor(def.temperatureK);
     switch (def.kind) {
       case 'ambient':

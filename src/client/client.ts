@@ -20,6 +20,13 @@
  * SMAA and a light grade, chosen by the settings' quality preset. The view
  * model is drawn inside the chain after AO; the picture-in-picture body view
  * goes through a short chain on high and straight to the canvas otherwise.
+ *
+ * Realistic art (P72, docs/ART.md section 7): when the map names an art
+ * bundle (`MapDef.art`) and the page URL has no `?art=0`, the client loads it
+ * through `SceneView.loadArt` behind a small loading bar, hands the map's
+ * exposure to the post chain, lights the view model from the probes and sets
+ * `data-ready` on the document body only once the art has finished or
+ * failed, so the preview smoke screenshots show the final scene.
  */
 import {
   Object3D,
@@ -27,6 +34,7 @@ import {
   PerspectiveCamera,
   WebGLRenderer,
   type Camera,
+  type Light,
   type Scene,
 } from 'three';
 import { AudioSystem, ThreeAudioBackend, resumeOnGesture, type AudioBackend } from '../audio';
@@ -50,7 +58,9 @@ import {
   type PostPipeline,
   type ShadowMapOwner,
 } from '../render/post';
-import { SceneView } from '../render/scene/sceneView';
+import { WebArtAssetSource, type ArtAssetSource, type ArtProgress } from '../render/art/loader';
+import type { TextureIndex } from '../render/materials/textureIndex';
+import { SceneView, type ArtLoadResult } from '../render/scene/sceneView';
 import type { ViewTarget, ViewTargetResolver, ViewTargetSettings } from '../render/viewTarget';
 import { ViewModel, type ViewModelRenderer } from '../render/viewmodel/viewModel';
 import type { FrameScheduler, PauseReason } from '../session/gameLoop';
@@ -110,6 +120,23 @@ export interface PostFactoryContext {
 
 /** Builds the post chain; return null to draw straight to the canvas. */
 export type PostFactory = (context: PostFactoryContext) => PostPipeline | null;
+
+/** How the client loads a map's realistic art (P72). */
+export interface ClientArtOptions {
+  /** Manifest URL; defaults to `MapDef.art.manifest`. Without either, art stays off. */
+  manifest?: string;
+  /** Asset source; defaults to `WebArtAssetSource` on a `WebGLRenderer` (tests pass a fake). */
+  source?: ArtAssetSource;
+  /** Shared texture index for the material library (default: fetched; `null` runs the fallback). */
+  textureIndex?: TextureIndex | null;
+  /** Luminous flux of the map's bulb for its real-time light. */
+  bulbLumens?: number;
+  /** Show the DOM loading bar (default true when a document is available). */
+  loadingBar?: boolean;
+}
+
+/** Where the art stands: off (no bundle, `?art=0`, no source), loading, on, or failed (grey box). */
+export type ArtStatus = 'off' | 'loading' | 'on' | 'failed';
 
 /** Something that can be shown above the canvas (the touch controls). */
 export interface ClientInputOverlay {
@@ -195,8 +222,18 @@ export interface ClientOptions {
    * the art renderer).
    */
   post?: boolean | PostFactory;
-  /** ACES exposure for the post chain (default `DEFAULT_EXPOSURE`; P72 reads it from the map's art manifest). */
+  /**
+   * ACES exposure for the post chain (default `DEFAULT_EXPOSURE`). When the
+   * art loads, the manifest's per-map exposure replaces the default; a value
+   * given here wins over both.
+   */
   exposure?: number;
+  /**
+   * Realistic art: true (default) loads `map.art` when it is set, false never
+   * fetches it, an object overrides the manifest URL or the asset source.
+   * The page URL's `?art=0` turns it off and `?art=1` on whatever this says.
+   */
+  art?: boolean | ClientArtOptions;
   /** Device pixel ratio to draw at; default `min(dpr, 2) × settings.renderScale`. */
   pixelRatio?: () => number;
   /** Drawing size in CSS pixels; default the window's inner size. */
@@ -247,6 +284,11 @@ export interface Client {
   readonly viewTargetSettings: Readonly<ViewTargetSettings>;
   /** Resolves after the first frame is drawn. */
   readonly firstFrame: Promise<void>;
+  /** Resolves when the art has loaded or failed (null when art is off). */
+  readonly artReady: Promise<ArtLoadResult | null>;
+  /** Resolves after the first frame and the art settled: when `data-ready` is set. */
+  readonly ready: Promise<void>;
+  readonly artStatus: ArtStatus;
   /** Mount a layer. Returns a function that removes it (and calls its `dispose`). */
   use(plugin: ClientPlugin): Unsubscribe;
   /** Re-measure and resize the drawing buffer and cameras. */
@@ -279,6 +321,35 @@ function search(win: ClientWindow | undefined): string {
   return (win as Partial<Window> | undefined)?.location?.search ?? '';
 }
 
+/** `?art=0` → false, `?art=1` → true, else undefined. */
+export function artQuery(searchString: string): boolean | undefined {
+  const v = new URLSearchParams(searchString).get('art');
+  if (v === '0') return false;
+  if (v === '1') return true;
+  return undefined;
+}
+
+/**
+ * The manifest the client should load, or null for the grey box: the URL
+ * query decides first, then the option, then whether the map has a bundle.
+ */
+export function resolveArtManifest(
+  map: Pick<MapDef, 'art'>,
+  option: boolean | ClientArtOptions | undefined,
+  searchString: string,
+): string | null {
+  const manifest = (typeof option === 'object' ? option.manifest : undefined) ?? map.art?.manifest;
+  if (!manifest) return null;
+  const query = artQuery(searchString);
+  if (query !== undefined) return query ? manifest : null;
+  return option === false ? null : manifest;
+}
+
+/** Bytes as `3.2 MB`. */
+function megabytes(bytes: number): string {
+  return `${(bytes / 1e6).toFixed(1)} MB`;
+}
+
 export async function createClient(options: ClientOptions): Promise<Client> {
   const map = options.world?.options.map ?? options.map ?? LAUNDRY_ROOM;
   const world =
@@ -308,8 +379,17 @@ class ClientImpl implements Client {
   readonly audio: AudioSystem | null;
   readonly pointer: PlayerInputBinding | null;
   readonly firstFrame: Promise<void>;
+  readonly artReady: Promise<ArtLoadResult | null>;
+  readonly ready: Promise<void>;
+  artStatus: ArtStatus = 'off';
 
   private readonly win: ClientWindow | undefined;
+  private readonly doc: Document | undefined;
+  private readonly artAbort = new AbortController();
+  private artSource: ArtAssetSource | null = null;
+  private loadingBar: { root: HTMLElement; fill: HTMLElement; text: HTMLElement } | null = null;
+  /** View-model lights at their P15 intensities, dimmed while the art is on. */
+  private viewModelLights: { light: Light; intensity: number }[] | null = null;
   private readonly options: ClientOptions;
   private readonly plugins = new Set<ClientPlugin>();
   private readonly viewTarget: ViewTargetController;
@@ -338,6 +418,7 @@ class ClientImpl implements Client {
     this.world = world;
     this.win = options.window ?? globalWindow();
     const doc = options.document ?? globalDocument();
+    this.doc = doc;
     this.settings = options.settings ?? new SettingsStore();
     this.viewTarget = new ViewTargetController(options.viewTargetResolver);
     this.vtSettings = viewTargetSettingsFor(options, this.settings.get().quality);
@@ -418,6 +499,13 @@ class ClientImpl implements Client {
 
     // Audio.
     this.audio = this.createAudio(options);
+
+    // Art: behind the first frame so the grey box shows while the bundle streams in.
+    this.artReady = this.startArt(options, map);
+    this.ready = Promise.all([this.firstFrame, this.artReady]).then(() => {
+      const body = this.doc?.body as { dataset?: Record<string, string> } | undefined;
+      if (body?.dataset) body.dataset.ready = '1';
+    });
 
     // Resize.
     const onResize = (): void => this.resize();
@@ -513,6 +601,8 @@ class ClientImpl implements Client {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.artAbort.abort();
+    this.removeLoadingBar();
     this.session.close();
     for (const p of [...this.plugins]) p.dispose?.();
     this.plugins.clear();
@@ -520,8 +610,109 @@ class ClientImpl implements Client {
     this.post?.dispose();
     this.viewModel.dispose();
     this.view.dispose();
+    this.artSource?.dispose();
     this.audio?.dispose();
     if (this.ownsRenderer) this.renderer.dispose();
+  }
+
+  /**
+   * Decide whether to load the map's art and do it. Resolves null when art
+   * is off (no manifest, `?art=0`, or no asset source on a fake renderer).
+   */
+  private async startArt(options: ClientOptions, map: MapDef): Promise<ArtLoadResult | null> {
+    const manifest = resolveArtManifest(map, options.art, search(this.win));
+    if (!manifest) return null;
+    const artOptions = typeof options.art === 'object' ? options.art : {};
+    const source =
+      artOptions.source ??
+      (this.renderer instanceof WebGLRenderer ? new WebArtAssetSource(this.renderer) : null);
+    if (!source) return null;
+    if (!artOptions.source) this.artSource = source;
+    this.artStatus = 'loading';
+    if (artOptions.loadingBar !== false) this.showLoadingBar(options);
+    const result = await this.view.loadArt({
+      manifestUrl: manifest,
+      source,
+      signal: this.artAbort.signal,
+      onProgress: (p) => this.updateLoadingBar(p),
+      ...(artOptions.textureIndex !== undefined ? { textureIndex: artOptions.textureIndex } : {}),
+      ...(artOptions.bulbLumens !== undefined ? { bulbLumens: artOptions.bulbLumens } : {}),
+    });
+    this.removeLoadingBar();
+    if (this.disposed) return result;
+    if (result.ok) {
+      this.artStatus = 'on';
+      if (this.post && options.exposure === undefined) this.post.exposure = result.exposure;
+      this.dimViewModelLights(true);
+    } else {
+      this.artStatus = 'failed';
+    }
+    return result;
+  }
+
+  /**
+   * The view model has its own view-space lights (P15). With the art on, the
+   * probes light the weapon, so the hemisphere and ambient fill go and the
+   * key and rim lights, which carry the specular highlights, drop to a half.
+   */
+  private dimViewModelLights(on: boolean): void {
+    if (on && !this.viewModelLights) {
+      const saved: { light: Light; intensity: number }[] = [];
+      this.viewModel.scene.traverse((o) => {
+        const light = o as Light;
+        if (!light.isLight) return;
+        saved.push({ light, intensity: light.intensity });
+        const directional = light.type === 'DirectionalLight';
+        light.intensity = directional ? light.intensity * 0.5 : 0;
+      });
+      this.viewModelLights = saved;
+    } else if (!on && this.viewModelLights) {
+      for (const { light, intensity } of this.viewModelLights) light.intensity = intensity;
+      this.viewModelLights = null;
+    }
+  }
+
+  private showLoadingBar(options: ClientOptions): void {
+    const doc = this.doc;
+    const root = options.overlayRoot ?? doc?.body;
+    if (!doc || !root || typeof HTMLElement === 'undefined' || !(root instanceof HTMLElement)) {
+      return;
+    }
+    const bar = doc.createElement('div');
+    bar.className = 'ut-art-loading';
+    bar.setAttribute('role', 'progressbar');
+    bar.setAttribute('aria-label', 'Loading art');
+    bar.style.cssText =
+      'position:fixed;left:50%;bottom:18%;transform:translateX(-50%);width:min(60vw,320px);' +
+      'pointer-events:none;color:#e6e9ee;font:12px/1.4 system-ui,sans-serif;text-align:center;' +
+      'text-shadow:0 1px 2px rgba(0,0,0,.8);z-index:5';
+    const track = doc.createElement('div');
+    track.style.cssText =
+      'height:4px;border-radius:2px;background:rgba(255,255,255,.18);overflow:hidden;margin-bottom:6px';
+    const fill = doc.createElement('div');
+    fill.style.cssText = 'height:100%;width:0;background:#ffd27a;transition:width .15s linear';
+    track.append(fill);
+    const text = doc.createElement('div');
+    text.textContent = 'Loading art…';
+    bar.append(track, text);
+    root.append(bar);
+    this.loadingBar = { root: bar, fill, text };
+  }
+
+  private updateLoadingBar(p: ArtProgress): void {
+    const bar = this.loadingBar;
+    if (!bar) return;
+    bar.fill.style.width = `${Math.round(p.fraction * 100)}%`;
+    const bytes =
+      p.totalBytes > 0 ? ` ${megabytes(p.loadedBytes)} / ${megabytes(p.totalBytes)}` : '';
+    const stage = p.stage === 'textures' ? 'textures' : p.stage === 'done' ? 'ready' : p.stage;
+    bar.text.textContent = `Loading art: ${stage}${bytes}`;
+    bar.root.setAttribute('aria-valuenow', String(Math.round(p.fraction * 100)));
+  }
+
+  private removeLoadingBar(): void {
+    this.loadingBar?.root.remove();
+    this.loadingBar = null;
   }
 
   private measure(): [number, number] {
@@ -663,6 +854,16 @@ class ClientImpl implements Client {
     this.view.setCameraPose(this.pose);
     this.listener = result.listener ?? this.pose;
     placeObject(this.listenerRig, this.listener);
+
+    // Probe lighting follows the view: the fallback probe sits at the camera's
+    // entity, and the weapon in hand samples the grid where the camera is.
+    const art = this.view.art;
+    if (art) {
+      const anchor = pawn && target.kind === 'pawn' ? pawn.position : this.pose.position;
+      this.view.setProbeAnchor(anchor);
+      art.probes.attach(this.viewModel.scene);
+      art.probes.update(this.viewModel.scene, this.pose.position);
+    }
 
     const frame: ClientFrame = {
       dt,

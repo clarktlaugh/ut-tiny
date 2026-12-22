@@ -1,0 +1,565 @@
+import { describe, expect, it, vi } from 'vitest';
+// @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
+import { readFileSync } from 'node:fs';
+import {
+  Color,
+  DataTexture,
+  Group,
+  Mesh,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  PointLight,
+  ShaderChunk,
+  ShaderLib,
+  SphericalHarmonics3,
+  Vector3,
+} from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import type { HookableShader } from '../materials/detailShader';
+import { createPbrMaterial, pbrDetailLayer } from '../materials/createPbrMaterial';
+import { resolveMaterialDef } from '../materials/materialDef';
+import { neutralRoughness, noiseDetailNormal } from '../materials/procedural';
+import { fakeArtSource, fakeManifest, fakeProbePosition, heightProbe } from './fakeArtSource';
+import {
+  DIRECT_LIGHT_EDITS,
+  LIGHTMAP_EDITS,
+  STATIC_HOOK_CHUNKS,
+  applyArtScene,
+  applyStaticLighting,
+  bulbIntensity,
+  configureArtBulb,
+  decodeRgbm,
+  editChunk,
+  lightmapDecode,
+  luminance,
+  restoreBulb,
+  snapshotBulb,
+  staticUniformsOf,
+} from './lightmapped';
+import {
+  ArtLoadError,
+  fetchBytes,
+  loadArtBundle,
+  mergeGltfScenes,
+  type ArtProgress,
+} from './loader';
+import { PROBE_FLOATS, parseArtManifest, probeByteLength } from './manifest';
+import {
+  PROBE_HOOK_CHUNKS,
+  ProbeLighting,
+  applyProbeHooks,
+  attachProbeLighting,
+  parseProbes,
+  probeAmbient,
+  probeIndex,
+  probeLitLightsChunk,
+  probePosition,
+  probeUniformsOf,
+  sampleProbes,
+  type ProbeGrid,
+} from './probes';
+
+const ROOT = new URL('../../../', import.meta.url).pathname;
+
+/** A grid whose coefficient k at probe (ix, iy, iz) is an affine function of the position. */
+function affineGrid(): ProbeGrid {
+  const bounds = { min: { x: -4, y: 2, z: -8 }, max: { x: 4, y: 12, z: 8 } };
+  const dims = { x: 3, y: 2, z: 5 };
+  const data = new Float32Array(dims.x * dims.y * dims.z * PROBE_FLOATS);
+  for (let iz = 0; iz < dims.z; iz++)
+    for (let iy = 0; iy < dims.y; iy++)
+      for (let ix = 0; ix < dims.x; ix++) {
+        const p = probePosition(ix, iy, iz, { bounds, dims });
+        const base = probeIndex(ix, iy, iz, dims) * PROBE_FLOATS;
+        for (let k = 0; k < PROBE_FLOATS; k++) {
+          data[base + k] = 1 + k + 0.5 * p.x - 0.25 * p.y + 0.125 * p.z + k * p.x * 0.01;
+        }
+      }
+  return { bounds, dims, data };
+}
+
+const affine = (k: number, p: { x: number; y: number; z: number }): number =>
+  1 + k + 0.5 * p.x - 0.25 * p.y + 0.125 * p.z + k * p.x * 0.01;
+
+const stockShader = (): HookableShader => ({
+  vertexShader: ShaderLib.physical.vertexShader,
+  fragmentShader: ShaderLib.physical.fragmentShader,
+  uniforms: {},
+});
+
+describe('probe grid', () => {
+  it('indexes and places probes as the manifest says (x fastest, min on a one-cell axis)', () => {
+    const dims = { x: 8, y: 6, z: 7 };
+    expect(probeIndex(0, 0, 0, dims)).toBe(0);
+    expect(probeIndex(1, 0, 0, dims)).toBe(1);
+    expect(probeIndex(0, 1, 0, dims)).toBe(8);
+    expect(probeIndex(0, 0, 1, dims)).toBe(48);
+    expect(probeIndex(7, 5, 6, dims)).toBe(8 * 6 * 7 - 1);
+    const grid = { bounds: { min: { x: -56, y: 4, z: -46 }, max: { x: 56, y: 92, z: 46 } }, dims };
+    expect(probePosition(0, 0, 0, grid)).toEqual({ x: -56, y: 4, z: -46 });
+    expect(probePosition(7, 5, 6, grid)).toEqual({ x: 56, y: 92, z: 46 });
+    expect(probePosition(1, 1, 1, grid).x).toBeCloseTo(-56 + 112 / 7);
+    const flat = { ...grid, dims: { x: 1, y: 1, z: 1 } };
+    expect(probePosition(0, 0, 0, flat)).toEqual({ x: -56, y: 4, z: -46 });
+  });
+
+  it('parses probes.bin and rejects a file of the wrong length or with NaN', () => {
+    const def = {
+      bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } },
+      dims: { x: 2, y: 1, z: 1 },
+    };
+    const data = new Float32Array(2 * PROBE_FLOATS).map((_, i) => i * 0.5);
+    const grid = parseProbes(data.buffer, def);
+    expect(grid.data).toHaveLength(54);
+    expect(grid.data[27]).toBe(13.5);
+    expect(() => parseProbes(data.buffer.slice(0, 100), def)).toThrow(/expected 216 bytes/);
+    const bad = Float32Array.from(data);
+    bad[5] = NaN;
+    expect(() => parseProbes(bad.buffer, def)).toThrow(/not finite/);
+  });
+
+  it('samples trilinearly: exact at probes, affine in between, clamped outside', () => {
+    const grid = affineGrid();
+    // At a probe.
+    const p = probePosition(1, 1, 3, grid);
+    const at = sampleProbes(grid, p);
+    for (let k = 0; k < PROBE_FLOATS; k++) expect(at[k]).toBeCloseTo(affine(k, p), 4);
+    // Between probes on all three axes: trilinear reproduces an affine field exactly.
+    const q = { x: 1.3, y: 7.7, z: -2.9 };
+    const between = sampleProbes(grid, q);
+    for (let k = 0; k < PROBE_FLOATS; k++) expect(between[k]).toBeCloseTo(affine(k, q), 4);
+    // Outside the bounds: clamped to the nearest edge.
+    const far = sampleProbes(grid, { x: 100, y: -50, z: 0 });
+    const edge = sampleProbes(grid, { x: 4, y: 2, z: 0 });
+    for (let k = 0; k < PROBE_FLOATS; k++) expect(far[k]).toBeCloseTo(edge[k]!, 6);
+    // Reuses the output buffer.
+    const out = new Float32Array(PROBE_FLOATS);
+    expect(sampleProbes(grid, q, out)).toBe(out);
+  });
+
+  it('agrees with SphericalHarmonics3 on the ambient term', () => {
+    const coeffs = new Float32Array(PROBE_FLOATS);
+    coeffs[0] = 0.5;
+    coeffs[1] = 0.25;
+    coeffs[2] = 0.125;
+    const sh = new SphericalHarmonics3().fromArray(coeffs);
+    const up = sh.getIrradianceAt(new Vector3(0, 1, 0), new Vector3());
+    const ambient = probeAmbient(coeffs);
+    // Band 0 alone: irradiance is the same in every direction, π × Y00 × L00.
+    expect(ambient.r).toBeCloseTo(up.x, 5);
+    expect(ambient.g).toBeCloseTo(up.y, 5);
+    expect(ambient.b).toBeCloseTo(up.z, 5);
+    expect(ambient.r).toBeCloseTo(0.5 * 0.886227, 4);
+  });
+
+  it('reads the committed laundry probes: lit everywhere, brighter on the dryer top than in the drum', () => {
+    const manifest = parseArtManifest(
+      JSON.parse(readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8')),
+    );
+    const buffer = readFileSync(`${ROOT}public/maps/laundry/probes.bin`) as Uint8Array;
+    const grid = parseProbes(
+      buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength) as ArrayBuffer,
+      manifest.probes,
+    );
+    expect(grid.data).toHaveLength(probeByteLength(manifest.probes.dims) / 4);
+    // The dryer top (x 36..60, z −44..−20, top at y 34) under the bulb, and the drum room
+    // inside the dryer (floor 6 m up, open at the front), where only the drum lamp reaches.
+    const top = probeAmbient(sampleProbes(grid, { x: 48, y: 36, z: -30 }));
+    const drum = probeAmbient(sampleProbes(grid, { x: 48, y: 10, z: -34 }));
+    const lumaTop = 0.2126 * top.r + 0.7152 * top.g + 0.0722 * top.b;
+    const lumaDrum = 0.2126 * drum.r + 0.7152 * drum.g + 0.0722 * drum.b;
+    expect(lumaTop).toBeGreaterThan(0);
+    expect(lumaDrum).toBeGreaterThan(0);
+    expect(lumaTop).toBeGreaterThan(lumaDrum * 1.5);
+  });
+});
+
+describe('probe-lit materials', () => {
+  it('replaces chunks that three.js still ships and swaps the scene probe for the per-object one', () => {
+    for (const name of PROBE_HOOK_CHUNKS) expect(ShaderChunk[name], name).toBeTypeOf('string');
+    const chunk = probeLitLightsChunk(ShaderChunk.lights_fragment_begin);
+    expect(chunk).not.toContain('getLightProbeIrradiance( lightProbe');
+    expect(chunk).toContain('utShOn * getLightProbeIrradiance( utSh, geometryNormal )');
+    // Point lights (the bulb) still light probe-lit objects.
+    expect(chunk).toContain('NUM_POINT_LIGHTS > 0');
+    expect(() => probeLitLightsChunk('nothing here')).toThrow(/USE_LIGHT_PROBES/);
+  });
+
+  it('writes the SH uniform into the physical fragment shader', () => {
+    const shader = stockShader();
+    const material = new MeshStandardMaterial();
+    const uniforms = attachProbeLighting(material, ShaderChunk);
+    applyProbeHooks(shader, uniforms, ShaderChunk);
+    expect(shader.fragmentShader).toContain('uniform vec3 utSh[ 9 ];');
+    expect(shader.fragmentShader).not.toContain('#include <lights_fragment_begin>');
+    expect(shader.uniforms.utSh).toBe(uniforms.utSh);
+    expect(uniforms.utSh.value).toHaveLength(9);
+    // Idempotent, and the cache key names the extension.
+    expect(attachProbeLighting(material, ShaderChunk)).toBe(uniforms);
+    expect(material.customProgramCacheKey()).toContain('ut-probes');
+    expect(probeUniformsOf(material)).toBe(uniforms);
+  });
+
+  it('chains after the P65 detail layer instead of replacing it', () => {
+    const def = resolveMaterialDef('wood-shelf');
+    const material = createPbrMaterial(def, {
+      detailNormal: noiseDetailNormal(8),
+      detailRough: neutralRoughness(),
+    });
+    attachProbeLighting(material, ShaderChunk);
+    const shader = stockShader();
+    material.onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader).toContain('utDetailNormalMap');
+    expect(shader.fragmentShader).toContain('utSh[ 9 ]');
+    expect(pbrDetailLayer(material)).toBeDefined();
+    expect(material.customProgramCacheKey()).toContain('ut-detail');
+    expect(material.customProgramCacheKey()).toContain('ut-probes');
+  });
+
+  it('gives each attached object its own material clones, updated from its position', () => {
+    const probes = new ProbeLighting(affineGrid(), ShaderChunk);
+    const shared = new MeshStandardMaterial({ name: 'player' });
+    const a = new Group();
+    a.add(new Mesh(undefined, shared), new Mesh(undefined, shared));
+    const b = new Group();
+    b.add(new Mesh(undefined, shared));
+    probes.attach(a);
+    probes.attach(b);
+    expect(probes.size).toBe(2);
+    const aMat = (a.children[0] as Mesh).material as MeshStandardMaterial;
+    expect(aMat).not.toBe(shared);
+    expect((a.children[1] as Mesh).material).toBe(aMat); // one clone per object per original
+    expect((b.children[0] as Mesh).material).not.toBe(aMat);
+    expect(probeUniformsOf(shared)).toBeUndefined();
+
+    a.position.set(1.3, 7.7, -2.9);
+    b.position.set(-3, 3, 6);
+    probes.update(a);
+    probes.update(b);
+    const ua = probes.uniformsOf(a)[0]!;
+    const ub = probes.uniformsOf(b)[0]!;
+    expect(ua.utSh.value[0]!.x).toBeCloseTo(affine(0, a.position), 4);
+    expect(ua.utSh.value[8]!.z).toBeCloseTo(affine(26, a.position), 4);
+    expect(ub.utSh.value[0]!.x).toBeCloseTo(affine(0, b.position), 4);
+    expect(ua.utSh.value[0]!.x).not.toBeCloseTo(ub.utSh.value[0]!.x, 2);
+
+    // A mesh added later (a weapon switch) is converted on the next attach.
+    const late = new Mesh(undefined, shared);
+    a.add(late);
+    probes.attach(a);
+    expect(late.material).toBe(aMat);
+
+    // The fallback probe follows the anchor.
+    probes.setAnchor({ x: 0, y: 2, z: 0 });
+    expect(probes.probe.sh.coefficients[0]!.x).toBeCloseTo(affine(0, { x: 0, y: 2, z: 0 }), 4);
+
+    const disposeSpy = vi.spyOn(aMat, 'dispose');
+    probes.detach(a);
+    expect((a.children[0] as Mesh).material).toBe(shared);
+    expect(late.material).toBe(shared);
+    expect(disposeSpy).toHaveBeenCalledOnce();
+    probes.dispose();
+    expect((b.children[0] as Mesh).material).toBe(shared);
+    expect(probes.size).toBe(0);
+  });
+});
+
+describe('lightmapped statics', () => {
+  it('decodes RGBM as rgb × a × range', () => {
+    expect(decodeRgbm(1, 0.5, 0.25, 1 / 16, 16)).toEqual([1, 0.5, 0.25]);
+    expect(decodeRgbm(1, 1, 1, 1, 2.6414)).toEqual([2.6414, 2.6414, 2.6414]);
+    expect(decodeRgbm(0.3, 0.3, 0.3, 0, 16)).toEqual([0, 0, 0]);
+    expect(lightmapDecode({ encoding: 'rgbm16', range: 2.6414 })).toEqual({
+      range: 2.6414,
+      rgbm: true,
+    });
+    expect(lightmapDecode({ encoding: 'hdr' })).toEqual({ range: 1, rgbm: false });
+  });
+
+  it('finds every marker exactly once in the chunks three.js ships', () => {
+    for (const name of STATIC_HOOK_CHUNKS) expect(ShaderChunk[name], name).toBeTypeOf('string');
+    const begin = editChunk(
+      'lights_fragment_begin',
+      ShaderChunk.lights_fragment_begin,
+      DIRECT_LIGHT_EDITS,
+    );
+    expect(begin).toContain('pointLights[ i ]'); // the bulb's loop survives
+    expect(begin).not.toContain('getAmbientLightIrradiance( ambientLightColor )');
+    expect(begin).not.toContain('directionalLights[ i ];\n\n\t\tgetDirectionalLightInfo');
+    expect(begin.split('#if 0').length - 1).toBe(6);
+    const maps = editChunk(
+      'lights_fragment_maps',
+      ShaderChunk.lights_fragment_maps,
+      LIGHTMAP_EDITS,
+    );
+    expect(maps).toContain('lightMapTexel.a * utLightmapRange');
+    expect(maps).not.toContain('getIBLIrradiance( geometryNormal )');
+    expect(maps).toContain('getIBLRadiance'); // reflections stay
+    expect(() => editChunk('x', 'no markers', LIGHTMAP_EDITS)).toThrow(/found 0 times/);
+    expect(() =>
+      editChunk(
+        'x',
+        `${ShaderChunk.lights_fragment_maps}\n${ShaderChunk.lights_fragment_maps}`,
+        LIGHTMAP_EDITS,
+      ),
+    ).toThrow(/found 2 times/);
+  });
+
+  it('extends a library material in place: atlas on uv1, env map, masked direct light', () => {
+    const material = createPbrMaterial(resolveMaterialDef('enamel-washer'), {
+      detailNormal: noiseDetailNormal(8),
+      detailRough: neutralRoughness(),
+    });
+    expect(material).toBeInstanceOf(MeshPhysicalMaterial);
+    const atlas = new DataTexture(new Uint8Array(4), 1, 1);
+    const env = new DataTexture(new Uint8Array(4), 1, 1);
+    const uniforms = applyStaticLighting(
+      material,
+      { lightMap: atlas, decode: { range: 2.5, rgbm: true }, envMap: env },
+      ShaderChunk,
+    );
+    expect(material.lightMap).toBe(atlas);
+    expect(atlas.channel).toBe(1);
+    expect(material.lightMapIntensity).toBe(1);
+    expect(material.envMap).toBe(env);
+    expect(uniforms.utLightmapRange.value).toBe(2.5);
+    expect(uniforms.utLightmapRgbm.value).toBe(1);
+    expect(staticUniformsOf(material)).toBe(uniforms);
+    const shader = stockShader();
+    material.onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader).toContain('utDetailNormalMap'); // P65 first
+    expect(shader.fragmentShader).toContain('uniform float utLightmapRange;');
+    expect(shader.fragmentShader).toContain('// ut-tiny: directional light is baked');
+    expect(shader.uniforms.utLightmapRange).toBe(uniforms.utLightmapRange);
+    expect(material.customProgramCacheKey()).toContain('ut-static');
+    // Again with an HDR atlas: same uniforms object, new values, no second hook.
+    const again = applyStaticLighting(
+      material,
+      { lightMap: atlas, decode: { range: 1, rgbm: false } },
+      ShaderChunk,
+    );
+    expect(again).toBe(uniforms);
+    expect(uniforms.utLightmapRgbm.value).toBe(0);
+    expect(material.envMap).toBeNull();
+    const twice = stockShader();
+    material.onBeforeCompile(twice as never, null as never);
+    expect(twice.fragmentShader.split('uniform float utLightmapRange;').length - 1).toBe(1);
+  });
+
+  it('dresses a scene file: library material per slot, shadows received not cast, globe glows', async () => {
+    const source = fakeArtSource({ slots: ['wall-back', 'wall-back', 'glass-bulb'] });
+    const root = await source.gltf('/maps/laundry/scene.glb');
+    const loaded = root.children.map((c) => (c as Mesh).material as MeshStandardMaterial);
+    const library = new Map<string, MeshStandardMaterial>();
+    const report = applyArtScene(root, {
+      materialFor: (slot) => {
+        let m = library.get(slot);
+        if (!m) {
+          m = new MeshStandardMaterial({ name: slot });
+          library.set(slot, m);
+        }
+        return m;
+      },
+      lighting: { lightMap: source.textures[0] ?? null, decode: { range: 2.5, rgbm: true } },
+      exposure: 19,
+      chunks: ShaderChunk,
+    });
+    expect(report).toEqual({ meshes: 3, materials: 2, slots: ['glass-bulb', 'wall-back'] });
+    for (const child of root.children) {
+      const mesh = child as Mesh;
+      expect(mesh.castShadow).toBe(false);
+      expect(mesh.receiveShadow).toBe(true);
+      expect(mesh.matrixAutoUpdate).toBe(false);
+      expect((mesh.material as MeshStandardMaterial).name).toBe(mesh.name.slice('mesh:'.length));
+      expect(staticUniformsOf(mesh.material as MeshStandardMaterial)).toBeDefined();
+    }
+    expect((root.children[0] as Mesh).material).toBe((root.children[1] as Mesh).material);
+    const bulb = library.get('glass-bulb')!;
+    expect(bulb.emissiveIntensity).toBeCloseTo(4 / 19, 5);
+    expect(bulb.emissive.r).toBeGreaterThan(bulb.emissive.b);
+    expect(library.get('wall-back')!.emissiveIntensity).toBe(1);
+    for (const m of loaded) expect(m.userData).toBeDefined();
+  });
+
+  it('drives the bulb in the bake units: inverse square, lumens / 683 / 4π × scale², luminance 1', () => {
+    const light = new PointLight(0xffffff, 1.4, 0, 0);
+    light.castShadow = true;
+    const snapshot = snapshotBulb(light);
+    configureArtBulb(light, { temperatureK: 2700 }, 40, 1600);
+    expect(light.decay).toBe(2);
+    expect(light.distance).toBe(0);
+    const expected = (1600 / 683 / (4 * Math.PI)) * 1600;
+    expect(light.intensity * luminance(light.color)).toBeCloseTo(expected, 3);
+    expect(light.intensity).toBeGreaterThan(expected); // the warm color has luminance below 1
+    expect(bulbIntensity(1600, 40, new Color(1, 1, 1))).toBeCloseTo(expected, 3);
+    expect(bulbIntensity(800, 40, new Color(1, 1, 1))).toBeCloseTo(expected / 2, 3);
+    expect(bulbIntensity(1600, 1, new Color(1, 1, 1))).toBeCloseTo(expected / 1600, 6);
+    expect(light.shadow.normalBias).toBeGreaterThan(0);
+    restoreBulb(light, snapshot);
+    expect(light.intensity).toBe(1.4);
+    expect(light.decay).toBe(0);
+  });
+});
+
+describe('bundle loader', () => {
+  it('loads every file the manifest names, in parallel, and reports bytes and stages', async () => {
+    const source = fakeArtSource();
+    const progress: ArtProgress[] = [];
+    const bundle = await loadArtBundle('/maps/laundry/art.json', source, {
+      onProgress: (p) => progress.push(p),
+    });
+    expect(source.calls).toEqual([
+      '/maps/laundry/art.json',
+      '/maps/laundry/scene.glb',
+      '/maps/laundry/lightmaps/atlas-0.ktx2',
+      '/maps/laundry/env.ktx2',
+      '/maps/laundry/probes.bin',
+    ]);
+    expect(bundle.manifest.map).toBe('laundry-room');
+    expect(bundle.scenes).toHaveLength(1);
+    expect(bundle.lightmaps).toHaveLength(1);
+    expect(bundle.lightmaps[0]!.channel).toBe(1);
+    expect(bundle.envMap.name).toBe('pmrem:/maps/laundry/env.ktx2');
+    expect(bundle.probes.dims).toEqual({ x: 3, y: 3, z: 3 });
+    expect(bundle.bytes).toBe(1000 + 1000 + 1000 + probeByteLength({ x: 3, y: 3, z: 3 }));
+    expect(progress[0]!.stage).toBe('manifest');
+    expect(progress.some((p) => p.stage === 'scene' && p.totalBytes === 4000)).toBe(true);
+    const last = progress[progress.length - 1]!;
+    expect(last.stage).toBe('textures');
+    expect(last.fraction).toBeCloseTo(0.9, 5);
+    const fractions = progress.map((p) => p.fraction);
+    expect([...fractions].sort((a, b) => a - b)).toEqual(fractions); // never goes backwards
+    // The grid came through the parser: probe (1, 1, 1) is the generator's value there.
+    const centre = fakeProbePosition(1, 1, 1);
+    expect(bundle.probes.data[probeIndex(1, 1, 1, bundle.probes.dims) * PROBE_FLOATS]).toBeCloseTo(
+      heightProbe(centre)[0]!,
+      6,
+    );
+    const texDispose = vi.spyOn(bundle.lightmaps[0]!, 'dispose');
+    bundle.dispose();
+    bundle.dispose();
+    expect(texDispose).toHaveBeenCalledOnce();
+  });
+
+  it('fails as a whole with the stage and URL, and releases what had loaded', async () => {
+    for (const [pattern, stage] of [
+      [/art\.json/, 'manifest'],
+      [/scene\.glb/, 'scene'],
+      [/atlas/, 'lightmaps'],
+      [/env\.ktx2/, 'environment'],
+      [/probes\.bin/, 'probes'],
+    ] as const) {
+      const source = fakeArtSource({ fail: pattern });
+      const err = await loadArtBundle('/maps/laundry/art.json', source).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ArtLoadError);
+      expect((err as ArtLoadError).stage).toBe(stage);
+      expect((err as ArtLoadError).url).toMatch(pattern);
+      expect((err as ArtLoadError).message).toContain('fake failure');
+    }
+    const notFound = fakeArtSource({ notFound: /art\.json/ });
+    await expect(loadArtBundle('/maps/laundry/art.json', notFound)).rejects.toThrow(/HTTP 404/);
+    const badManifest = fakeArtSource({ manifest: fakeManifest({ version: 2 }) });
+    await expect(loadArtBundle('/maps/laundry/art.json', badManifest)).rejects.toThrow(
+      /manifest .*version/,
+    );
+    const shortProbes = fakeArtSource({
+      manifest: fakeManifest({
+        probes: {
+          file: 'probes.bin',
+          bounds: { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } },
+          dims: { x: 2, y: 2, z: 2 },
+          bytes: probeByteLength({ x: 2, y: 2, z: 2 }),
+        },
+      }),
+      probe: () => new Array(PROBE_FLOATS).fill(Number.NaN),
+    });
+    const err = await loadArtBundle('/maps/laundry/art.json', shortProbes).catch((e: unknown) => e);
+    expect((err as ArtLoadError).stage).toBe('probes');
+    expect((err as ArtLoadError).message).toMatch(/not finite/);
+  });
+
+  it('aborts with the caller signal and does not fail', async () => {
+    const source = fakeArtSource({ delayMs: 5 });
+    const controller = new AbortController();
+    const pending = loadArtBundle('/maps/laundry/art.json', source, { signal: controller.signal });
+    controller.abort();
+    const err = await pending.catch((e: unknown) => e);
+    expect((err as Error).name).toBe('AbortError');
+    expect(err).not.toBeInstanceOf(ArtLoadError);
+    const already = new AbortController();
+    already.abort();
+    await expect(
+      loadArtBundle('/maps/laundry/art.json', fakeArtSource(), { signal: already.signal }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+  });
+
+  it('fetchBytes streams with progress and rejects a bad status', async () => {
+    const chunks = [new Uint8Array([1, 2, 3]), new Uint8Array([4, 5])];
+    const fetchFn = async (): Promise<Response> =>
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(c) {
+            for (const chunk of chunks) c.enqueue(chunk);
+            c.close();
+          },
+        }),
+      );
+    const seen: number[] = [];
+    const buffer = await fetchBytes('/x', { fetch: fetchFn, onBytes: (n) => seen.push(n) });
+    expect([...new Uint8Array(buffer)]).toEqual([1, 2, 3, 4, 5]);
+    expect(seen).toEqual([3, 5]);
+    const noStream = await fetchBytes('/y', {
+      fetch: async () => new Response(new Uint8Array([9, 9]).buffer),
+    });
+    expect(noStream.byteLength).toBe(2);
+    await expect(
+      fetchBytes('/z', { fetch: async () => new Response('nope', { status: 404 }) }),
+    ).rejects.toThrow(/HTTP 404/);
+  });
+
+  it('parses the committed scene.glb with GLTFLoader and the Meshopt decoder: 94 meshes with uv1', async () => {
+    await MeshoptDecoder.ready;
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const file = readFileSync(`${ROOT}public/maps/laundry/scene.glb`) as Uint8Array;
+    const buffer = file.buffer.slice(
+      file.byteOffset,
+      file.byteOffset + file.byteLength,
+    ) as ArrayBuffer;
+    const gltf = await loader.parseAsync(buffer, '/maps/laundry/');
+    // The packer leaves the bake blend's empty "Scene" as the default scene.
+    expect(gltf.scene.children).toHaveLength(0);
+    const root = mergeGltfScenes(gltf.scenes);
+    const meshes: Mesh[] = [];
+    root.traverse((o) => {
+      if (o instanceof Mesh) meshes.push(o);
+    });
+    const manifest = parseArtManifest(
+      JSON.parse(readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8')),
+    );
+    expect(meshes).toHaveLength(manifest.budget.drawCalls);
+    const slots = new Set<string>();
+    for (const mesh of meshes) {
+      expect(mesh.geometry.getAttribute('uv1'), mesh.name).toBeDefined();
+      slots.add((mesh.material as MeshStandardMaterial).name);
+    }
+    for (const slot of slots) expect(manifest.materials[slot], slot).toBeDefined();
+  });
+});
+
+describe('sky card clear color', () => {
+  it('is a near-white, slightly blue display color at the laundry exposure and black at zero', async () => {
+    const { skyCardColor, acesFilmic } = await import('./lightmapped');
+    const { Color } = await import('three');
+    const sky = skyCardColor(19.03);
+    expect(sky.r).toBeGreaterThan(0.9);
+    expect(sky.g).toBeGreaterThan(0.9);
+    expect(sky.b).toBeGreaterThanOrEqual(sky.r - 1e-6);
+    expect(skyCardColor(0).getHex()).toBe(0);
+    // Mid grey stays mid grey-ish and the curve is monotonic and clamped.
+    const mid = acesFilmic(new Color(0.18, 0.18, 0.18)).r;
+    expect(mid).toBeGreaterThan(0.1);
+    expect(mid).toBeLessThan(0.4);
+    expect(acesFilmic(new Color(100, 100, 100)).r).toBeLessThanOrEqual(1);
+  });
+});
