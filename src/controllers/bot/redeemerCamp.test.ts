@@ -6,7 +6,9 @@
  * dodge (R4): the translocate link starts on the cross line (P54), far from
  * the dryer top. Since P51 the shelf has drop links down (R11), so once the
  * Redeemer is back every pickup in the room is a reachable roam target; the
- * camper still has to step onto the Redeemer at its feet first.
+ * camper still has to step onto the Redeemer at its feet first. P78 makes
+ * that a choice: once the camp goal ends, the camper's goal is the Redeemer
+ * pickup (a pickup at its feet outranks any roam), not `roam`.
  */
 import { afterEach, describe, expect, it } from 'vitest';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../../maps/laundry-room';
@@ -84,6 +86,8 @@ describe('Redeemer camping (laundry room)', () => {
     let takenTick = -1;
     let onShelfTick = -1;
     let campedTick = -1;
+    /** Goals held between the respawn and the pickup (P78), as `kind#pickup`. */
+    const goalsAfter: string[] = [];
     const log: string[] = [];
     let stillSince: Vec3 | null = null;
     let stillTicks = 0;
@@ -102,6 +106,10 @@ describe('Redeemer camping (laundry room)', () => {
       }
       if (onShelfTick < 0 && p.position.y > 72 && p.grounded) onShelfTick = tick;
       if (campedTick < 0 && bot.currentGoal?.kind === 'campRedeemer') campedTick = tick;
+      if (respawnedTick >= 0 && takenTick < 0) {
+        const g = `${bot.currentGoal?.kind}#${bot.currentGoal?.pickup ?? '-'}`;
+        if (goalsAfter[goalsAfter.length - 1] !== g) goalsAfter.push(g);
+      }
       if (!p.alive) {
         stillSince = null;
         stillTicks = 0;
@@ -129,7 +137,7 @@ describe('Redeemer camping (laundry room)', () => {
         `on the shelf at ${onShelfTick >= 0 ? ((onShelfTick - respawnAt) / TICK_RATE).toFixed(1) : '-'} s, ` +
         `respawned at ${respawnedTick >= 0 ? ((respawnedTick - respawnAt) / TICK_RATE).toFixed(1) : '-'} s, ` +
         `taken at ${takenTick >= 0 ? ((takenTick - respawnAt) / TICK_RATE).toFixed(2) : '-'} s; ` +
-        `longest still ${longestStill.toFixed(1)} s`,
+        `longest still ${longestStill.toFixed(1)} s; goals after the respawn ${goalsAfter.join(' → ')}`,
     );
     expect(campedTick, 'the camp goal was chosen').toBeGreaterThan(0);
     expect(onShelfTick, 'the bot got onto the shelf').toBeGreaterThan(0);
@@ -138,5 +146,10 @@ describe('Redeemer camping (laundry room)', () => {
     expect(takenTick, 'the Redeemer was taken').toBeGreaterThan(0);
     expect((takenTick - respawnedTick) / TICK_RATE).toBeLessThanOrEqual(PICKUP_WINDOW);
     expect(longestStill).toBeLessThan(STUCK_SECONDS);
+    // P78: once the camp goal ends, the camper goes for the Redeemer itself,
+    // never off to roam.
+    const decided = goalsAfter.filter((g) => !g.startsWith('campRedeemer#'));
+    expect(decided, 'a goal was chosen after the respawn').not.toHaveLength(0);
+    expect(decided).toEqual(decided.map(() => `getWeapon#${redeemer.id}`));
   }, 180_000);
 });
