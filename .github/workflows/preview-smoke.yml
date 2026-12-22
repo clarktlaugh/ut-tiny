@@ -6,12 +6,19 @@ name: Preview smoke
 on:
   pull_request:
 
+# A newer push supersedes the run for the older head: its preview never serves
+# the old SHA again (netlify.toml may even build the newer tip for it).
+concurrency:
+  group: preview-smoke-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   preview-smoke:
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
       contents: read
+      statuses: read
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -27,6 +34,9 @@ jobs:
       - name: Self-test (a demo that throws on load must fail)
         run: node scripts/preview-smoke.ts --self-test --out preview-smoke/self-test
       - name: Smoke the deploy preview
+        env:
+          # Reads Netlify's commit status so a failed deploy fails fast (P83).
+          GITHUB_TOKEN: ${{ github.token }}
         run: >-
           node scripts/preview-smoke.ts
           --pr ${{ github.event.pull_request.number }}
