@@ -11,11 +11,11 @@
     "min": {
       "x": 36.0,
       "y": 0.0,
-      "z": -50.0
+      "z": -49.64
     },
     "max": {
       "x": 60.0,
-      "y": 44.8,
+      "y": 45.12,
       "z": -12.5524
     }
   },
@@ -214,14 +214,38 @@
     },
     "cord": {
       "min": {
-        "x": 54.6,
-        "y": 11.4352,
-        "z": -50.0
+        "x": 49.8,
+        "y": 11.3819,
+        "z": -49.64
       },
       "max": {
-        "x": 56.9518,
-        "y": 44.8,
-        "z": -43.8716
+        "x": 51.8,
+        "y": 45.12,
+        "z": -43.8476
+      }
+    },
+    "drumLampHousing": {
+      "min": {
+        "x": 46.72,
+        "y": 29.702,
+        "z": -22.72
+      },
+      "max": {
+        "x": 49.28,
+        "y": 30.0,
+        "z": -21.28
+      }
+    },
+    "drumLamp": {
+      "min": {
+        "x": 47.28,
+        "y": 28.64,
+        "z": -22.72
+      },
+      "max": {
+        "x": 48.72,
+        "y": 29.96,
+        "z": -21.28
       }
     }
   },
@@ -229,11 +253,14 @@
     "enamel-door",
     "enamel-dryer",
     "glass-display",
+    "glass-lens",
     "glass-window",
     "metal-exhaust",
     "metal-hinge",
+    "metal-screw",
     "plastic-baffle",
     "plastic-bezel",
+    "plastic-housing",
     "plastic-knob",
     "plastic-lint",
     "plastic-plug",
@@ -241,7 +268,7 @@
     "rubber-foot",
     "steel-drum"
   ],
-  "triangles": 8306,
-  "glbBytes": 199844,
+  "triangles": 9102,
+  "glbBytes": 222112,
   "generator": "dryer.py"
 }
