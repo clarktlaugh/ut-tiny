@@ -714,6 +714,10 @@ and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `prob
   (12 mm texels; 43 % of the atlas is chart area, the rest is margin and packing loss), at
   2 k twice that. Blender's margin is in UV fraction, so `pack_atlas` halves it and retries
   when a small atlas overflows.
+- **P74's detail stays out.** The bake drops the `detail decals` and `detail scatter`
+  collections when it opens the blend (`art-bake.sh` assembles it with `--no-detail` in
+  the first place): decals and scatter ship in their own GLBs for P81, and an offset decal
+  quad a millimetre off a bottle would otherwise make the face under it look enclosed.
 - The world-space transforms are baked into the meshes first (`bake_world_transforms`), so
   island scale means real area. `scene-raw.glb` is exported from the same meshes in game
   meters, Y-up, with `Lightmap` as `TEXCOORD_1` and the bulb's glow slot renamed back to

@@ -54,6 +54,11 @@ QUALITY = {
 REALTIME_LIGHT_PREFIX = "Bulb"
 #: Camera-only emitters the assembly adds (``laundry_scene.dress_for_cycles``): never exported.
 CAMERA_ONLY_MATERIALS = ("sky-card",)
+#: P74's signature detail lives in these collections and ships in its own GLBs
+#: (``decals.glb``, ``scatter.glb``, wired by P81): the bake drops it from the scene so
+#: the atlas and ``scene.glb`` hold the static geometry alone and no offset decal quad
+#: makes the face under it look enclosed.
+DETAIL_COLLECTIONS = ("detail decals", "detail scatter", "export tmp")
 #: The bulb globe wears this emission material in the scene; the GLB gets its real slot back.
 GLOW_MATERIAL, GLOW_SLOT = "bulb-glow", "glass-bulb"
 LIGHTMAP_UV = uv.LIGHTMAP
@@ -93,7 +98,24 @@ def open_scene(args) -> bpy.types.Scene:
     scene.cycles.device = "CPU"
     scene.render.threads_mode = "AUTO"
     scene.render.use_persistent_data = True
+    dropped = drop_detail()
+    if dropped:
+        print(f"dropped {dropped} detail objects (decals and scatter ship in their own GLBs)")
     return scene
+
+
+def drop_detail() -> int:
+    """Remove P74's decal and scatter objects (and their collections) from the open scene."""
+    n = 0
+    for name in DETAIL_COLLECTIONS:
+        col = bpy.data.collections.get(name)
+        if col is None:
+            continue
+        for o in list(col.all_objects):
+            bpy.data.objects.remove(o, do_unlink=True)
+            n += 1
+        bpy.data.collections.remove(col)
+    return n
 
 
 def load_mapdef(args) -> dict:

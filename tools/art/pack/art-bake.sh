@@ -4,7 +4,8 @@
 #   npm run art:bake -- laundry --quality preview|production [--only lightmaps,probes,environment,pack,sheet]
 #                                                          [--atlas 2048] [--samples N] [--force-scene]
 #
-# 1. MapDef JSON (art:mapdef) and the assembled scene (rooms/<map>_scene.py --no-stills),
+# 1. MapDef JSON (art:mapdef) and the assembled scene (rooms/<map>_scene.py --no-stills
+#    --no-detail: P74's decals and scatter ship in their own GLBs and stay out of the bake),
 #    rebuilt when the sources are newer;
 # 2. bake/lightmaps.py, bake/probes.py, bake/environment.py into .cache/bake/<map>/;
 # 3. pack/pack-bundle.ts into public/maps/<map>/;
@@ -66,7 +67,7 @@ for f in "$scene_py" "$mapdef" public/maps/"$map"/room/*.glb public/maps/"$map"/
 done
 if [ "$stale" = 1 ]; then
   lap "assembling $blend"
-  "$RUN" "rooms/${map}_scene.py" --no-stills --mapdef "$mapdef" >/dev/null
+  "$RUN" "rooms/${map}_scene.py" --no-stills --no-detail --mapdef "$mapdef" >/dev/null
 fi
 
 if want lightmaps; then lap "lightmaps ($quality)"; "$RUN" bake/lightmaps.py "$map" --quality "$quality" "${extra[@]}" | grep -E "^(packed|baked|wrote|exported|lightmaps done|pack attempt)"; fi
