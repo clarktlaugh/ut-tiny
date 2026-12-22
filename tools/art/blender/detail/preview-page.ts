@@ -40,6 +40,7 @@ const PROPS = [
   'clothesline',
   'clothes_pile',
   'floor_fixtures',
+  'ledges',
 ];
 
 interface DetailReport {
