@@ -225,6 +225,14 @@
         "tiling": 4
       }
     },
+    "glass-lens": {
+      "set": "glass-clear",
+      "tiling": 40,
+      "detail": {
+        "set": "detail/glass",
+        "tiling": 4
+      }
+    },
     "glass-window": {
       "set": "glass-clear",
       "tiling": 40,
@@ -513,6 +521,14 @@
         "tiling": 2
       }
     },
+    "plastic-housing": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
     "plastic-iron": {
       "set": "plastic-010",
       "tiling": 12,
@@ -780,15 +796,15 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 6665683,
-    "triangles": 169326,
-    "drawCalls": 92
+    "bytes": 6772206,
+    "triangles": 173447,
+    "drawCalls": 94
   },
   "notes": {
     "lightmap": "irradiance in three.js' lightMap convention (E; Cycles' diffuse pass × π); decode rgb × a × range, range = 16π / exposure",
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
     "quality": "preview",
-    "texelsPerMeter": 86.7
+    "texelsPerMeter": 85.2
   }
 }

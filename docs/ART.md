@@ -704,14 +704,14 @@ and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `prob
 - **Hidden faces pay nothing.** `hidden_faces` drops the shells' outer skins and every face
   whose five probe rays all end within 3 cm or on a back face (the insides of closed
   cabinets, the underside of the floor). Those loops are parked on one texel in the corner
-  after packing. The laundry scene has 169 k faces, 43 k of them hidden, in 10 844 UV
+  after packing. The laundry scene has 173 k faces, 45 k of them hidden, in 11 212 UV
   islands (the shell floor alone is 2 606 tiles).
 - **Packing.** One `uv.average_islands_scale` + `uv.pack_islands` over all visible faces at
   once (concave shapes, rotation, a one-texel margin), after the islands are scaled per
   object by `clamp((area / 0.25 m²)^0.25, 0.4, 1)` and 0.6× more for clutter over a thousand
   islands per m², so the walls, floor, ceiling and machine tops get the full density and
-  the knobs, screws and clothes-pins do not. At 1 k the big surfaces get about 87 texels/m
-  (11.5 mm texels; 44 % of the atlas is chart area, the rest is margin and packing loss), at
+  the knobs, screws and clothes-pins do not. At 1 k the big surfaces get about 85 texels/m
+  (12 mm texels; 43 % of the atlas is chart area, the rest is margin and packing loss), at
   2 k twice that. Blender's margin is in UV fraction, so `pack_atlas` halves it and retries
   when a small atlas overflows.
 - The world-space transforms are baked into the meshes first (`bake_world_transforms`), so
