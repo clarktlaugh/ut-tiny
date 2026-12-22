@@ -194,7 +194,11 @@ export class SkilledCombat implements CombatBehavior {
     // 1. Weapon.
     let weapon = 0;
     if (!loading && self.pendingWeapon === null && tick >= this.nextSwitchTick) {
-      const wanted = chooseWeapon(self, dist, weapons, undefined, { cluster, retreating });
+      const wanted = chooseWeapon(self, dist, weapons, undefined, {
+        cluster,
+        retreating,
+        level: ctx.profile.level,
+      });
       if (wanted && wanted !== held) {
         weapon = weapons[wanted].slot;
         this.nextSwitchTick = tick + Math.round(SWITCH_INTERVAL * TICK_RATE);

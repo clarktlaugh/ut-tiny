@@ -17,8 +17,17 @@ import {
 import type { MoverState } from '../../sim/movement';
 import { createWorld, type SimWorld } from '../../sim/world';
 import { worldOptions } from '../../sim/world/testing';
-import { BotController, SWEEP_AMPLITUDE, dodgeButton, yawToward } from './botController';
+import {
+  BotController,
+  SWEEP_AMPLITUDE,
+  dodgeButton,
+  routeLinkFilter,
+  yawToward,
+} from './botController';
+import { RouteCostField } from './math';
 import { feetOf } from './pathFollower';
+import { feetOffset } from '../../sim/movement';
+import { PAWN_CAPSULE } from '../../sim/physics';
 import { worldSenses } from './senses';
 
 describe('bot controller', () => {
@@ -227,5 +236,76 @@ describe('dodgeButton', () => {
     expect(dodgeButton({ x: -1, y: 0, z: 0 }, 0)).toBe(Buttons.DodgeLeft);
     // Yaw π/2 turns the view toward −x, so −x is now forward.
     expect(dodgeButton({ x: -1, y: 0, z: 0 }, Math.PI / 2)).toBe(Buttons.DodgeForward);
+  });
+});
+
+describe('route estimate in the goal context (P82)', () => {
+  let nav: NavMesh;
+  beforeAll(() => {
+    nav = new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
+  });
+
+  const links = LAUNDRY_ROOM.navLinks ?? [];
+  const tl = links.findIndex((l) => l.kind === 'translocate');
+  const { from, to } = links[tl]!;
+  /** A pawn standing on the translocate link's start, carrying the disc or not. */
+  const at = (disc: boolean): PawnState =>
+    ({
+      id: 1,
+      position: { x: from.x, y: from.y + feetOffset(PAWN_CAPSULE), z: from.z },
+      owned: disc ? ['teleporter', 'assault'] : ['assault'],
+    }) as unknown as PawnState;
+  const bot = (skill: number): BotController =>
+    new BotController({
+      pawnId: 1,
+      nav,
+      senses: {} as never,
+      skill,
+      seed: 1,
+      map: LAUNDRY_ROOM,
+    });
+  const block = (b: BotController, index: number): void => {
+    (b.follower as unknown as { blockedLinks: Map<number, number> }).blockedLinks.set(
+      index,
+      Infinity,
+    );
+  };
+
+  it('uses the translocate link only for a Skilled bot carrying the disc, never when blocked', () => {
+    const skilled = bot(3);
+    const withDisc = skilled.routeEstimate(0, at(true))(to);
+    const noDisc = skilled.routeEstimate(0, at(false))(to);
+    const novice = bot(0).routeEstimate(0, at(true))(to);
+    // Standing on its start: about the link's baked cost; the walk round costs far more.
+    const cost = nav.data.links.find((l) => l.index === tl)!.cost;
+    expect(withDisc).toBeLessThan(cost + 5);
+    expect(noDisc).toBeGreaterThan(withDisc + 10);
+    expect(novice).toBeGreaterThan(withDisc + 10);
+    block(skilled, tl);
+    expect(skilled.routeEstimate(0, at(true))(to)).toBeCloseTo(noDisc);
+  });
+
+  it('matches a field over exactly the allowed, unblocked links', () => {
+    for (const skill of [0, 1, 3, 7]) {
+      const b = bot(skill);
+      const self = at(true);
+      // Block every pad: the estimate must not route through any of them.
+      const pads = links.flatMap((l, i) => (l.kind === 'pad' ? [i] : []));
+      for (const i of pads) block(b, i);
+      const filter = routeLinkFilter(b.profile, self, b.follower.blocked(0));
+      const field = new RouteCostField(nav, feetOf(self), filter);
+      const estimate = b.routeEstimate(0, self);
+      for (const l of links) {
+        expect(estimate(l.to)).toBe(field.to(l.to));
+      }
+      for (const [i, l] of links.entries()) {
+        const allowed = filter(i, l.kind);
+        expect(allowed).toBe(
+          !pads.includes(i) &&
+            (l.kind === 'translocate' ? skill >= 3 : b.profile.allowedLinks.has(l.kind)),
+        );
+      }
+      expect(filter(pads[0]!, 'pad')).toBe(false);
+    }
   });
 });

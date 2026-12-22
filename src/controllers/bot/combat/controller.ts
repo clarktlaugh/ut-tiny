@@ -67,16 +67,29 @@ export class CombatBotController extends BotController {
     ) {
       // No enemy in mind: carry the weapon worth opening with, not whatever
       // was picked up last (the inventory auto-switches to the Redeemer).
-      const slot = idleWeaponSlot(self, this.table);
+      const slot = idleWeaponSlot(self, this.table, this.profile.level);
       if (slot) return { ...cmd, weapon: slot };
     }
     return cmd;
   }
 }
 
-/** Slot to request while nobody is around, or 0 to keep the held weapon. */
-export function idleWeaponSlot(self: Readonly<PawnState>, weapons: WeaponTable): number {
-  const wanted = chooseWeapon(self, IDLE_DISTANCE, weapons);
+/**
+ * Slot to request while nobody is around, or 0 to keep the held weapon.
+ * `level` is the bot's skill (precision weapons count less below Skilled, P82).
+ */
+export function idleWeaponSlot(
+  self: Readonly<PawnState>,
+  weapons: WeaponTable,
+  level?: number,
+): number {
+  const wanted = chooseWeapon(
+    self,
+    IDLE_DISTANCE,
+    weapons,
+    undefined,
+    level === undefined ? {} : { level },
+  );
   return wanted && wanted !== self.weapon ? weapons[wanted].slot : 0;
 }
 
