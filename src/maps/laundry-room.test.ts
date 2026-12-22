@@ -4,10 +4,24 @@
  * are survivable, and the wall vent leaves no half-meter ledge to wedge on.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CombatBotController } from '../controllers/bot/combat/controller';
+import { worldSenses } from '../controllers/bot/senses';
 import { bakeNavMesh, nodePosition, type NavMeshData } from '../nav/bake';
 import { NavArea } from '../nav/config';
 import { NavMesh } from '../nav/navMesh';
-import type { NavLinkKind, Vec3 } from '../sim/types';
+import { DEATHMATCH_RULES, DeathmatchRules } from '../sim/rules';
+import {
+  NULL_INPUT,
+  TICK_RATE,
+  type InputCommand,
+  type MapDef,
+  type NavLinkKind,
+  type PawnId,
+  type SimEvent,
+  type Vec3,
+} from '../sim/types';
+import { createWorld, type SimWorld } from '../sim/world';
+import { worldOptions } from '../sim/world/testing';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from './laundry-room';
 
 /** Regions smaller than this are slivers a bot never plans through. */
@@ -72,8 +86,8 @@ describe('laundry room dead ends (P51)', () => {
     for (const [region, count] of sizes) {
       if (count <= BIG_REGION || region === mainRegion) continue;
       if (downstream.get(region)!.has(mainRegion)) continue;
-      // The washer drum is the §7.1 water kill volume, not a ledge: nobody
-      // walks out of it, so it needs no link.
+      // The washer drum is the §7.1 water trap, not a ledge: its water drains
+      // a pawn in 3 s (P85) and nobody walks out of it, so it needs no link.
       let water = 0;
       let n = 0;
       let sum = { x: 0, y: 0, z: 0 };
@@ -82,7 +96,7 @@ describe('laundry room dead ends (P51)', () => {
         const p = nodePosition(data, i);
         sum = { x: sum.x + p.x, y: sum.y + p.y, z: sum.z + p.z };
         n++;
-        if (data.area[i] === NavArea.water) water++;
+        if (data.area[i] === NavArea.water || data.area[i] === NavArea.damage) water++;
       }
       if (water === n) continue;
       stranded.push(
@@ -156,5 +170,76 @@ describe('laundry room dead ends (P51)', () => {
     );
     expect(rib, 'a rib roof buries the vent top').toBeDefined();
     expect(mesh.nearest(v(52.5, 48, -49.5), 0.5, 0.5)).toBe(-1);
+  });
+});
+
+/** The laundry room with every spawn on the washer drum floor. */
+const DRUM_SPAWN_ROOM: MapDef = {
+  ...LAUNDRY_ROOM,
+  spawns: [{ position: v(20, 20, -32), yaw: 0, pitch: 0 }],
+};
+
+/**
+ * Run a one-player world on `DRUM_SPAWN_ROOM` until the pawn's first death.
+ * Returns the seconds it lived past its spawn protection, and the death event.
+ */
+async function drumDeath(
+  produce?: (pawn: PawnId, tick: number, world: SimWorld) => InputCommand,
+  observe?: (events: readonly SimEvent[], world: SimWorld) => void,
+): Promise<{ afterProtection: number; inWater: boolean; death: SimEvent | undefined }> {
+  const rules = { ...DEATHMATCH_RULES, fragLimit: 50, timeLimit: 60 };
+  const world = await createWorld(worldOptions({ map: DRUM_SPAWN_ROOM, seed: 7, rules }), {
+    rules: new DeathmatchRules(rules, { countdown: 0 }),
+  });
+  try {
+    const pawn = world.addPlayer('p', { name: 'P', isBot: true, skill: 3 });
+    let inWater = false;
+    for (let tick = 1; tick <= 15 * TICK_RATE; tick++) {
+      const input = produce?.(pawn, tick, world) ?? NULL_INPUT;
+      const events = world.step(new Map([[pawn, input]]));
+      observe?.(events, world);
+      inWater ||= world.inWater(pawn);
+      const death = events.find((e) => e.type === 'death' && e.victim === pawn);
+      if (death) {
+        // The pawn spawns on the first tick, protected for `spawnProtection` seconds.
+        const afterProtection = tick / TICK_RATE - rules.spawnProtection;
+        return { afterProtection, inWater, death };
+      }
+    }
+    return { afterProtection: Infinity, inWater, death: undefined };
+  } finally {
+    world.dispose();
+  }
+}
+
+describe('laundry washer drum (P85)', () => {
+  it('drains a pawn standing in the drum water in about 3 s', async () => {
+    const { afterProtection, inWater, death } = await drumDeath();
+    expect(inWater).toBe(true);
+    expect(death).toMatchObject({ type: 'death', damageType: 'damageVolume' });
+    // 100 hp at 34 hp/s: dead on the 3rd second, not before.
+    expect(afterProtection).toBeGreaterThan(2.5);
+    expect(afterProtection).toBeLessThan(3.5);
+  });
+
+  it('does not leave a bot alive in the drum', async () => {
+    let bot: CombatBotController | undefined;
+    const { afterProtection, death } = await drumDeath(
+      (pawn, tick, world) => {
+        bot ??= new CombatBotController({
+          pawnId: pawn,
+          nav: mesh,
+          senses: worldSenses(world),
+          skill: 3,
+          seed: 11,
+          map: DRUM_SPAWN_ROOM,
+        });
+        return bot.produce(tick, world.getState());
+      },
+      (events, world) => bot?.observe(events, world.getState()),
+    );
+    expect(death).toBeDefined();
+    // Whatever the bot does down there (it cannot climb out), it is dead within a few seconds.
+    expect(afterProtection).toBeLessThan(3.5);
   });
 });

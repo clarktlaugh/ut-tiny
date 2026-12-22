@@ -190,6 +190,13 @@ const WASHER = { minX: 8, maxX: 32, cx: 20 };
 const DRYER = { minX: 36, maxX: 60, cx: 48 };
 /** Washer drum opening (the open lid), 12 × 12 m, water below the rim. */
 const DRUM = { minX: 14, maxX: 26, minZ: -38, maxZ: -26, floorY: 20, waterTop: 30 };
+/**
+ * The drum water drains a pawn's health (P85): §7.1's "kill volume that drains
+ * over 3 s so you can escape if quick". 34 hp/s takes a 100 hp pawn in 3 s; a
+ * translocator throw is the way out. Nothing walks out of the drum (no nav link
+ * leaves it), so without this a bot dodged in off the rim stayed alive there.
+ */
+const DRUM_DRAIN_PER_SECOND = 34;
 /** Dryer drum: a 12 m wide room inside the dryer, floor 6 m up, open at the front. */
 const DRYER_ROOM = { minX: 42, maxX: 54, floorY: 6, ceilY: 30, backZ: -40 };
 
@@ -653,6 +660,12 @@ const volumes: VolumeDef[] = [
     },
     deathMessage: 'sumped',
   },
+  {
+    // The drum water drains you (after the iron, which tests find as the first damage volume).
+    kind: 'damage',
+    box: { min: v(DRUM.minX, DRUM.floorY, DRUM.minZ), max: v(DRUM.maxX, DRUM.waterTop, DRUM.maxZ) },
+    damagePerSecond: DRUM_DRAIN_PER_SECOND,
+  },
 ];
 
 const spawns: Pose[] = [
@@ -728,7 +741,7 @@ function exitLinks(): NavLinkDef[] {
     link('drop', v(45, 84, -43.6), v(45, SHELF.topY, -41.2)),
   );
   // Washer lid top (20 m, about 50 hp) → washer top. The drum floor below the
-  // rim gets no link: it is the water kill volume of §7.1, not a ledge.
+  // rim gets no link: its water drains a pawn in 3 s (§7.1), it is not a ledge.
   out.push(link('drop', v(20, 54, -42.8), v(20, MACHINE.height, -41)));
   // Clothes pile: one step down at a time, then the floor.
   out.push(
