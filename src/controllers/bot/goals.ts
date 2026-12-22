@@ -31,6 +31,16 @@
  * `HUNT_SECONDS` old) after the short memory has faded, scoring higher just
  * after a sighting; roaming prefers pickups near the hint so bots drift
  * toward the fight instead of away from it.
+ *
+ * P78: pickups and mine spots are rated by route length where the context
+ * gives a `routeDistance` (a `RouteCostField` from `math.ts`, built once per
+ * decision), else by `travelDistance`. A pickup at the bot's feet
+ * (`AT_FEET_DISTANCE`), and for a camping-skill bot the Redeemer close by
+ * (`REDEEMER_NEAR_DISTANCE`), scores at least `AT_FEET_SCORE`, above any
+ * roam, so a camper takes the Redeemer the moment it returns rather than
+ * wandering off. Below `TACTICS_LEVEL` precision weapons rate at half their
+ * priority (`pickupPriority`): those bots never scope, and chasing the
+ * clothesline Scoped Shock cost Novice duels about one frag a match.
  */
 import type { WeaponTable } from '../../sim/inventory';
 import { ammoOf, hasAmmo, owns } from '../../sim/inventory';
@@ -48,6 +58,7 @@ import {
   type WorldState,
 } from '../../sim/types';
 import { DEFAULT_MAX_MINES } from '../../sim/weapons/mines';
+import { TACTICS_LEVEL, WEAPON_RANGES } from './combat/tuning';
 import { distance, travelDistance } from './math';
 import type { EnemyHint, EnemyMemory } from './perception';
 import type { SkillProfile } from './skill';
@@ -162,6 +173,11 @@ export interface GoalContext {
   isBlacklisted: (key: EntityId | string) => boolean;
   /** Cheap reachability test for a destination (`PathFollower.canReach`). */
   canReach?: (position: Readonly<Vec3>) => boolean;
+  /**
+   * P78: route-length estimate from the bot to a destination, m (Infinity
+   * when there is no route); defaults to `travelDistance`.
+   */
+  routeDistance?: (position: Readonly<Vec3>) => number;
   weights?: Partial<GoalWeights>;
   /** Ground speed for respawn-timing estimates, m/s. */
   groundSpeed?: number;
@@ -188,6 +204,35 @@ export const UPGRADE_BONUS = 0.6;
 /** Below this health the bot heals first: no upgrade bonus (the retreat threshold). */
 export const UPGRADE_MIN_HEALTH = 40;
 
+/** P78: an available pickup this close by route is at the bot's feet, m. */
+export const AT_FEET_DISTANCE = 2.5;
+/**
+ * P78: the least a wanted pickup at the bot's feet scores: above any roam
+ * (≤ 0.6) and hunt (≤ 0.63), below retreating (0.8) and rearming.
+ */
+export const AT_FEET_SCORE = 0.65;
+/** P78: a camping-skill bot treats a Redeemer this close by route like one at its feet, m. */
+export const REDEEMER_NEAR_DISTANCE = 12;
+/** Skill level from which bots camp the Redeemer (and value it close by, P78). */
+export const CAMP_SKILL = 4;
+
+/** Distance estimate from the bot to `to`: the route when the context has one (P78). */
+export function goalDistance(ctx: GoalContext, to: Readonly<Vec3>): number {
+  return ctx.routeDistance ? ctx.routeDistance(to) : travelDistance(ctx.self.position, to);
+}
+
+/** P78: whether an option is close enough to always beat roaming (`AT_FEET_SCORE`). */
+export function atFeet(ctx: GoalContext, o: Readonly<PickupOption>): boolean {
+  if (!o.pickup.available) return false;
+  if (o.distance <= AT_FEET_DISTANCE) return true;
+  return (
+    ctx.profile.level >= CAMP_SKILL &&
+    o.pickup.type === 'weapon' &&
+    o.pickup.weapon === 'redeemer' &&
+    o.distance <= REDEEMER_NEAR_DISTANCE
+  );
+}
+
 /** Whether a weapon can hurt anyone (the translocator cannot). */
 export function dealsDamage(weapon: WeaponId, weapons: WeaponTable): boolean {
   const def = weapons[weapon];
@@ -209,16 +254,43 @@ export function combatWeapon(pawn: Readonly<PawnState>, weapons: WeaponTable): W
   return best;
 }
 
-/** A weapon pickup the bot lacks that outranks `armedWith` (its `combatWeapon`). */
+/**
+ * P78: below `TACTICS_LEVEL` a precision weapon (sniper, scoped shock) counts
+ * for this share of its priority when rating pickups. Those bots never
+ * settle or scope, so the weapon serves them worse than its rank says:
+ * Novice duels with the scoped shock in hand average 9.9 frags, with the
+ * plain shock 13.7 (seeds 1–10).
+ */
+export const UNSKILLED_PRECISION_FACTOR = 0.5;
+
+/**
+ * A weapon's priority as a pickup for a bot of `level` (omitted: the table's
+ * priority): precision weapons count less below `TACTICS_LEVEL` (P78).
+ */
+export function pickupPriority(weapon: WeaponId, weapons: WeaponTable, level?: number): number {
+  const priority = weapons[weapon].priority;
+  const unskilled = level !== undefined && level < TACTICS_LEVEL;
+  return unskilled && WEAPON_RANGES[weapon]?.precision
+    ? priority * UNSKILLED_PRECISION_FACTOR
+    : priority;
+}
+
+/**
+ * A weapon pickup the bot lacks that outranks `armedWith` (its `combatWeapon`),
+ * by `pickupPriority` for `level`.
+ */
 export function isUpgrade(
   self: Readonly<PawnState>,
   armedWith: WeaponId | null,
   p: Readonly<PickupState>,
   weapons: WeaponTable,
+  level?: number,
 ): boolean {
   if (p.type !== 'weapon' || !p.weapon || owns(self, p.weapon)) return false;
   if (!dealsDamage(p.weapon, weapons)) return false;
-  return armedWith === null || weapons[p.weapon].priority > weapons[armedWith].priority;
+  return (
+    armedWith === null || pickupPriority(p.weapon, weapons, level) > weapons[armedWith].priority
+  );
 }
 
 /** Health + shield + a weapon term, for comparing two pawns. */
@@ -245,11 +317,15 @@ function categoryOf(p: Readonly<PickupState>): PickupCategory {
   }
 }
 
-/** Intrinsic value of a pickup for `self`, 0..1, ignoring distance and availability. */
+/**
+ * Intrinsic value of a pickup for `self`, 0..1, ignoring distance and
+ * availability; `level` (the bot's skill) rates weapons by `pickupPriority`.
+ */
 export function pickupValue(
   self: Readonly<PawnState>,
   p: Readonly<PickupState>,
   weapons: WeaponTable,
+  level?: number,
 ): number {
   const health = Math.min(self.health, 100) / 100;
   switch (p.type) {
@@ -270,8 +346,9 @@ export function pickupValue(
       if (best === null && dealsDamage(p.weapon, weapons)) return 1;
       const bestPriority = best ? weapons[best].priority : 0;
       if (!owns(self, p.weapon)) {
-        const gain = def.priority > bestPriority ? 1 : 0.3;
-        return gain * (def.priority / WEAPON_PRIORITY_MAX);
+        const priority = pickupPriority(p.weapon, weapons, level);
+        const gain = priority > bestPriority ? 1 : 0.3;
+        return gain * (priority / WEAPON_PRIORITY_MAX);
       }
       return def.ammo ? 0.3 * (1 - ammoOf(self, p.weapon, weapons) / def.ammo.max) : 0;
     }
@@ -299,9 +376,10 @@ export function ratePickups(ctx: GoalContext): PickupOption[] {
     if (ctx.canReach && !ctx.canReach(e.position)) continue;
     const asAvailable = e.available ? e : { ...e, available: true };
     if (!ctx.senses.canTake(self, asAvailable)) continue;
-    let value = pickupValue(self, e, ctx.weapons);
+    let value = pickupValue(self, e, ctx.weapons, ctx.profile.level);
     if (value <= 0) continue;
-    const dist = travelDistance(self.position, e.position);
+    const dist = goalDistance(ctx, e.position);
+    if (!Number.isFinite(dist)) continue;
     if (!e.available) {
       if (!ctx.profile.pickupTiming) continue;
       const wait = (e.respawnAt - tick) / TICK_RATE;
@@ -412,19 +490,26 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
   };
   const armedWith = combatWeapon(ctx.self, ctx.weapons);
   const upgradeBonus = (o: PickupOption): number =>
-    ctx.self.health >= UPGRADE_MIN_HEALTH && isUpgrade(ctx.self, armedWith, o.pickup, ctx.weapons)
+    ctx.self.health >= UPGRADE_MIN_HEALTH &&
+    isUpgrade(ctx.self, armedWith, o.pickup, ctx.weapons, ctx.profile.level)
       ? UPGRADE_BONUS / (1 + o.distance / PICKUP_HALF_DISTANCE)
       : 0;
   const pickupGoal = (kind: GoalKind, category: PickupCategory, weight: number): void => {
     if (weight <= 0) return;
     const rearm = !usable && (kind === 'getWeapon' || kind === 'getAmmo');
-    for (const o of [best(category), held(kind, best(category)?.pickup.id)]) {
+    const top = best(category);
+    // P78: pickups at the bot's feet join the candidates even when another of
+    // their category rates higher, so `AT_FEET_SCORE` can apply to them.
+    const near = options.filter((o) => o.category === category && o !== top && atFeet(ctx, o));
+    for (const o of [top, held(kind, top?.pickup.id), ...near]) {
       if (!o) continue;
+      let score = rearm
+        ? Math.max(weight * o.score, REARM_SCORE + 0.1 * o.score)
+        : weight * o.score + upgradeBonus(o);
+      if (atFeet(ctx, o)) score = Math.max(score, AT_FEET_SCORE);
       goals.push({
         kind,
-        score: rearm
-          ? Math.max(weight * o.score, REARM_SCORE + 0.1 * o.score)
-          : weight * o.score + upgradeBonus(o),
+        score,
         pickup: o.pickup.id,
         position: feetGoal(o.pickup),
       });
@@ -435,7 +520,7 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
   pickupGoal('getShield', 'shield', w.getShield);
   pickupGoal('getAmmo', 'ammo', w.getAmmo);
 
-  if (ctx.profile.level >= 4 && w.campRedeemer > 0) {
+  if (ctx.profile.level >= CAMP_SKILL && w.campRedeemer > 0) {
     for (const e of ctx.state.entities) {
       if (e.kind !== 'pickup' || e.type !== 'weapon' || e.weapon !== 'redeemer') continue;
       if (e.available || ctx.isBlacklisted(e.id)) continue;
@@ -559,7 +644,8 @@ export function mineSpots(ctx: GoalContext): MineSpot[] {
     const warm =
       hintFresh && hint && travelDistance(hint.position, e.position) < MINE_HINT_DISTANCE;
     const value = base * (warm ? 1 : MINE_COLD_FACTOR);
-    const dist = travelDistance(self.position, e.position);
+    const dist = goalDistance(ctx, e.position);
+    if (!Number.isFinite(dist)) continue;
     const score = value / (1 + dist / PICKUP_HALF_DISTANCE);
     out.push({ pickup: e, position: feetGoal(e), value, distance: dist, score });
   }
