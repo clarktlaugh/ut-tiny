@@ -5,8 +5,10 @@
  * (226k nodes), far over a frame. Bots instead search a lattice: one point
  * every `spacing` cells, each a real navmesh node. Lattice points are joined
  * by a short bounded walk over the mesh cells (`LOCAL_REACH` of walking
- * cost), so thin gates and corners connect like they do on the mesh; edges
- * that are not a straight walk remember the cells they went through. The
+ * distance), so thin gates and corners connect like they do on the mesh; edges
+ * that are not a straight walk remember the cells they went through. Edges
+ * keep the mesh's area-weighted cost, so water and damage stay expensive but
+ * connected (P84: a cost bound left damage floors without edges). The
  * off-mesh links attach to the lattice at both ends.
  *
  * Queries between two walking regions go through portals: every link
@@ -40,7 +42,10 @@ export interface RoutePlanner {
 export interface RouteGraphOptions {
   /** Cells between lattice points (default 4: one metre at the default 0.25 m cell). */
   spacing?: number;
-  /** Walking cost (m, area-weighted) explored around a node to find its neighbours. */
+  /**
+   * Walking distance (m, not area-weighted) explored around a node to find its
+   * neighbours; the walk is still ordered and costed by area-weighted cost.
+   */
   localReach?: number;
   /** Ground hazards (jump pad triggers) routes avoid unless a link uses them. */
   hazards?: readonly Hazard[];
@@ -198,6 +203,8 @@ export class RouteGraph implements RoutePlanner {
   private readonly heap = new Heap();
   /** Scratch for bounded walks over mesh nodes, stamped per walk. */
   private readonly meshCost: Float64Array;
+  /** Plain walking distance along the walk's parent chain (the bound's measure). */
+  private readonly meshWalk: Float64Array;
   private readonly meshParent: Int32Array;
   private readonly meshStamp: Uint32Array;
   private readonly meshDone: Uint32Array;
@@ -219,6 +226,7 @@ export class RouteGraph implements RoutePlanner {
     const meshNodes = nav.nodeCount;
     this.latticeOf = new Int32Array(meshNodes).fill(-1);
     this.meshCost = new Float64Array(meshNodes);
+    this.meshWalk = new Float64Array(meshNodes);
     this.meshParent = new Int32Array(meshNodes);
     this.meshStamp = new Uint32Array(meshNodes);
     this.meshDone = new Uint32Array(meshNodes);
@@ -369,18 +377,23 @@ export class RouteGraph implements RoutePlanner {
 
   /**
    * Bounded Dijkstra over mesh nodes from `start` (orthogonal and diagonal
-   * neighbours, area-weighted like `NavMesh`), up to `localReach` of cost.
+   * neighbours, area-weighted like `NavMesh`). The bound is plain walking
+   * distance along each node's cheapest path, not its cost: a cost bound
+   * shrinks the walk by the area cost (to ~0.43 m on a damage floor), which
+   * never reaches the next lattice point and strands damage areas (P84).
    */
   private localReachFrom(start: number, bound = this.localReach): Reach {
     const { data } = this.nav;
     const cs = data.config.cellSize;
-    const { meshCost: cost, meshParent: parent, meshStamp: stamp, meshDone: done } = this;
+    const { meshCost: cost, meshWalk: walk, meshParent: parent } = this;
+    const { meshStamp: stamp, meshDone: done } = this;
     const gen = ++this.meshGeneration;
     const heap = this.meshHeap;
     heap.clear();
     const nodes: number[] = [];
     stamp[start] = gen;
     cost[start] = 0;
+    walk[start] = 0;
     parent[start] = -1;
     heap.push(0, start);
     while (heap.size) {
@@ -389,6 +402,7 @@ export class RouteGraph implements RoutePlanner {
       done[n] = gen;
       nodes.push(n);
       const gn = cost[n]!;
+      const wn = walk[n]!;
       const yn = data.nodeY[n]!;
       const an = AREA_COST[data.area[n]!] ?? 1;
       for (let d = 0; d < 8; d++) {
@@ -400,11 +414,14 @@ export class RouteGraph implements RoutePlanner {
         const step = d < 4 ? cs : cs * Math.SQRT2;
         const am = AREA_COST[data.area[m]!] ?? 1;
         const dy = data.nodeY[m]! - yn;
-        const ng = gn + (Math.sqrt(step * step + dy * dy) * (an + am)) / 2;
-        if (ng > bound) continue;
+        const len = Math.sqrt(step * step + dy * dy);
+        const nw = wn + len;
+        if (nw > bound) continue;
+        const ng = gn + (len * (an + am)) / 2;
         if (stamp[m] === gen && cost[m]! <= ng) continue;
         stamp[m] = gen;
         cost[m] = ng;
+        walk[m] = nw;
         parent[m] = n;
         heap.push(ng, m);
       }
@@ -565,8 +582,9 @@ export class RouteGraph implements RoutePlanner {
    * A* over lattice walking edges from any source to any target, with the
    * larger of the weighted Euclidean distance and the landmark bound from the
    * portal tables (ALT): |d(L, goal) − d(L, n)| never exceeds d(n, goal) on
-   * the walking graph. Targets lie within one local reach of `t`'s point, so
-   * that much is taken off the bound.
+   * the walking graph. Each target is at most its leg cost from `t`, so two
+   * of the largest leg cost are taken off the bound (legs inside water or
+   * damage cost more than their walking reach).
    */
   private search(
     sources: readonly { point: number; cost: number }[],
@@ -579,7 +597,8 @@ export class RouteGraph implements RoutePlanner {
     const targetCost = new Map(targets.map((x) => [x.point, x.cost]));
     const w = this.heuristicWeight;
     const goalPoint = targets[0]?.point ?? -1;
-    const slack = 2 * this.localReach;
+    let slack = 2 * this.localReach;
+    for (const x of targets) slack = Math.max(slack, 2 * x.cost);
     const landmarks = this.portals.filter((L) => goalPoint >= 0 && L.dist[goalPoint]! < Infinity);
     const toGoal = landmarks.map((L) => L.dist[goalPoint]!);
     const h = (i: number): number => {
@@ -601,16 +620,24 @@ export class RouteGraph implements RoutePlanner {
       via[point] = -1;
       heap.push(cost + h(point), point);
     }
+    // The goal is a virtual node past the targets: reaching a target queues it
+    // at g + the target's leg cost, so a cheap target found later still wins
+    // over an expensive leg (legs inside damage cost up to 6× their length).
+    const GOAL = this.nodeOf.length;
     let found = -1;
+    let foundCost = Infinity;
     while (heap.size) {
       const i = heap.pop();
+      if (i === GOAL) break;
       if (closed[i] === gen) continue;
       closed[i] = gen;
-      if (targetCost.has(i)) {
-        found = i;
-        break;
-      }
       const gi = g[i]!;
+      const tc = targetCost.get(i);
+      if (tc !== undefined && gi + tc < foundCost) {
+        found = i;
+        foundCost = gi + tc;
+        heap.push(foundCost, GOAL);
+      }
       const relax = (j: number, cost: number, link: number): void => {
         const ng = gi + cost;
         if (stamp[j] === gen && ng >= g[j]!) return;
@@ -630,7 +657,7 @@ export class RouteGraph implements RoutePlanner {
     chain.forEach((i, k) => {
       if (via[i]! >= 0) linkAt.set(k, via[i]!);
     });
-    return { chain, linkAt, cost: g[found]! + targetCost.get(found)! };
+    return { chain, linkAt, cost: foundCost };
   }
 
   /**

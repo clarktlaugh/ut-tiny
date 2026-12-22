@@ -3,12 +3,13 @@
  * close to its path costs, avoid pad triggers it does not use, and answer
  * fast enough to plan inside a tick.
  */
-import { beforeAll, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../../maps/laundry-room';
-import { NavMesh, bakeNavMesh, type NavPath } from '../../nav';
+import { NavArea, NavMesh, bakeNavMesh, type NavPath } from '../../nav';
+import { span, testRoom, v } from '../../nav/testMaps';
 import type { Vec3 } from '../../sim/types';
 import { firstHit, padHazards } from './hazards';
-import { RouteGraph, routeGraphFor } from './routeGraph';
+import { HEURISTIC_WEIGHT, RouteGraph, routeGraphFor } from './routeGraph';
 
 const L = LAUNDRY_LANDMARKS as Record<string, Vec3>;
 const names = Object.keys(L);
@@ -104,9 +105,92 @@ describe('route graph on the laundry room', () => {
     expect(graph.acquire(2)).toBe(true);
   });
 
+  // P84: the iron is a damage volume; a route landing at one end must walk it.
+  it('plans from the iron heel to the table top through the graph', () => {
+    const heel = nav.nearest(v(L.ironTop!.x, L.ironTop!.y + 0.6, 26), 1, 1);
+    expect(heel).toBeGreaterThanOrEqual(0);
+    expect(nav.data.area[heel]).toBe(NavArea.damage);
+    const from = nav.position(heel);
+    expect(Math.abs(from.z - 26)).toBeLessThan(0.5);
+    const fallback = vi.spyOn(nav, 'findPath');
+    const p = graph.findPath(from, L.tableTop!);
+    expect(fallback).not.toHaveBeenCalled();
+    expect(p).not.toBeNull();
+    expect(p!.waypoints.some((w) => w.link?.kind === 'drop')).toBe(true);
+    const end = p!.waypoints[p!.waypoints.length - 1]!.position;
+    expect(end.y).toBeCloseTo(L.tableTop!.y, 0);
+  });
+
   it('shares one graph per mesh', () => {
     const shared = routeGraphFor(nav);
     expect(routeGraphFor(nav, { spacing: 8 })).toBe(shared);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe('route graph across a damage floor', () => {
+  // A 10 m damage band across the whole room, and a raised 6 × 6 m damage
+  // platform reachable only through a short walking step from the far side.
+  const map = testRoom([span(v(4, 0, 5), v(10, 0.4, 11))], {
+    volumes: [
+      { kind: 'damage', box: { min: v(-11, -0.5, -5), max: v(11, 1, 5) }, damagePerSecond: 10 },
+      { kind: 'damage', box: { min: v(4, 0.2, 5), max: v(10, 1.5, 11) }, damagePerSecond: 10 },
+    ],
+  });
+  let mesh: NavMesh;
+  let g: RouteGraph;
+  beforeAll(() => {
+    mesh = new NavMesh(bakeNavMesh(map));
+    g = new RouteGraph(mesh);
+  });
+
+  const points: Vec3[] = [];
+  for (const z of [-9, -4.6, -3, 0.3, 2.7, 4.4, 8]) {
+    for (const x of [-8.1, -2, 0.55, 6.6, 9]) points.push(v(x, 0, z));
+  }
+  points.push(v(7, 0.4, 8), v(5.3, 0.4, 10.1), v(9.2, 0.4, 5.8));
+
+  it('builds edges between the lattice points inside the damage', () => {
+    for (const p of [v(0, 0, 0), v(7, 0.4, 8)]) {
+      const node = mesh.nearest(p);
+      expect(mesh.data.area[node]).toBe(NavArea.damage);
+    }
+    // Every lattice point on a damage cell has a neighbour.
+    let damagePoints = 0;
+    for (let n = 0; n < mesh.nodeCount; n++) {
+      const i = g.pointOf(n);
+      if (i < 0 || mesh.data.area[n] !== NavArea.damage) continue;
+      damagePoints++;
+      const edges = (g as unknown as { edges: { to: number }[][] }).edges[i]!;
+      expect(edges.length, `point ${i}`).toBeGreaterThan(0);
+    }
+    expect(damagePoints).toBeGreaterThan(100);
+  });
+
+  it('reaches exactly what the mesh reaches, inside and across, without falling back', () => {
+    const pairs: [Vec3, Vec3, NavPath | null][] = [];
+    for (const a of points)
+      for (const b of points) if (a !== b) pairs.push([a, b, mesh.findPath(a, b)]);
+    const fallback = vi.spyOn(mesh, 'findPath');
+    for (const [a, b, theirs] of pairs) {
+      const label = `${JSON.stringify(a)} → ${JSON.stringify(b)}`;
+      const mine = g.findPath(a, b);
+      expect(fallback, label).not.toHaveBeenCalled();
+      expect(mine === null, label).toBe(theirs === null);
+      // Within the lattice A*'s greedy bound (HEURISTIC_WEIGHT).
+      if (mine && theirs)
+        expect(mine.cost, label).toBeLessThanOrEqual(theirs.cost * HEURISTIC_WEIGHT);
+    }
+    expect(pairs.filter(([, , p]) => p).length).toBeGreaterThan(pairs.length / 2);
+  });
+
+  it('keeps damage expensive: a route beside the band does not cut through it', () => {
+    // Walking along the band's edge on safe floor beats crossing a corner of it.
+    const p = g.findPath(v(-9, 0, -7), v(9, 0, -7))!;
+    for (const w of p.waypoints) expect(w.position.z).toBeLessThan(-4.5);
   });
 });
 
