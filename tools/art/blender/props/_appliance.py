@@ -49,13 +49,44 @@ def deck(col, material):
     return obj
 
 
-def cord(col, x, outlet_z=1.1, material="rubber-cord"):
-    """A power cord from the back panel at ``x`` to a plug on the wall behind the machine."""
+def cord(col, x, outlet_z=1.1, material="rubber-cord", plug_x=None):
+    """A power cord from the back panel at ``x`` to a plug on the wall behind the machine.
+
+    ``plug_x`` (default ``x - 0.04``) is where the plug meets the wall, so a cord can run to a
+    receptacle that is not straight behind its exit.
+    """
     wall = D / 2 + WALL_GAP
-    line = mesh.tube("cord", [(x, D / 2, 0.30), (x - 0.02, D / 2 + 0.06, 0.22),
-                              (x - 0.04, D / 2 + 0.12, 0.6), (x - 0.04, wall - 0.01, outlet_z)],
-                     0.004, col, sides=8)
-    materials.assign(line, material)
-    plug = mesh.box("plug", (0.03, 0.02, 0.04), (x - 0.04, wall - 0.01, outlet_z), col, radius=0.002)
+    px = x - 0.04 if plug_x is None else plug_x
+    line = _cord_line(col, x, px, (px, wall - 0.01, outlet_z), 0.004, material)
+    plug = mesh.box("plug", (0.03, 0.02, 0.04), (px, wall - 0.01, outlet_z), col, radius=0.002)
     materials.assign(plug, "plastic-plug")
     return mesh.join([line, plug], "cord")
+
+
+def cord_240(col, x, plug_x, outlet_z=1.1, material="rubber-cord"):
+    """A dryer's heavy cord and its 30 A plug (NEMA 14-30) in a 240 V receptacle at ``plug_x``.
+
+    Returns one ``cord`` part like :func:`cord` (the prop tests treat the cord as one part behind
+    the cabinet; the plug is its ``plastic-plug`` slot): a 50 mm round-cornered block standing off the
+    receptacle face (the shell's 4 mm plate plus the receptacle's 4.5 mm), the cord entering it
+    from below through a tapered strain relief.
+    """
+    wall = D / 2 + WALL_GAP
+    face = wall - 0.009
+    body_y = face - 0.014
+    line = _cord_line(col, x, plug_x, (plug_x, body_y, outlet_z - 0.055), 0.0055, material)
+    body = mesh.box("plug_body", (0.05, 0.028, 0.056), (plug_x, body_y, outlet_z), col, radius=0.008)
+    relief = mesh.cylinder("plug_relief", 0.009, 0.03, (plug_x, body_y, outlet_z - 0.04), col, segments=16,
+                           radius_top=0.012)
+    plug = mesh.join([body, relief], "plug")
+    materials.assign(plug, "plastic-plug")
+    mesh.shade_smooth(plug)
+    return mesh.join([line, plug], "cord")
+
+
+def _cord_line(col, x, px, end, radius, material):
+    """The cord itself: down out of the back panel, a loop on the floor gap, then up the wall to ``end``."""
+    line = mesh.tube("cord", [(x, D / 2, 0.30), ((x + px) / 2, D / 2 + 0.06, 0.22),
+                              (px, D / 2 + 0.12, 0.6), end], radius, col, sides=8)
+    materials.assign(line, material)
+    return line
