@@ -45,7 +45,8 @@
  *     again (the pad fires before the pawn lands, so no fall damage).
  *  R5 washer front rim → cap trampoline → towel draped over the clothesline,
  *     then along the 1.2 m beam at y 60.6.
- *  R6 floor → ironing board ramp (35°) → table top; iron plate burns 10 dps.
+ *  R6 floor → ironing board ramp (35°) → table top; double jump onto the iron
+ *     body (2.3–2.9 m up); the iron burns 10 dps.
  *  R7 floor → clothespin pad → sink basin; hop 1 m out onto the rim; dodge
  *     from the right rim 8 m across and 4 m down onto the table.
  *  R8 floor → bottom-hinged dryer door ramp → drum room → Super Shield.
@@ -218,6 +219,46 @@ const BOARD_FOOT_Z = TABLE.minZ - BOARD_RUN;
 /** Surface height of the ironing board at world z. */
 function boardY(z: number): number {
   return (TABLE.topY * (z - BOARD_FOOT_Z)) / BOARD_RUN;
+}
+
+/**
+ * The iron on the table at the board's top (P79): a 6 × 1.5 × 9 m chrome plate
+ * (`metal-iron`), and on it the plastic body, set 0.32 m in from the plate's
+ * edge so the plate rim shows as the hot strip. The P67 model's body top
+ * slopes from y ~33.0 at the heel (z 24.8, by the board) down to ~32.4 at the
+ * nose (z 33.2, toward the room). The body brush is a box plus a 4° ramp that
+ * follows that slope about 0.1 m under the shell, so the nose end is 2.3 m above
+ * the table: inside a double jump's 2.43 m (6.8 m/s twice under 19 m/s²).
+ * The handle arch above it stays render-only.
+ */
+const IRON = {
+  minX: -21,
+  maxX: -15,
+  minZ: TABLE.minZ + 0.5,
+  maxZ: TABLE.minZ + 9.5,
+  plateTop: TABLE.topY + 1.5,
+  bodyInset: 0.32,
+  /** Body brush top at its nose (+z) and heel (−z) ends. */
+  noseTop: 32.29,
+  heelTop: 32.87,
+};
+const IRON_BODY = {
+  minX: IRON.minX + IRON.bodyInset,
+  maxX: IRON.maxX - IRON.bodyInset,
+  minZ: IRON.minZ + IRON.bodyInset,
+  maxZ: IRON.maxZ - IRON.bodyInset,
+};
+/**
+ * Where the iron's links meet, near the nose: the double jump lands here and
+ * the drop back to the table leaves from here. Bots' route lattice has no
+ * walking edges inside damage areas (P84, #175), so a bot that lands on the iron
+ * must be able to drop off from the same spot.
+ */
+const IRON_LINK_Z = 32;
+/** Height of the iron body's collision top at world z. */
+function ironTopY(z: number): number {
+  const t = (IRON_BODY.maxZ - z) / (IRON_BODY.maxZ - IRON_BODY.minZ);
+  return IRON.noseTop + (IRON.heelTop - IRON.noseTop) * Math.min(1, Math.max(0, t));
 }
 
 /** Utility sink in the front-left corner: 24 × 20 m, rim 34 m up, basin 1 m deep. */
@@ -461,7 +502,28 @@ const table: Brush[] = [
     TABLE.topY,
     BOARD_RUN,
   ),
-  box('metal-iron', v(BOARD_X, TABLE.topY + 0.75, TABLE.minZ + 5), v(6, 1.5, 9)),
+  span('metal-iron', v(IRON.minX, TABLE.topY, IRON.minZ), v(IRON.maxX, IRON.plateTop, IRON.maxZ)),
+];
+
+/**
+ * The iron's body over its plate (P79). Last in `LAUNDRY_ROOM.brushes`, after
+ * the P51 catch ledges, so no older brush index moves. `plastic-iron` like the
+ * model's shell, so the art script's `metal-iron` group stays the plate alone.
+ */
+const ironBody: Brush[] = [
+  span(
+    'plastic-iron',
+    v(IRON_BODY.minX, IRON.plateTop, IRON_BODY.minZ),
+    v(IRON_BODY.maxX, IRON.noseTop, IRON_BODY.maxZ),
+  ),
+  ramp(
+    'plastic-iron',
+    v(BOARD_X, IRON.noseTop, (IRON_BODY.minZ + IRON_BODY.maxZ) / 2),
+    IRON_BODY.maxX - IRON_BODY.minX,
+    IRON.heelTop - IRON.noseTop,
+    IRON_BODY.maxZ - IRON_BODY.minZ,
+    Math.PI,
+  ),
 ];
 
 const sink: Brush[] = [
@@ -577,8 +639,9 @@ const volumes: VolumeDef[] = [
   {
     kind: 'damage',
     box: {
-      min: v(BOARD_X - 3, TABLE.topY + 1.5, TABLE.minZ + 0.5),
-      max: v(BOARD_X + 3, TABLE.topY + 3.5, TABLE.minZ + 9.5),
+      // The plate rim and the body top: anyone standing on the iron burns.
+      min: v(IRON.minX, IRON.plateTop, IRON.minZ),
+      max: v(IRON.maxX, IRON.heelTop + 1.5, IRON.maxZ),
     },
     damagePerSecond: 10,
   },
@@ -677,7 +740,7 @@ function exitLinks(): NavLinkDef[] {
   // Drain pipe by the sink, the iron plate, the basket rims, the faucet.
   out.push(
     link('drop', v(-40, 3, 26.6), v(-40, 0, 24.8)),
-    link('drop', v(-18, 31.5, 32.8), v(-18, TABLE.topY, 35.8)),
+    link('drop', v(BOARD_X, ironTopY(IRON_LINK_Z), IRON_LINK_Z), v(BOARD_X, TABLE.topY, 35.8)),
     link('drop', v(12.6, 34, 36), v(9.5, TABLE.topY, 36)),
     link('drop', v(12.6, 42, 36), v(9.5, TABLE.topY, 36)),
     link('drop', v(SINK.cx, 46, 48.4), v(SINK.cx - 4, SINK.basinY, 45.5)),
@@ -705,7 +768,7 @@ const navLinks: NavLinkDef[] = [
   link('jump', v(38, MACHINE.height, -32), v(30, MACHINE.height, -32)),
   link('jump', v(SINK.maxX - 1, SINK.rimY, 40), v(TABLE.minX + 2, TABLE.topY, 40)),
   link('jump', v(SINK.cx, SINK.basinY, 36), v(SINK.cx, SINK.rimY, SINK.minZ + 1)),
-  link('doubleJump', v(BOARD_X, TABLE.topY, 36), v(BOARD_X, TABLE.topY + 1.5, TABLE.minZ + 5)),
+  link('doubleJump', v(BOARD_X, TABLE.topY, 36), v(BOARD_X, ironTopY(IRON_LINK_Z), IRON_LINK_Z)),
   link('drop', v(59, HOSE.rise, -45), v(59, MACHINE.height, -42)),
   link('drop', v(-36, 5, 2), v(-30, 0, 2)),
   link('translocate', TL_START, TL_END),
@@ -742,6 +805,7 @@ export const LAUNDRY_LANDMARKS: Readonly<Record<string, Vec3>> = Object.freeze({
   clotheslineMid: v(0, LINE_TOP, 0),
   crossLineBack: TL_START,
   pileTop: v(-36, 5, 2),
+  ironTop: v(BOARD_X, ironTopY(IRON_LINK_Z), IRON_LINK_Z),
 });
 
 export const LAUNDRY_ROOM: MapDef = {
@@ -759,6 +823,7 @@ export const LAUNDRY_ROOM: MapDef = {
     ...clothesline,
     ...drain,
     ...catchLedges,
+    ...ironBody,
   ],
   props: [],
   spawns,

@@ -8,7 +8,7 @@ GLBs this script builds the whole room in one Blender scene, in real meters:
   back from game to real meters (Blender's importer has no meshopt decoder, so
   ``lib/glb-decode.ts`` first writes plain copies under ``.cache/glb-plain/``);
 - a prop whose GLB is missing (its packet has not merged) is stood in by its brush
-  boxes, and so is every brush no prop covers (the P51 catch ledges), so the scene is
+  boxes, and so is every brush no prop covers (none since P80 modelled the P51 catch ledges), so the scene is
   always complete and never fails on a missing file;
 - the lights of ``MapDef.lights`` in real units (``lib/lighting.py``): the bare bulb as a
   2700 K Cycles point light of ``BULB_LUMENS`` with the A19 globe's radius, the daylight
@@ -67,7 +67,8 @@ SKY_CARD_RADIANCE = 4.0  # W/m²/sr, camera-only: what the glass shows
 #: The dryer's drum lamp (game meters): a real dryer lights its drum when the door is open, and
 #: neither room source reaches the drum (the bulb enters the opening at 75 degrees, the sun travels
 #: away from it), so the Super Shield room reads by its own 10 W appliance bulb. Static: baked.
-DRUM_LAMP = {"position": (48.0, 28.5, -22.0), "lumens": 80.0, "kelvin": 2700.0, "radius": 0.008}
+#: It sits inside the lens dome dryer.py puts on the drum ceiling just inside the opening (P80).
+DRUM_LAMP = {"position": (48.0, 29.0, -22.0), "lumens": 80.0, "kelvin": 2700.0, "radius": 0.008}
 #: The shell's window slit (laundry_shell.WINDOW), real meters, Blender axes (+Y = back wall).
 WINDOW = {"x0": -0.45, "x1": 0.75, "z0": 1.88, "z1": 2.23}
 
@@ -79,6 +80,11 @@ def _shelf_brush(b):
     return b.material != "metal-bracket" or (abs(b.position[0]) <= 21 and b.size[0] <= 1)
 
 
+def _ledge_brush(b):
+    # Mirrors props/ledges.py: the inverse of _shelf_brush for metal-bracket (the right-wall catch ledges).
+    return b.material == "metal-bracket" and not _shelf_brush(b)
+
+
 #: Prop name -> (brush materials, filter), the same selections the prop scripts make.
 PROPS = {
     "washer": (("enamel-washer", "enamel-lid"), None),
@@ -86,12 +92,15 @@ PROPS = {
     "shelf": (("wood-shelf", "plastic-detergent", "cardboard-sheets", "plastic-bleach", "metal-bracket"), _shelf_brush),
     "table": (("wood-table", "metal-leg"), None),
     "basket": (("fabric-basket",), None),
-    "ironing_board": (("fabric-ironing-board", "metal-iron"), None),
+    # plastic-iron: P79's collision under the iron body the P67 model already draws (ironing_board.py
+    # selects only the first two; the extra id only marks those brushes covered here).
+    "ironing_board": (("fabric-ironing-board", "metal-iron", "plastic-iron"), None),
     "sink": (("porcelain-sink", "porcelain-rim", "chrome-faucet", "metal-pipe"), None),
     "hose": (("metal-hose", "metal-vent"), None),
     "clothesline": (("rubber-clothesline", "fabric-shirt", "fabric-sock", "fabric-towel"), None),
     "clothes_pile": (("fabric-clothes",), None),
     "floor_fixtures": (("steel-drain", "wood-door"), None),
+    "ledges": (("metal-bracket",), _ledge_brush),
 }
 ROOM_CAMERAS = ("overview", "machines", "table", "sink")  # the exposure is metered on these
 
