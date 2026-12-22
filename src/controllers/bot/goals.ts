@@ -500,8 +500,11 @@ export function scoreGoals(ctx: GoalContext, current: Readonly<BotGoal> | null =
     const top = best(category);
     // P78: pickups at the bot's feet join the candidates even when another of
     // their category rates higher, so `AT_FEET_SCORE` can apply to them.
-    const near = options.filter((o) => o.category === category && o !== top && atFeet(ctx, o));
-    for (const o of [top, held(kind, top?.pickup.id), ...near]) {
+    const kept = held(kind, top?.pickup.id);
+    const near = options.filter(
+      (o) => o.category === category && o !== top && o !== kept && atFeet(ctx, o),
+    );
+    for (const o of [top, kept, ...near]) {
       if (!o) continue;
       let score = rearm
         ? Math.max(weight * o.score, REARM_SCORE + 0.1 * o.score)
