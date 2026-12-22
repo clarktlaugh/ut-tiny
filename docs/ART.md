@@ -249,7 +249,7 @@ writer may add notes; a reader never depends on them.
 | `scene[]`          | Static-geometry GLBs, meshopt-compressed, material slots named by `MaterialId`. `lightmap` is the index of the atlas every mesh in that file samples through `TEXCOORD_1`; a file without one is lit by the probes like a dynamic object. At least one file.                                                                                                                                                                                                                                        |
 | `lightmaps[]`      | Atlases as KTX2. `encoding` is `rgbm16` (8-bit RGBM, `rgb × a × range`, `range` 16, survives UASTC) or `hdr` (float or half KTX2, read as-is, no `range`). `size` is the square edge in pixels. May be empty before the first bake.                                                                                                                                                                                                                                                                 |
 | `probes`           | A regular grid of SH9 probes over the playable volume. `file` holds `dims.x × dims.y × dims.z` probes of 27 little-endian float32 each: 9 coefficients × RGB in the order `SphericalHarmonics3.fromArray` reads. Probe `(ix, iy, iz)` sits at `min + (i / (dims − 1)) × (max − min)` per axis (at `min` on an axis with one cell), at index `(iz × dims.y + iy) × dims.x + ix`. `bytes` must equal `dims × 108` (`probeByteLength`); the parser rejects a mismatch so a truncated file never ships. |
-| `environment.file` | Prefiltered reflection cubemap, KTX2, fed to `PMREMGenerator`.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `environment.file` | Reflection environment, KTX2, fed to `PMREMGenerator`. P70 ships an equirectangular RGBA16F 2D texture (§14) for `fromEquirectangular`.                                                                                                                                                                                                                                                                                                                                                             |
 | `exposure`         | Per-map exposure applied before ACES filmic tonemapping, recorded from the renders the bake needed (P69).                                                                                                                                                                                                                                                                                                                                                                                           |
 | `materials`        | For each `MaterialId` the scene uses: the shared texture `set`, `tiling` in game meters per repeat (real tile size × 40; a 0.6 m tile is 24), and the optional `detail` set and its game-meter tiling. Roughness ranges, clearcoat, sheen and transmission come from the material library (P65) by family and id, not from here. Ids must follow §4.                                                                                                                                                |
 | `hideBrushes`      | Hide the placeholder brush meshes once the bundle is up. `true` for every M5 bundle; it exists so a partial bundle (say, only the shell) can be inspected over the grey box.                                                                                                                                                                                                                                                                                                                        |
@@ -310,19 +310,24 @@ bulb's direct term is never baked. Record the exposure the stills needed as `exp
 
 ## 10. Decisions log
 
-| Date       | Decision                                                                                       | Why                                                                                                        |
-| ---------- | ---------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them     | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it |
-| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                 | LFS on Netlify needs the user; hands-off mode waits for nobody                                             |
-| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest` | A single boring contract lets P63–P75 run in parallel                                                      |
-| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families | A typo in a slot name fails a test instead of rendering a hashed colour                                    |
-| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                       | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                |
-| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                 | Pawns need a shadow from the key light; one shadow-casting light is within §12                             |
-| 2026-12-21 | meshopt, not Draco                                                                             | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
-| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)   | One script per prop serves every map; tests compare the sidecar to the brushes without Blender             |
-| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                             | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air          |
-| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)            | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture |
-| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)      | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files   |
+| Date       | Decision                                                                                        | Why                                                                                                        |
+| ---------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them      | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it |
+| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                  | LFS on Netlify needs the user; hands-off mode waits for nobody                                             |
+| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest`  | A single boring contract lets P63–P75 run in parallel                                                      |
+| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families  | A typo in a slot name fails a test instead of rendering a hashed colour                                    |
+| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                        | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                |
+| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                  | Pawns need a shadow from the key light; one shadow-casting light is within §12                             |
+| 2026-12-21 | meshopt, not Draco                                                                              | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
+| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)    | One script per prop serves every map; tests compare the sidecar to the brushes without Blender             |
+| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                              | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air          |
+| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)             | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture |
+| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)       | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files   |
+| 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70) | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16    |
+| 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                  | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                      |
+| 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)              | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas              |
+| 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                 | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube    |
+| 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                    | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands          |
 
 ## 11. The prop pattern (P66)
 
@@ -643,3 +648,113 @@ Decisions the laundry room made, for the next room author:
 - The washer box is one recessed plastic box with hot and cold bibbs under a single shut-off
   lever, its standpipe elbowing out of the wall: the gap behind the machines is the hose
   tunnel, so nothing plumbed can stand on that floor.
+
+## 14. The bake pattern (P70)
+
+`npm run art:bake -- laundry --quality preview|production` runs the whole chain:
+
+| Step        | Script                                   | Writes (under `.cache/bake/laundry/`)                                     |
+| ----------- | ---------------------------------------- | ------------------------------------------------------------------------- |
+| scene       | `rooms/laundry_scene.py` (P69, if stale) | `.cache/laundry-scene.blend`                                              |
+| lightmaps   | `blender/bake/lightmaps.py`              | `atlas-0.exr`, `scene-raw.glb`, `scene-bake.blend`, `bake.json`           |
+| probes      | `blender/bake/probes.py`                 | `probes.bin`, `probes.json`                                               |
+| environment | `blender/bake/environment.py`            | `env-{px,nx,py,ny,pz,nz}.exr`, `env.json`                                 |
+| pack        | `pack/pack-bundle.ts`                    | `public/maps/laundry/{scene.glb,lightmaps/,probes.bin,env.ktx2,art.json}` |
+| sheet       | `blender/bake/contact_sheet.py`          | `docs/art/laundry/bake/contact-sheet.jpg`                                 |
+
+`--only lightmaps,probes,environment,pack,sheet` reruns part of it, `--force-scene` rebuilds
+the blend, `--atlas N`, `--samples N` and `--no-denoise` override the preset. `source
+tools/art/env.sh` first when you run a step by hand (`blender/run.sh bake/lightmaps.py
+laundry --quality preview`, `node tools/art/pack/pack-bundle.ts laundry`); the packer needs
+`toktx` and `ktx` on `TOKTX`/`KTX`.
+
+### Quality knobs (`bake/common.py` `QUALITY`)
+
+| Preset       | Atlas | Lightmap spp | Probe spp | Environment spp | Preview run on 4 cores     |
+| ------------ | ----- | ------------ | --------- | --------------- | -------------------------- |
+| `preview`    | 1024  | 64           | 64        | 64              | about 5 min end to end     |
+| `production` | 2048  | 512          | 256       | 384             | P75; budget twenty minutes |
+
+Both denoise with OpenImageDenoise (a compositor-only scene, `common.denoise`). The committed
+bundle is the **preview** bake so P72 has real data; P75 replaces it with production. Timings
+and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `probes.json`,
+`env.json` and `pack.json`, and summarised in `art.json`'s `notes`.
+
+### Lightmaps: what is in the atlas
+
+- **Mixed lighting, as §8 asks.** Pass A hides every light named `Bulb*` and bakes
+  `DIFFUSE` direct + indirect from the window sun, the sky fill and the drum lamp. Pass B
+  hides those, sets the world to black and bakes `DIFFUSE` indirect from the bulb alone. The
+  atlas is A + B: the bulb's direct term and its shadow are never baked, so the renderer's
+  real-time `PointLight` adds them without double counting. `bake.json` `lighting` names
+  which lights went where.
+- **The atlas stores irradiance E**, in the scene's linear units (W/m² at Blender's
+  nominal scale), with `lightMapIntensity` 1: Cycles' diffuse pass without `COLOR` is E/π,
+  and the bake multiplies by π (`IRRADIANCE_SCALE`) because three.js' `RE_IndirectDiffuse`
+  multiplies `lightMap` by albedo/π. Its RGBM `range` is `16π / exposure` (2.6414 at the map
+  exposure 19.03): a diffuse white surface at the exposure's reference white maps to RGBM
+  (1, 1, 1, 1/16), leaving four stops of headroom for the sun patch. The packer builds the
+  full mip chain in linear light before encoding, so mips never average encoded values.
+- **Metals bake as if dielectric.** Cycles scales the diffuse pass by 1 − metallic, so the
+  foil duct, the drum, the faucet and the table legs came out black. Objects that use a
+  metallic material bake in a second call with that weight at zero (`_bake_groups`) while
+  everything else bakes with the real metals, so their bounce onto the room is right and
+  their own charts hold the light that reaches them for the renderer's metalness map to
+  weigh. Glass and water lose their transmission the same way for the duration.
+- **Hidden faces pay nothing.** `hidden_faces` drops the shells' outer skins and every face
+  whose five probe rays all end within 3 cm or on a back face (the insides of closed
+  cabinets, the underside of the floor). Those loops are parked on one texel in the corner
+  after packing. The laundry scene has 169 k faces, 43 k of them hidden, in 10 844 UV
+  islands (the shell floor alone is 2 606 tiles).
+- **Packing.** One `uv.average_islands_scale` + `uv.pack_islands` over all visible faces at
+  once (concave shapes, rotation, a one-texel margin), after the islands are scaled per
+  object by `clamp((area / 0.25 m²)^0.25, 0.4, 1)` and 0.6× more for clutter over a thousand
+  islands per m², so the walls, floor, ceiling and machine tops get the full density and
+  the knobs, screws and clothes-pins do not. At 1 k the big surfaces get about 87 texels/m
+  (11.5 mm texels; 44 % of the atlas is chart area, the rest is margin and packing loss), at
+  2 k twice that. Blender's margin is in UV fraction, so `pack_atlas` halves it and retries
+  when a small atlas overflows.
+- The world-space transforms are baked into the meshes first (`bake_world_transforms`), so
+  island scale means real area. `scene-raw.glb` is exported from the same meshes in game
+  meters, Y-up, with `Lightmap` as `TEXCOORD_1` and the bulb's glow slot renamed back to
+  `glass-bulb`; `pack-bundle.ts` turns it into `scene.glb` with gltf-transform (`dedup`,
+  `flatten`, one mesh per material id, `prune`, `weld`, meshopt). The CLI `join` merged
+  distinct materials, hence the small `joinByMaterial` in the packer.
+
+### Probes: radiance SH9 from a sphere bake
+
+- The grid is 8 × 6 × 7 over the room inset 4 game m from the shell (`--dims`, `--inset`,
+  `--bounds` override it); `probes.json` and `art.json` carry `bounds` and `dims`. Probe
+  `(ix, iy, iz)` is at index `(iz × dims.y + iy) × dims.x + ix`, 27 little-endian float32 in
+  `SphericalHarmonics3.fromArray` order, game axes (Y up).
+- Rather than render 336 tiny cubemaps, `probes.py` drops a 1 cm white cube-sphere of 24 × 16
+  quads at every probe, one quad per texel of its tile in one shared image, and **bakes them
+  all in one call with every light on** (direct + indirect, bulb included: the probes light
+  dynamic objects, and the renderer adds the bulb's real-time term on top for the shadow,
+  so P72 should mask the bulb's direct term from the probes as it does for the atlas, or
+  accept the small double count on pawns). Each texel is the irradiance E(n) for its face
+  normal; projecting E onto the SH basis and dividing by the band factors (π, 2π/3, π/4)
+  gives the radiance coefficients `shGetIrradianceAt` expects.
+- Probes inside geometry (the inside test casts rays and looks for back faces; 23 of 336 in
+  the laundry scene, inside the machines and the sink stand) are filled from their nearest
+  valid neighbours ring by ring, so trilinear sampling near a cabinet never blends in black.
+
+### Environment: six faces to one equirect
+
+`environment.py` renders six 90° faces from the room centre at 256 px with everything on,
+and the packer resamples them to a 1024 × 512 equirectangular RGBA16F texture in three.js'
+convention (`u = atan2(z, x) / 2π + 0.5`, `v = asin(y) / π + 0.5`), zstd in KTX2. It is not a
+cube KTX2 because three's `KTX2Loader` (0.186) returns uncompressed cubemaps as a plain
+`DataTexture`; `PMREMGenerator.fromEquirectangular` takes this one directly and sizes its
+cube from width / 4, so the 1024 width keeps the 256 px the design asks for.
+
+### Checks
+
+`tests/art/bundle.test.ts` parses `art.json`, checks every referenced file exists, the
+bundle (sources under `props/` and `room/` excluded) is within `ART_BUDGET.bundleBytes`,
+`probes.bin` is `dims × 108` bytes of finite, mostly lit coefficients inside the room, the
+atlas is a mipmapped UASTC KTX2 of the manifest size, the environment a `R16G16B16A16_SFLOAT`
+2:1 KTX2, every scene material a `MaterialId` with a manifest entry whose texture set exists,
+and `scene.glb` has one draw call per material in game meters inside the room. The contact
+sheet (`docs/art/laundry/bake/`) shows the atlas and six probe-lit spheres, rebuilt on every
+bake.
