@@ -92,7 +92,9 @@ PROPS = {
     "shelf": (("wood-shelf", "plastic-detergent", "cardboard-sheets", "plastic-bleach", "metal-bracket"), _shelf_brush),
     "table": (("wood-table", "metal-leg"), None),
     "basket": (("fabric-basket",), None),
-    "ironing_board": (("fabric-ironing-board", "metal-iron"), None),
+    # plastic-iron: P79's collision under the iron body the P67 model already draws (ironing_board.py
+    # selects only the first two; the extra id only marks those brushes covered here).
+    "ironing_board": (("fabric-ironing-board", "metal-iron", "plastic-iron"), None),
     "sink": (("porcelain-sink", "porcelain-rim", "chrome-faucet", "metal-pipe"), None),
     "hose": (("metal-hose", "metal-vent"), None),
     "clothesline": (("rubber-clothesline", "fabric-shirt", "fabric-sock", "fabric-towel"), None),
