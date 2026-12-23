@@ -315,6 +315,17 @@ cool 5500 K daylight slit from the small window above the shelf. The bake splits
 Bake twice (bulb hidden for the direct pass, visible for an indirect-only pass) and add, so the
 bulb's direct term is never baked. Record the exposure the stills needed as `exposure`.
 
+**Highlights and bloom (P88).** The room runs at exposure 19, so anything a light source puts
+in the HDR buffer is about 19 times brighter on screen than its buffer value: the sky card
+(4 W/m²/sr, `skyCardColor`, the clear color in linear light, not a display color; the output
+pass tonemaps it with everything else) and the ceiling next to the globe clip far past white.
+The chain's bloom therefore filters in exposed light (`src/render/post/bloomShader.ts`):
+it starts at exposed luminance 2, where ACES is already near white, fades in over 2 more, and
+no texel blooms brighter than white (`clamp` 1), so a clipped window or globe gets a tight
+halo at any exposure and the frame, sash, stool and holder stay readable. A room that needs
+a bigger glow should make the source brighter on screen, not raise the bloom; the grey box
+(exposure 1.1) has nothing that bright, so its look is unchanged.
+
 ## 9. Toolchain notes
 
 - Blender 4.5 LTS from `download.blender.org`, extracted into `.tools/blender/`, runs

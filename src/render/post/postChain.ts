@@ -12,7 +12,16 @@
  * The client talks to the chain only through `PostPipeline`, so the art
  * renderer (P72) can swap or extend it without touching the client.
  */
-import { ACESFilmicToneMapping, Vector2, type Camera, type Scene, type WebGLRenderer } from 'three';
+import {
+  ACESFilmicToneMapping,
+  ShaderMaterial,
+  UniformsUtils,
+  Vector2,
+  type Camera,
+  type IUniform,
+  type Scene,
+  type WebGLRenderer,
+} from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
@@ -22,6 +31,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { SMAAPass } from 'three/examples/jsm/postprocessing/SMAAPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ExposedHighPassShader } from './bloomShader';
 import { GradeShader } from './gradeShader';
 import {
   DEFAULT_EXPOSURE,
@@ -79,8 +89,70 @@ export const GTAO_PARAMS = {
   samples: 12,
 } as const;
 
-/** Bloom: low threshold, subtle strength (§8.3). */
-export const BLOOM_PARAMS = { strength: 0.16, radius: 0.35, threshold: 0.75 } as const;
+/**
+ * Bloom (§8.3): subtle, on highlights only, in exposed light (P88,
+ * `bloomShader.ts`). `threshold`, `knee` and `clamp` are exposed luminance
+ * (1 = the tonemapper's reference white; ACES is near white from about 2):
+ * bloom fades in between 2 and 4, so only what already clips blooms, and no
+ * texel blooms brighter than `clamp`, so a window or a bulb far past white
+ * keeps a tight halo instead of flooding the frame. `radius` 0 keeps the
+ * weight in the small mips. Next to a large clipped area the halo is at most
+ * `strength × Σ mip weights × clamp`, about 0.5 of white, and fades within a
+ * few of its widths.
+ */
+export const BLOOM_PARAMS = {
+  strength: 0.16,
+  radius: 0,
+  threshold: 2,
+  knee: 2,
+  clamp: 1,
+} as const;
+
+/** `UnrealBloomPass` with the exposed, clamped bright pass of `bloomShader.ts`. */
+export class ExposedBloomPass extends UnrealBloomPass {
+  private readonly exposedUniforms: Record<string, IUniform>;
+
+  constructor(
+    resolution: Vector2,
+    params: {
+      strength: number;
+      radius: number;
+      threshold: number;
+      knee: number;
+      clamp: number;
+    } = BLOOM_PARAMS,
+  ) {
+    super(resolution, params.strength, params.radius, params.threshold);
+    this.exposedUniforms = UniformsUtils.clone(ExposedHighPassShader.uniforms);
+    this.exposedUniforms.luminosityThreshold!.value = params.threshold;
+    this.exposedUniforms.knee!.value = params.knee;
+    this.exposedUniforms.clampLuminance!.value = params.clamp;
+    this.materialHighPassFilter.dispose();
+    this.highPassUniforms = this.exposedUniforms;
+    this.materialHighPassFilter = new ShaderMaterial({
+      name: ExposedHighPassShader.name,
+      uniforms: this.exposedUniforms,
+      vertexShader: ExposedHighPassShader.vertexShader,
+      fragmentShader: ExposedHighPassShader.fragmentShader,
+    });
+  }
+
+  /** Exposed luminance where bloom starts, its knee and clamp (read by tests). */
+  get filter(): { threshold: number; knee: number; clamp: number; exposure: number } {
+    const u = this.exposedUniforms;
+    return {
+      threshold: this.threshold,
+      knee: u.knee!.value as number,
+      clamp: u.clampLuminance!.value as number,
+      exposure: u.exposure!.value as number,
+    };
+  }
+
+  override render(...args: Parameters<UnrealBloomPass['render']>): void {
+    this.exposedUniforms.exposure!.value = args[0].toneMappingExposure;
+    super.render(...args);
+  }
+}
 
 /** GTAO that can run below the composer's resolution. */
 class ScaledGTAOPass extends GTAOPass {
@@ -147,7 +219,7 @@ export class PostChain implements PostPipeline {
   private readonly renderPass: RenderPass;
   private readonly gtao: ScaledGTAOPass;
   private readonly overlay = new OverlayPass();
-  private readonly bloom: UnrealBloomPass;
+  private readonly bloom: ExposedBloomPass;
   private readonly output = new OutputPass();
   private readonly fxaa = new FXAAPass();
   private readonly smaa = new SMAAPass();
@@ -175,12 +247,7 @@ export class PostChain implements PostPipeline {
     this.gtao = new ScaledGTAOPass(scene, camera, 1, 1);
     this.gtao.updateGtaoMaterial(GTAO_PARAMS);
     this.gtao.blendIntensity = 0.85;
-    this.bloom = new UnrealBloomPass(
-      new Vector2(1, 1),
-      BLOOM_PARAMS.strength,
-      BLOOM_PARAMS.radius,
-      BLOOM_PARAMS.threshold,
-    );
+    this.bloom = new ExposedBloomPass(new Vector2(1, 1));
     this.byName = {
       render: this.renderPass,
       gtao: this.gtao,

@@ -811,14 +811,21 @@ describe('bundle loader', () => {
 });
 
 describe('sky card clear color', () => {
-  it('is a near-white, slightly blue display color at the laundry exposure and black at zero', async () => {
-    const { skyCardColor, acesFilmic } = await import('./lightmapped');
+  it('is the card radiance in linear light, for the output pass to tonemap, and black at zero', async () => {
+    const { skyCardColor, acesFilmic, luminance, SKY_CARD_RADIANCE } =
+      await import('./lightmapped');
     const { Color } = await import('three');
     const sky = skyCardColor(19.03);
-    expect(sky.r).toBeGreaterThan(0.9);
-    expect(sky.g).toBeGreaterThan(0.9);
-    expect(sky.b).toBeGreaterThanOrEqual(sky.r - 1e-6);
+    // Not pre-tonemapped (P88): the buffer holds the radiance, about 4 at luminance.
+    expect(luminance(sky)).toBeGreaterThan(SKY_CARD_RADIANCE * 0.9);
+    expect(luminance(sky)).toBeLessThan(SKY_CARD_RADIANCE * 1.1);
+    // 6500 K: near neutral.
+    expect(Math.max(sky.r, sky.g, sky.b) / Math.min(sky.r, sky.g, sky.b)).toBeLessThan(1.15);
+    expect(skyCardColor(1).equals(sky)).toBe(true);
     expect(skyCardColor(0).getHex()).toBe(0);
+    // Through ACES at the laundry exposure it is white, as the glass in the stills.
+    const shown = acesFilmic(sky.clone().multiplyScalar(19.03));
+    expect(Math.min(shown.r, shown.g, shown.b)).toBeGreaterThan(0.99);
     // Mid grey stays mid grey-ish and the curve is monotonic and clamped.
     const mid = acesFilmic(new Color(0.18, 0.18, 0.18)).r;
     expect(mid).toBeGreaterThan(0.1);
