@@ -7,10 +7,9 @@
  * bundle has one level of detail, so the low and high presets draw the same statics and
  * the low limit is the one that binds.
  *
- * The manifest's numbers are checked against the files (the budget is not a stale copy),
- * and P74's detail GLBs (decals and instanced scatter, rendered by P81) are counted on top,
- * worst case one draw call per primitive per node, so the room stays inside the budget
- * once they are drawn too.
+ * The manifest's numbers are checked against the files (the budget is not a stale copy):
+ * bytes against everything shipped, draw calls (one per primitive per node) and triangles
+ * (instancing multiplied out) against every scene file, P74's decals and scatter included.
  */
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
@@ -76,19 +75,12 @@ describe('laundry art budgets (P75)', () => {
     expect(manifest.lightmaps.every((l) => l.size <= ART_BUDGET.lightmapAtlasMax)).toBe(true);
   });
 
-  it('fits 40 MB on disk without the props/ and room/ sources, and the manifest bytes are its files', () => {
+  it('fits 40 MB on disk without the props/ and room/ sources, and the manifest bytes are those files', () => {
     const shipped = walk(DIR).filter((p) => !SOURCE_DIRS.some((d) => p.startsWith(`${DIR}/${d}/`)));
     const total = shipped.reduce((sum, p) => sum + sizeOf(p), 0);
     expect(total, `${shipped.length} files`).toBeLessThanOrEqual(ART_BUDGET.bundleBytes);
-
-    const named = [
-      ...manifest.scene.map((s) => s.file),
-      ...manifest.lightmaps.map((l) => l.file),
-      manifest.probes.file,
-      manifest.environment.file,
-    ];
-    const namedBytes = named.reduce((sum, f) => sum + sizeOf(fileOf(f)), 0);
-    expect(manifest.budget.bytes).toBe(namedBytes + sizeOf(`${DIR}/art.json`));
+    // The packer counts what the client loads; `decals/detail.json` is P74's generator record.
+    expect(manifest.budget.bytes).toBe(total - sizeOf(`${DIR}/decals/detail.json`));
   });
 
   it('counts the draw calls and triangles the scene really has', async () => {
@@ -103,16 +95,9 @@ describe('laundry art budgets (P75)', () => {
     expect(triangles).toBe(manifest.budget.triangles);
   });
 
-  it('stays within the static budgets with P74 decals and scatter drawn as well', async () => {
-    let drawCalls = manifest.budget.drawCalls;
-    let triangles = manifest.budget.triangles;
-    for (const file of ['decals/decals.glb', 'decals/scatter.glb']) {
-      const d = drawStats(await readGlb(`${DIR}/${file}`));
-      expect(d.drawCalls, file).toBeGreaterThan(0);
-      drawCalls += d.drawCalls;
-      triangles += d.triangles;
-    }
-    expect(drawCalls).toBeLessThanOrEqual(ART_BUDGET.drawCalls);
-    expect(triangles).toBeLessThanOrEqual(ART_BUDGET.trianglesLow);
+  it('lists P74 decals and scatter as scene files, so the budget counts them', () => {
+    const files = manifest.scene.map((f) => f.file);
+    expect(files).toEqual(['scene.glb', 'decals/decals.glb', 'decals/scatter.glb']);
+    expect(manifest.scene.filter((f) => f.lightmap !== undefined)).toHaveLength(1);
   });
 });

@@ -818,7 +818,7 @@ production). M6 maps copy it and change `MAP` and the script names. On a 4-core 
 | probes      | 8 × 6 × 7 grid, 313 of 336 valid, 256 spp                                            | 2.5 min |
 | environment | six 256² faces at 384 spp to a 1024 × 512 RGBA16F equirect                           | 2.3 min |
 | pack        | `scene.glb` 3.57 MB, atlas 3.64 MB (12 mips), `env.ktx2` 2.24 MB, `probes.bin` 36 KB | 34 s    |
-| total       | `art.json` `budget.bytes` 9 499 322; with `decals/` 9.78 MB on disk                  | 86 min  |
+| total       | `art.json` `budget.bytes` 9 776 576 (P81's packer counts `decals/` too)              | 86 min  |
 
 The `textures` and `details` steps reproduce `public/maps/shared/textures/` and
 `public/maps/laundry/decals/` byte for byte; `props` and `room` reproduce the GLBs to the
@@ -829,37 +829,43 @@ triangle, with a few bytes of difference in `washer.glb`, `floor_fixtures.glb` a
 
 | Budget                 | Limit   | Laundry room                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
-| Bundle on disk         | ≤ 40 MB | 9.78 MB without `props/` and `room/` (manifest files 9.50 MB)         |
-| Static draw calls      | ≤ 300   | 94 (`scene.glb`); 122 with P74's decals (23) and scatter (5)          |
-| Static triangles, low  | ≤ 400 k | 173 447; 207 929 with decals (3 126) and instanced scatter (31 356)   |
+| Bundle on disk         | ≤ 40 MB | 9.78 MB without `props/` and `room/` (`budget.bytes` 9 776 576)       |
+| Static draw calls      | ≤ 300   | 122: `scene.glb` 94, P74's decals 23, scatter 5                       |
+| Static triangles, low  | ≤ 400 k | 207 929: `scene.glb` 173 447, decals 3 126, instanced scatter 31 356  |
 | Static triangles, high | ≤ 1 M   | the same: one level of detail, so the low limit is the one that binds |
 
-The test checks the manifest's numbers against the files and asserts the bundle is the
-production bake with a 2 k–4 k atlas.
+Since P81 the packer lists the decal and scatter GLBs as scene files and counts them in
+`budget`. The test recounts every scene file (one draw call per primitive per node,
+instances multiplied out) and the bytes on disk, and checks they match the manifest. It
+also asserts the bundle is the production bake with a 2 k–4 k atlas.
 
 ### Measured in the browser
 
 `renderer.info.render` on `/demos/scene.html?art=1&camera=<name>&quality=<q>` under `npm run
-preview`, headless Chromium with SwiftShader, maximum over about 8 s:
+preview`, headless Chromium with SwiftShader, maximum over about 8 s (P81's decals and scatter
+drawn, 2026-12-23):
 
 | Viewport                     | Preset | Canvas     | Camera   | Calls | Triangles | Textures | Programs | Frame (median) |
 | ---------------------------- | ------ | ---------- | -------- | ----- | --------- | -------- | -------- | -------------- |
-| Desktop 1280 × 720           | low    | 960 × 540  | overview | 190   | 344 287   | 86       | 25       | 1.17 s         |
-| Desktop 1280 × 720           | low    | 960 × 540  | machines | 144   | 227 191   | 78       | 21       | 0.74 s         |
-| Desktop 1280 × 720           | high   | 1280 × 720 | overview | 193   | 345 535   | 89       | 27       | 2.35 s         |
-| Desktop 1280 × 720           | high   | 1280 × 720 | machines | 147   | 228 439   | 81       | 23       | 1.51 s         |
-| Pixel 7 landscape (emulated) | low    | 1294 × 540 | overview | 190   | 344 287   | 86       | 25       | 1.35 s         |
-| Pixel 7 landscape (emulated) | low    | 1294 × 540 | machines | 150   | 315 959   | 78       | 21       | 0.97 s         |
-| Pixel 7 landscape (emulated) | high   | 1726 × 720 | overview | 193   | 345 535   | 89       | 27       | 3.00 s         |
-| Pixel 7 landscape (emulated) | high   | 1726 × 720 | machines | 153   | 317 207   | 81       | 23       | 2.22 s         |
+| Desktop 1280 × 720           | low    | 960 × 540  | overview | 223   | 410 125   | 98       | 37       | 1.06 s         |
+| Desktop 1280 × 720           | low    | 960 × 540  | machines | 171   | 291 577   | 89       | 33       | 0.65 s         |
+| Desktop 1280 × 720           | high   | 1280 × 720 | overview | 226   | 411 373   | 101      | 39       | 2.23 s         |
+| Desktop 1280 × 720           | high   | 1280 × 720 | machines | 174   | 292 825   | 92       | 35       | 1.44 s         |
+| Pixel 7 landscape (emulated) | low    | 1294 × 540 | overview | 223   | 410 125   | 98       | 37       | 1.36 s         |
+| Pixel 7 landscape (emulated) | low    | 1294 × 540 | machines | 178   | 380 633   | 89       | 33       | 1.00 s         |
+| Pixel 7 landscape (emulated) | high   | 1726 × 720 | overview | 226   | 411 373   | 101      | 39       | 2.87 s         |
+| Pixel 7 landscape (emulated) | high   | 1726 × 720 | machines | 181   | 381 881   | 92       | 35       | 1.90 s         |
 
 - **Frame times are not GPU numbers.** SwiftShader renders on the CPU (here on 4 cores),
   so they only rank the presets; the §12 frame budget needs a real GPU and a real phone.
+- **Over budget on the overview camera.** 410 k triangles on low is above §12's 400 k. The
+  statics (with P81's decals and scatter) are 122 calls and 208 k triangles; the frame is
+  about twice that, plus pawns.
 - **Calls and triangles are twice the statics** because five materials (`glass-bulb`,
   `glass-display`, `glass-lens`, `glass-window`, `water-tub`) use `transmission`: three.js
   then draws every opaque object again into a transmission target before the main pass.
-  Shadows are not the cause (the same counts with the shadow map off). This is within budget
-  but is the biggest single cost; P86 (#186) takes it out.
+  Shadows are not the cause (the same counts with the shadow map off). The overview goes
+  over budget only because of the doubling. P86 (#186) takes it out.
 - **Dark triangles on the walls and ceiling** in the game stills but not in P69's Cycles stills
   come from the lightmap (they vanish with `lightMapIntensity` 0). The likely cause is the
   hidden-face test in `lightmaps.py`, which judges each large shell polygon from its centre
