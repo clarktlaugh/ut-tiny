@@ -829,7 +829,7 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 9776576,
+    "bytes": 9286185,
     "triangles": 207929,
     "drawCalls": 122
   },
@@ -838,7 +838,7 @@
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
     "quality": "production",
-    "texelsPerMeter": 181.7,
+    "texelsPerMeter": 170.8,
     "detail": "decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s"
   }
 }

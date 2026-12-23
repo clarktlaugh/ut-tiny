@@ -65,6 +65,24 @@ SPECK = 1e-4
 ENCLOSED_DISTANCE = 0.03
 ENCLOSED_REACH = 10.0
 RAY_OFFSET = 0.0005
+#: ``hidden_faces`` probes each polygon on a lattice this fine (m), at most this many
+#: divisions per triangle edge, with every point pulled this fraction towards the centre.
+SAMPLE_SPACING = 0.2
+MAX_SAMPLE_DIVISIONS = 12
+SAMPLE_INSET = 0.1
+#: Polygons this large (m²) are never enclosed, only outward: the grout bed under the floor
+#: tiles shows through 3 mm seams that no lattice finds on both of its triangles.
+ENCLOSED_MAX_AREA = 2.0
+#: ``check_shell`` looks at the hidden faces of these shell objects (walls, floor, ceiling)
+#: from a lattice of eye points this far apart, inset this far from the room's walls.
+SHELL_SURFACES = ("shell:floor", "shell:ceiling", "shell:wallBack", "shell:wallFront", "shell:wallLeft",
+                  "shell:wallRight")
+EYE_SPACING = 0.3
+EYE_INSET = 0.12
+#: ... polygons of at least this area (m²): a dark triangle someone notices. Smaller ones are
+#: by design: a floor-tile half (0.046 m²) under a machine is seen only at a grazing angle
+#: through its 1 cm foot gap, and bakes as dark as the speck it sits on.
+CHECK_MIN_AREA = 0.05
 #: Cycles' diffuse pass is radiance per unit albedo (E / π); three.js wants E.
 IRRADIANCE_SCALE = math.pi
 
@@ -121,12 +139,17 @@ def hidden_faces(obj, interior_lo, interior_hi, margin: float = 0.001) -> np.nda
     """Boolean mask of the faces nobody can see from inside the room: faces outside the
     room's air that face away from it (slab undersides, outer skins, the corner edges behind
     a neighbouring wall), and enclosed faces (the inside of a closed cabinet, the slab top
-    under a tile): every ray from the face, along the normal and at 60° around it, hits
-    something within ``ENCLOSED_DISTANCE``."""
+    under a tile). A face is enclosed only when it is enclosed at every one of its sample
+    points (``sample_points``): every ray from the point, along the normal and at 60° around
+    it, hits something within ``ENCLOSED_DISTANCE`` or a back face. One point is not enough:
+    the shell's walls are a few big triangles, and a 25 cm trim band laid 1 mm over the
+    centre of one hid the whole 1 m² triangle, which then baked on the dark speck (P87).
+    Polygons of ``ENCLOSED_MAX_AREA`` or more are never enclosed."""
     me = obj.data
     scene = bpy.context.scene
     depsgraph = bpy.context.evaluated_depsgraph_get()
     mask = np.zeros(len(me.polygons), dtype=bool)
+    co = [v.co.copy() for v in me.vertices]
     for poly in me.polygons:
         c = poly.center
         n = poly.normal
@@ -141,17 +164,99 @@ def hidden_faces(obj, interior_lo, interior_hi, margin: float = 0.001) -> np.nda
         if outward:
             mask[poly.index] = True
             continue
-        origin = c + n * RAY_OFFSET
-        enclosed = True
-        for d in _probe_directions(n):
-            hit, loc, hn, _idx, _obj, _m = scene.ray_cast(depsgraph, origin, d, distance=ENCLOSED_REACH)
-            # Open air, or a front face further than a sandwich gap (measured along the
-            # normal, so the slanted rays across a 2 cm door recess count as the recess):
-            if not hit or ((loc - origin).dot(n) > ENCLOSED_DISTANCE and hn.dot(d) <= 0):
-                enclosed = False
-                break
-        mask[poly.index] = enclosed
+        if poly.area >= ENCLOSED_MAX_AREA:
+            continue
+        dirs = _probe_directions(n)
+        mask[poly.index] = all(_enclosed_at(scene, depsgraph, p + n * RAY_OFFSET, n, dirs)
+                               for p in sample_points([co[i] for i in poly.vertices], c))
     return mask
+
+
+def _enclosed_at(scene, depsgraph, origin, n, dirs) -> bool:
+    for d in dirs:
+        hit, loc, hn, _idx, _obj, _m = scene.ray_cast(depsgraph, origin, d, distance=ENCLOSED_REACH)
+        # Open air, or a front face further than a sandwich gap (measured along the
+        # normal, so the slanted rays across a 2 cm door recess count as the recess):
+        if not hit or ((loc - origin).dot(n) > ENCLOSED_DISTANCE and hn.dot(d) <= 0):
+            return False
+    return True
+
+
+def sample_points(verts, centre) -> list:
+    """Where ``hidden_faces`` probes a polygon: the centre first (most visible faces stop
+    there), then a barycentric lattice over each triangle of the polygon's fan with about
+    ``SAMPLE_SPACING`` between points (``MAX_SAMPLE_DIVISIONS`` at most), pulled
+    ``SAMPLE_INSET`` towards the centre so a point never sits on the edge a neighbour shares.
+    A small triangle gets its centre and its three corners."""
+    out = [centre]
+    for k in range(1, len(verts) - 1):
+        tri = (verts[0], verts[k], verts[k + 1])
+        edge = max((tri[0] - tri[1]).length, (tri[1] - tri[2]).length, (tri[2] - tri[0]).length)
+        div = max(1, min(MAX_SAMPLE_DIVISIONS, math.ceil(edge / SAMPLE_SPACING)))
+        for i in range(div + 1):
+            for j in range(div + 1 - i):
+                p = (tri[0] * i + tri[1] * j + tri[2] * (div - i - j)) / div
+                out.append(p + (centre - p) * SAMPLE_INSET)
+    return out
+
+
+def check_shell(objs, masks: dict, interior_lo, interior_hi) -> dict:
+    """Independent check on ``hidden_faces`` (P87): look from a lattice of eye points in the
+    room's air at the sample points of every hidden polygon of the walls, floor and ceiling
+    (``CHECK_MIN_AREA`` or larger) that faces the eye; a sight line that reaches the polygon
+    means a visible face would bake on the dark speck. Raises when any does; returns the counts for ``bake.json``."""
+    scene = bpy.context.scene
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    eyes = []
+    axes = []
+    for lo, hi in zip(interior_lo, interior_hi):
+        lo, hi = lo + EYE_INSET, hi - EYE_INSET
+        k = max(1, round((hi - lo) / EYE_SPACING))
+        axes.append([lo + (hi - lo) * i / k for i in range(k + 1)])
+    for x in axes[0]:
+        for y in axes[1]:
+            for z in axes[2]:
+                eyes.append(Vector((x, y, z)))
+    checked = 0
+    rays = 0
+    seen = []
+    by_name = {o.name: o for o in objs}
+    for name in SHELL_SURFACES:
+        o = by_name.get(name)
+        if o is None:
+            continue
+        me = o.data
+        co = [v.co.copy() for v in me.vertices]
+        for poly in me.polygons:
+            if not masks[name][poly.index] or poly.area < CHECK_MIN_AREA:
+                continue
+            checked += 1
+            n = poly.normal
+            hit_by = None
+            for p in sample_points([co[i] for i in poly.vertices], poly.center):
+                for e in eyes:
+                    to = p - e
+                    dist = to.length
+                    if to.dot(n) >= 0 or dist < 1e-6:  # the eye is behind the face
+                        continue
+                    rays += 1
+                    d = to / dist
+                    hit, loc, _hn, idx, ob, _m = scene.ray_cast(depsgraph, e, d, distance=dist + 0.01)
+                    if not hit or (ob.name == name and idx == poly.index) or (loc - p).length < 1e-4:
+                        hit_by = e
+                        break
+                if hit_by is not None:
+                    break
+            if hit_by is not None:
+                seen.append({"object": name, "face": poly.index, "areaM2": round(poly.area, 4),
+                             "center": [round(x, 3) for x in poly.center], "eye": [round(x, 3) for x in hit_by]})
+    report = {"eyes": len(eyes), "hiddenShellFaces": checked, "rays": rays, "visibleHidden": len(seen)}
+    if seen:
+        worst = sorted(seen, key=lambda r: -r["areaM2"])[:10]
+        err = RuntimeError(f"hidden_faces hid {len(seen)} shell faces an eye in the room can see: {worst}")
+        err.seen = seen
+        raise err
+    return report
 
 
 def _probe_directions(n):
@@ -284,6 +389,7 @@ def pack_atlas(objs, atlas: int, interior) -> dict:
         margin *= 0.5
     else:
         raise RuntimeError("the atlas is too small for this room's islands; use a bigger --atlas")
+    shell_check = check_shell(objs, hidden_masks, interior_lo, interior_hi)
     for o in objs:
         collapse_faces(o, hidden_masks[o.name], atlas)
 
@@ -306,7 +412,7 @@ def pack_atlas(objs, atlas: int, interior) -> dict:
             "faces": int(sum(c["faces"] for c in census.values())),
             "islands": sum(c["islands"] for c in census.values()),
             "texelsPerMeter": round(density, 1), "texelMm": round(1000.0 / density, 2) if density else None,
-            "objects": census}
+            "shellCheck": shell_check, "objects": census}
 
 
 def _uvs(obj) -> np.ndarray:
@@ -511,6 +617,9 @@ def main() -> None:
     print(f"packed {len(objs)} meshes ({packing['islands']} islands, {packing['hiddenFaces']} of {packing['faces']} faces hidden) "
           f"into {atlas}²: {packing['texelsPerMeter']} texels/m ({packing['texelMm']} mm) on the big surfaces, "
           f"coverage {packing['coverage']:.2f}, in {timer.mark('pack')} s")
+    sc = packing["shellCheck"]
+    print(f"packed: shell check saw none of {sc['hiddenShellFaces']} large hidden wall, floor and ceiling faces "
+          f"from {sc['eyes']} eyes ({sc['rays']} rays)")
 
     image = common.new_float_image("Lightmap", atlas, atlas)
     mats = common.point_materials_at(objs, image)
