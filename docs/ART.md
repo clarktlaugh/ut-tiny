@@ -746,8 +746,9 @@ and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `prob
   back and front walls in the game stills. The 44 646 hidden faces of P75's bake included 14
   shell polygons over 0.05 m² that are in plain sight (the largest the 3.9 m² grout bed and
   wall triangles of 1.55, 1.09 and 0.90 m²). The fix adds 18 m² of visible area to the
-  65 m² the atlas held (8 m² of it the grout bed), so the density on the big surfaces drops
-  by about an eighth: DENSITY_TBD.
+  65 m² the atlas held (8 m² of it the grout bed). Density on the big surfaces dropped by
+  6 %, less than the 12 % the area alone predicts, because the packer filled more of the
+  atlas: 170.8 texels/m (5.9 mm) at 2 k, was 181.7, with coverage 0.56, was 0.49.
 - **Packing.** One `uv.average_islands_scale` + `uv.pack_islands` over all visible faces at
   once (concave shapes, rotation, a one-texel margin), after the islands are scaled per
   object by `clamp((area / 0.25 m²)^0.25, 0.4, 1)` and 0.6× more for clutter over a thousand
@@ -830,16 +831,16 @@ bake.
 `bash tools/art/build/build-laundry.sh` runs the whole chain: `setup`, `fetch`, `textures`,
 `props`, `room`, `details`, `bake` (`--only`, `--from`, `--quality`, `--stills`; default
 production). M6 maps copy it and change `MAP` and the script names. On a 4-core container
-(Blender 4.5.18, 2026-12-23):
+(Blender 4.5.18, 2026-12-23; re-baked by P87):
 
 | Step        | Result                                                                               | Time    |
 | ----------- | ------------------------------------------------------------------------------------ | ------- |
-| assembly    | 140 meshes, 173 447 faces (44 646 hidden), 11 212 islands                            | 2 s     |
-| lightmaps   | 2048² atlas, 181.7 texels/m (5.5 mm) on the big surfaces, coverage 0.49, 512 spp × 2 | 80 min  |
+| assembly    | 140 meshes, 173 447 faces (35 386 hidden since P87), 11 212 islands                  | 2 s     |
+| lightmaps   | 2048² atlas, 170.8 texels/m (5.9 mm) on the big surfaces, coverage 0.56, 512 spp × 2 | 86 min  |
 | probes      | 8 × 6 × 7 grid, 313 of 336 valid, 256 spp                                            | 2.5 min |
 | environment | six 256² faces at 384 spp to a 1024 × 512 RGBA16F equirect                           | 2.3 min |
-| pack        | `scene.glb` 3.57 MB, atlas 3.64 MB (12 mips), `env.ktx2` 2.24 MB, `probes.bin` 36 KB | 34 s    |
-| total       | `art.json` `budget.bytes` 9 776 576 (P81's packer counts `decals/` too)              | 86 min  |
+| pack        | `scene.glb` 3.42 MB, atlas 3.29 MB (12 mips), `env.ktx2` 2.24 MB, `probes.bin` 36 KB | 33 s    |
+| total       | `art.json` `budget.bytes` 9 286 185 (P81's packer counts `decals/` too)              | 92 min  |
 
 The `textures` and `details` steps reproduce `public/maps/shared/textures/` and
 `public/maps/laundry/decals/` byte for byte; `props` and `room` reproduce the GLBs to the
@@ -850,7 +851,7 @@ triangle, with a few bytes of difference in `washer.glb`, `floor_fixtures.glb` a
 
 | Budget                 | Limit   | Laundry room                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
-| Bundle on disk         | ≤ 40 MB | 9.78 MB without `props/` and `room/` (`budget.bytes` 9 776 576)       |
+| Bundle on disk         | ≤ 40 MB | 9.29 MB without `props/` and `room/` (`budget.bytes` 9 286 185)       |
 | Static draw calls      | ≤ 300   | 122: `scene.glb` 94, P74's decals 23, scatter 5                       |
 | Static triangles, low  | ≤ 400 k | 207 929: `scene.glb` 173 447, decals 3 126, instanced scatter 31 356  |
 | Static triangles, high | ≤ 1 M   | the same: one level of detail, so the low limit is the one that binds |
@@ -887,10 +888,10 @@ drawn, 2026-12-23):
   then draws every opaque object again into a transmission target before the main pass.
   Shadows are not the cause (the same counts with the shadow map off). The overview goes
   over budget only because of the doubling. P86 (#186) takes it out.
-- **Dark triangles on the walls and ceiling** in the game stills but not in P69's Cycles stills
-  come from the lightmap (they vanish with `lightMapIntensity` 0). The likely cause is the
-  hidden-face test in `lightmaps.py`, which judges each large shell polygon from its centre
-  alone. They were in the preview bake too. P87 (#187).
+- **Dark triangles on the walls** in the game stills but not in P69's Cycles stills came from
+  the lightmap: the hidden-face test judged each polygon from its centre, and a tape band
+  over the centre of a big wall triangle parked the whole triangle on the dark corner
+  texel. P87 fixed the test and re-baked (section 14, "Why one sample was not enough").
 - The scene demo renders once per frame; the client demos add the post chain's passes
   (`PostChain`), so their `renderer.info` resets several times per frame.
 
