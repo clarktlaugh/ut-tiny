@@ -582,7 +582,7 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    wide (about 8 px per mm on a 12 cm label), so at 0.5 m the print edge is a 4× magnification
    instead of 18×.
 
-   Cost (P89): the four new detail pairs replace old ones at the same 512 px, and `glaze` adds
+   Cost (P89): the three new detail pairs (enamel, porcelain, metal) replace old ones at the same 512 px, and `glaze` adds
    one pair: `public/maps/shared/` grows from 6.47 to 6.56 MB of 8 MB. The three paper decals go
    from 256 × 512 / 512 × 256 to 1024 × 2048 / 1024 × 512: 139 KB of KTX2 on disk (was 39 KB),
    `decals/` 385 KB of 3 MB, the laundry bundle 9.39 MB of 40 MB. On the GPU, where ETC1S
