@@ -45,6 +45,12 @@ interface SetEntry {
   tileMeters: number;
   /** Detail pattern when the photo has no usable high frequency: weave, brushed. */
   detailPattern?: 'weave' | 'brushed' | 'fine-brushed';
+  /**
+   * Extra detail pair `detail/<name>-*` from this set's own maps, for a set that a
+   * material picks by name rather than by family (P90: `fabric-020` and `detail/towel`
+   * for the towel's pile, while `detail/fabric` stays the shirts' weave).
+   */
+  detail?: string;
 }
 
 interface ProceduralSet {
@@ -366,7 +372,7 @@ async function packSet(entry: SetEntry): Promise<Record<string, string>> {
   const detailN = DETAIL_SIZE;
   const srcNormal = await rgb(`${prefix}NormalGL.jpg`, detailN);
   const srcRough = await gray(`${prefix}Roughness.jpg`, detailN);
-  for (const family of entry.families) {
+  for (const family of [...entry.families, ...(entry.detail ? [entry.detail] : [])]) {
     let dn: Uint8Array;
     let dr: Uint8Array;
     if (entry.detailPattern) {
@@ -484,11 +490,12 @@ async function main(): Promise<void> {
     files: Record<string, string>,
     meta: Record<string, unknown>,
     fam: string[],
+    extraDetail?: string,
   ): void => {
     const bytes = Object.values(files).reduce((s, f) => s + kb(`${OUT}/${f}`), 0);
     sets[key] = { ...meta, files, bytes };
-    for (const f of fam) {
-      families[f] = key;
+    for (const f of fam) families[f] = key;
+    for (const f of [...fam, ...(extraDetail ? [extraDetail] : [])]) {
       detail[f] = { normal: `detail/${f}-normal.ktx2`, rough: `detail/${f}-rough.ktx2` };
     }
   };
@@ -509,6 +516,7 @@ async function main(): Promise<void> {
         families: e.families,
       },
       e.families,
+      e.detail,
     );
     console.log(`${slug(e.id)}: ${size}px packed`);
   }

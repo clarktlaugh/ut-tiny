@@ -196,6 +196,21 @@
       },
       "bytes": 634463
     },
+    "fabric-020": {
+      "source": "ambientcg",
+      "sourceId": "Fabric020",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Fabric020",
+      "tileMeters": 0.15,
+      "size": 1024,
+      "families": [],
+      "files": {
+        "albedo": "fabric-020/albedo.ktx2",
+        "normal": "fabric-020/normal.ktx2",
+        "orm": "fabric-020/orm.ktx2"
+      },
+      "bytes": 566789
+    },
     "cardboard-002": {
       "source": "ambientcg",
       "sourceId": "Cardboard002",
@@ -359,6 +374,10 @@
       "normal": "detail/fabric-normal.ktx2",
       "rough": "detail/fabric-rough.ktx2"
     },
+    "towel": {
+      "normal": "detail/towel-normal.ktx2",
+      "rough": "detail/towel-rough.ktx2"
+    },
     "cardboard": {
       "normal": "detail/cardboard-normal.ktx2",
       "rough": "detail/cardboard-rough.ktx2"
@@ -384,5 +403,5 @@
       "rough": "detail/water-rough.ktx2"
     }
   },
-  "detailBytes": 1914373
+  "detailBytes": 2046007
 }
