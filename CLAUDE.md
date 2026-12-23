@@ -42,14 +42,22 @@ Three.js, Rapier, Vitest), hosted on Netlify.
 
 Do not edit `DESIGN.md` or `BACKLOG.md` unless your packet says so.
 
-## Code map (after M3)
+## Code map (after M5)
 
 - `src/sim/`: deterministic `World` (`world/simWorld.ts` registers weapon modules), movement,
   physics, damage, weapons (`weapons/`, data in `src/data/`), pickups, rules. Contracts in `src/sim/types.ts`.
 - `src/controllers/`: `player/`, `touch/`, `bot/` (goals, perception, `combat/`).
 - `src/client/`: reusable client shell (session, scene, view model, audio, view target).
 - `src/render/`, `src/audio/`: scene, view model, FX, HUD, sound. `src/nav/`: navmesh. `src/app/`: menus, settings, match flow.
+- `src/render/art/` (art bundle loader, lightmapped statics, probes), `src/render/materials/` (PBR material families), `src/render/post/` (post chain, quality presets).
+- `tools/art/`: offline Blender-by-script art pipeline; `public/maps/<map>/`: committed art bundles (`art.json` manifest). Handbook: `docs/ART.md`.
 - `src/demos/` and `demos/*.html`: hub demos, listed in `src/demos/registry.ts`. Every demo ships in the production build.
+
+## Art packets
+
+Collision and the navmesh stay on the `MapDef` brushes; art is render-only and never changes
+gameplay. Run `npm run art:setup` once (Blender, KTX tools into `.tools/`), then `art:check`;
+the other `art:*` scripts are in `package.json` and `tools/art/README.md`. Read `docs/ART.md` first.
 
 ## Run, test, build
 
