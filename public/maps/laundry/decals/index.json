@@ -100,7 +100,7 @@
         "h": 256
       },
       "roughness": 0.3,
-      "bytes": 13520,
+      "bytes": 16811,
       "placements": [
         {
           "target": "washer:console",
@@ -127,7 +127,7 @@
         "h": 256
       },
       "roughness": 0.3,
-      "bytes": 10660,
+      "bytes": 18003,
       "placements": [
         {
           "target": "dryer:cabinet",
@@ -154,7 +154,7 @@
         "h": 128
       },
       "roughness": 0.2,
-      "bytes": 7861,
+      "bytes": 8392,
       "placements": [
         {
           "target": "washer:cabinet",
@@ -362,7 +362,7 @@
         "h": 256
       },
       "roughness": 0.18,
-      "bytes": 9590,
+      "bytes": 9536,
       "placements": [
         {
           "target": "washer:top",
@@ -375,16 +375,6 @@
           "rotate": 12
         },
         {
-          "target": "washer:top",
-          "face": "+y",
-          "at": {
-            "x": 27,
-            "y": 34,
-            "z": -40.4
-          },
-          "rotate": -20
-        },
-        {
           "target": "washer:lid",
           "face": "+z",
           "at": {
@@ -395,11 +385,22 @@
           "rotate": 180
         },
         {
+          "target": "washer:cabinet",
+          "face": "+z",
+          "at": {
+            "x": 27.5,
+            "y": 31.9,
+            "z": -19.9
+          },
+          "rotate": 175,
+          "scale": 0.8
+        },
+        {
           "target": "dryer:cabinet",
           "face": "+z",
           "at": {
-            "x": 57.6,
-            "y": 17,
+            "x": 39.5,
+            "y": 26.5,
             "z": -19.9
           },
           "rotate": 80
@@ -444,5 +445,5 @@
       ]
     }
   ],
-  "totalBytes": 150412
+  "totalBytes": 161523
 }
