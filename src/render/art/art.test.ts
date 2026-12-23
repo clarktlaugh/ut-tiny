@@ -2,9 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
 import { readFileSync } from 'node:fs';
 import {
+  BoxGeometry,
   Color,
   DataTexture,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
@@ -20,6 +23,16 @@ import type { HookableShader } from '../materials/detailShader';
 import { createPbrMaterial, pbrDetailLayer } from '../materials/createPbrMaterial';
 import { resolveMaterialDef } from '../materials/materialDef';
 import { neutralRoughness, noiseDetailNormal } from '../materials/procedural';
+import {
+  DETAIL_HOOK_CHUNKS,
+  DETAIL_LOCAL_DEFINE,
+  DETAIL_PROBE_ATTRIBUTE,
+  applyDetailLighting,
+  applyDetailLightingHooks,
+  applyDetailScene,
+  detailLightsChunk,
+  isDetailLit,
+} from './detail';
 import { fakeArtSource, fakeManifest, fakeProbePosition, heightProbe } from './fakeArtSource';
 import {
   DIRECT_LIGHT_EDITS,
@@ -265,6 +278,220 @@ describe('probe-lit materials', () => {
   });
 });
 
+describe('detail files (P81)', () => {
+  it('masks every direct term but the point lights, swaps the scene probe for the local one and drops the diffuse IBL', () => {
+    for (const name of DETAIL_HOOK_CHUNKS) expect(ShaderChunk[name], name).toBeTypeOf('string');
+    const chunk = detailLightsChunk(ShaderChunk.lights_fragment_begin);
+    expect(chunk).toContain('// ut-tiny: directional light is baked');
+    expect(chunk).toContain('NUM_POINT_LIGHTS > 0');
+    expect(chunk).not.toContain('getLightProbeIrradiance( lightProbe');
+    expect(chunk).not.toContain('getLightProbeIrradiance( utSh,');
+    expect(chunk).toContain('utShLocal[ 0 ] = vUtProbeL0;');
+    expect(chunk).toContain('utShOn * getLightProbeIrradiance( utShLocal, geometryNormal )');
+    expect(() => detailLightsChunk('nothing here')).toThrow(/marker/);
+
+    const shader = stockShader();
+    const material = new MeshStandardMaterial();
+    const uniforms = applyDetailLighting(material, { local: true }, ShaderChunk);
+    applyDetailLightingHooks(shader, uniforms, ShaderChunk);
+    expect(shader.vertexShader).toContain(`attribute vec3 ${DETAIL_PROBE_ATTRIBUTE};`);
+    expect(shader.vertexShader).toContain(`vUtProbeL0 = ${DETAIL_PROBE_ATTRIBUTE};`);
+    expect(shader.fragmentShader).toContain('uniform vec3 utSh[ 9 ];');
+    expect(shader.fragmentShader).toContain('varying vec3 vUtProbeL0;');
+    expect(shader.fragmentShader).not.toContain('#include <lights_fragment_begin>');
+    expect(shader.fragmentShader).not.toContain('#include <lights_fragment_maps>');
+    expect(shader.fragmentShader).toContain(
+      '// ut-tiny: diffuse irradiance comes from the lightmap',
+    );
+    expect(shader.fragmentShader).not.toContain(
+      'iblIrradiance += getIBLIrradiance( geometryNormal );',
+    );
+    // No lightmap decode: the detail file has no atlas.
+    expect(shader.fragmentShader).not.toContain('utLightmapRange');
+    expect(shader.uniforms.utSh).toBe(uniforms.utSh);
+    expect(material.defines).toMatchObject({ [DETAIL_LOCAL_DEFINE]: '' });
+    expect(material.customProgramCacheKey()).toContain('ut-detail-lit');
+    expect(material.customProgramCacheKey()).toContain('+local');
+    expect(isDetailLit(material)).toBe(true);
+    expect(probeUniformsOf(material)).toBe(uniforms); // counts as probe-lit
+    // Idempotent; `local: false` drops the define and the key suffix.
+    expect(applyDetailLighting(material, { local: false }, ShaderChunk)).toBe(uniforms);
+    expect(material.defines![DETAIL_LOCAL_DEFINE]).toBeUndefined();
+    expect(material.customProgramCacheKey()).not.toContain('+local');
+  });
+
+  it('chains after the P65 detail layer, like the static and probe extensions', () => {
+    const material = createPbrMaterial(resolveMaterialDef('fabric-lint'), {
+      detailNormal: noiseDetailNormal(8),
+      detailRough: neutralRoughness(),
+    });
+    applyDetailLighting(material, {}, ShaderChunk);
+    const shader = stockShader();
+    material.onBeforeCompile(shader as never, null as never);
+    expect(shader.fragmentShader).toContain('utDetailNormalMap');
+    expect(shader.fragmentShader).toContain('utShLocal');
+    expect(pbrDetailLayer(material).uniforms.utTint.value.x).toBeGreaterThan(0.5); // the lint tint
+    expect(material.customProgramCacheKey()).toMatch(/^ut-detail-.*ut-detail-lit/);
+  });
+
+  it('dresses a detail file: band 0 per vertex or instance in a utProbeL0 attribute, SH9 at the material centroid', () => {
+    const grid = affineGrid();
+    const root = new Group();
+    // Two decal quads of one slot, a metre apart, and an instanced scatter of four.
+    const decalMaterial = new MeshStandardMaterial({ name: 'decal-wear-scuffs' });
+    const quadA = new Mesh(new BoxGeometry(1, 1, 1), decalMaterial);
+    quadA.position.set(-3, 4, 0);
+    const quadB = new Mesh(new BoxGeometry(1, 1, 1), decalMaterial);
+    quadB.position.set(3, 4, 0);
+    const lint = new InstancedMesh(
+      new BoxGeometry(0.1, 0.1, 0.1),
+      new MeshStandardMaterial({ name: 'fabric-lint' }),
+      4,
+    );
+    const where = [
+      [-3, 3, -6],
+      [-1, 3, -2],
+      [1, 3, 2],
+      [3, 3, 6],
+    ] as const;
+    where.forEach(([x, y, z], i) => lint.setMatrixAt(i, new Matrix4().makeTranslation(x, y, z)));
+    const holder = new Group();
+    holder.position.set(0, 1, 0); // the instances inherit the parent's transform
+    holder.add(lint);
+    root.add(quadA, quadB, holder);
+
+    const library = new Map<string, MeshStandardMaterial>();
+    const env = new DataTexture(new Uint8Array(4), 1, 1);
+    const report = applyDetailScene(root, {
+      materialFor: (slot) => {
+        let m = library.get(slot);
+        if (!m) {
+          m = new MeshStandardMaterial({ name: `${slot}@probe` });
+          library.set(slot, m);
+        }
+        return m;
+      },
+      grid,
+      envMap: env,
+      chunks: ShaderChunk,
+    });
+    expect(report).toEqual({
+      meshes: 3,
+      instanced: 1,
+      instances: 4,
+      materials: 2,
+      slots: ['decal-wear-scuffs', 'fabric-lint'],
+    });
+    const scuffs = library.get('decal-wear-scuffs')!;
+    const lintMaterial = library.get('fabric-lint')!;
+    expect(quadA.material).toBe(scuffs);
+    expect(quadB.material).toBe(scuffs);
+    expect(lint.material).toBe(lintMaterial);
+    for (const mesh of [quadA, quadB, lint]) {
+      expect(mesh.castShadow).toBe(false);
+      expect(mesh.receiveShadow).toBe(true);
+      expect(mesh.matrixAutoUpdate).toBe(false);
+      expect(isDetailLit(mesh.material as MeshStandardMaterial)).toBe(true);
+      expect((mesh.material as MeshStandardMaterial).envMap).toBe(env);
+    }
+    // Per instance: band 0 at each instance's world position.
+    const lintAttr = lint.geometry.getAttribute(DETAIL_PROBE_ATTRIBUTE)!;
+    expect((lintAttr as { isInstancedBufferAttribute?: boolean }).isInstancedBufferAttribute).toBe(
+      true,
+    );
+    expect(lintAttr.count).toBe(4);
+    where.forEach(([x, y, z], i) => {
+      const p = { x, y: y + 1, z };
+      expect(lintAttr.getX(i), `instance ${i} r`).toBeCloseTo(affine(0, p), 4);
+      expect(lintAttr.getY(i), `instance ${i} g`).toBeCloseTo(affine(1, p), 4);
+      expect(lintAttr.getZ(i), `instance ${i} b`).toBeCloseTo(affine(2, p), 4);
+    });
+    // The uniform SH9 is sampled at the centroid of the four instances (0, 4, 0).
+    const lintSh = probeUniformsOf(lintMaterial)!.utSh.value;
+    expect(lintSh[0]!.x).toBeCloseTo(affine(0, { x: 0, y: 4, z: 0 }), 4);
+    expect(lintSh[8]!.z).toBeCloseTo(affine(26, { x: 0, y: 4, z: 0 }), 4);
+    // Per vertex for the quads: a corner of quad A is darker (smaller x) than the same corner of B.
+    const a = quadA.geometry.getAttribute(DETAIL_PROBE_ATTRIBUTE)!;
+    const b = quadB.geometry.getAttribute(DETAIL_PROBE_ATTRIBUTE)!;
+    expect((a as { isInstancedBufferAttribute?: boolean }).isInstancedBufferAttribute).toBeFalsy();
+    expect(a.count).toBe(quadA.geometry.getAttribute('position')!.count);
+    expect(a.getX(0)).toBeCloseTo(affine(0, { x: -3 + 0.5, y: 4 + 0.5, z: 0.5 }), 4);
+    expect(b.getX(0)).toBeGreaterThan(a.getX(0));
+    // The two quads share one material whose SH9 sits between them.
+    const scuffSh = probeUniformsOf(scuffs)!.utSh.value;
+    expect(scuffSh[0]!.x).toBeCloseTo(affine(0, { x: 0, y: 4, z: 0 }), 4);
+    // The GLB's own materials were released.
+    expect(decalMaterial.userData).toEqual({});
+  });
+
+  it('parses the committed decals.glb and scatter.glb: 23 quads with uv1, five instanced kinds, 325 instances', async () => {
+    await MeshoptDecoder.ready;
+    const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+    const load = async (name: string) => {
+      const file = readFileSync(`${ROOT}public/maps/laundry/decals/${name}`) as Uint8Array;
+      const buffer = file.buffer.slice(
+        file.byteOffset,
+        file.byteOffset + file.byteLength,
+      ) as ArrayBuffer;
+      return mergeGltfScenes((await loader.parseAsync(buffer, '/maps/laundry/decals/')).scenes);
+    };
+    const decals = await load('decals.glb');
+    const quads: Mesh[] = [];
+    decals.traverse((o) => {
+      if (o instanceof Mesh) quads.push(o);
+    });
+    expect(quads).toHaveLength(23);
+    const index = JSON.parse(
+      readFileSync(`${ROOT}public/maps/laundry/decals/index.json`, 'utf8'),
+    ) as { decals: { material: string }[] };
+    const known = new Set(index.decals.map((d) => d.material));
+    for (const quad of quads) {
+      expect(quad).not.toBeInstanceOf(InstancedMesh);
+      expect(quad.geometry.getAttribute('uv1'), quad.name).toBeDefined();
+      expect(known.has((quad.material as MeshStandardMaterial).name), quad.name).toBe(true);
+    }
+    const scatter = await load('scatter.glb');
+    const kinds: InstancedMesh[] = [];
+    scatter.traverse((o) => {
+      if (o instanceof InstancedMesh) kinds.push(o);
+    });
+    expect(kinds).toHaveLength(5);
+    expect(kinds.reduce((n, k) => n + k.count, 0)).toBe(325);
+    expect(kinds.map((k) => (k.material as MeshStandardMaterial).name).sort()).toEqual([
+      'fabric-dust',
+      'fabric-lint',
+      'fabric-sock',
+      'plastic-granule',
+      'wood-clothespin',
+    ]);
+    // Dressed with the laundry grid, every instance lands inside the room's probe bounds.
+    const manifest = parseArtManifest(
+      JSON.parse(readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8')),
+    );
+    const probes = readFileSync(`${ROOT}public/maps/laundry/probes.bin`) as Uint8Array;
+    const grid = parseProbes(
+      probes.buffer.slice(probes.byteOffset, probes.byteOffset + probes.byteLength) as ArrayBuffer,
+      manifest.probes,
+    );
+    const materials = new Map<string, MeshStandardMaterial>();
+    const report = applyDetailScene(scatter, {
+      materialFor: (slot) => {
+        let m = materials.get(slot);
+        if (!m) materials.set(slot, (m = new MeshStandardMaterial({ name: slot })));
+        return m;
+      },
+      grid,
+      chunks: ShaderChunk,
+    });
+    expect(report.instances).toBe(325);
+    for (const kind of kinds) {
+      const attr = kind.geometry.getAttribute(DETAIL_PROBE_ATTRIBUTE)!;
+      expect(attr.count).toBe(kind.count);
+      for (let i = 0; i < kind.count; i++) expect(attr.getX(i), kind.name).toBeGreaterThan(0);
+    }
+  });
+});
+
 describe('lightmapped statics', () => {
   it('decodes RGBM as rgb × a × range', () => {
     expect(decodeRgbm(1, 0.5, 0.25, 1 / 16, 16)).toEqual([1, 0.5, 0.25]);
@@ -459,6 +686,39 @@ describe('bundle loader', () => {
     }
     const notFound = fakeArtSource({ notFound: /art\.json/ });
     await expect(loadArtBundle('/maps/laundry/art.json', notFound)).rejects.toThrow(/HTTP 404/);
+    // The decal index (P81) is one more file of the bundle: fetched, parsed, keyed by slot.
+    const withDecals = fakeManifest({
+      scene: [{ file: 'scene.glb', lightmap: 0 }, { file: 'decals/decals.glb' }],
+      decals: { index: 'decals/index.json' },
+    });
+    const decalSource = fakeArtSource({ manifest: withDecals });
+    const bundle = await loadArtBundle('/maps/laundry/art.json', decalSource);
+    expect(decalSource.calls).toContain('/maps/laundry/decals/index.json');
+    expect(bundle.scenes).toHaveLength(2);
+    expect(bundle.decals?.indexUrl).toBe('/maps/laundry/decals/index.json');
+    expect(bundle.decals?.byMaterial.get('decal-label-detergent')?.url).toBe(
+      '/maps/laundry/decals/label-detergent.ktx2',
+    );
+    expect(bundle.decals?.byMaterial.get('decal-wear-scuffs')?.roughness).toBe(0.7);
+    bundle.dispose();
+    const badIndex = fakeArtSource({
+      manifest: withDecals,
+      decalIndex: { version: 1, map: 'x', decals: [{ name: 'a' }] },
+    });
+    const indexErr = await loadArtBundle('/maps/laundry/art.json', badIndex).catch(
+      (e: unknown) => e,
+    );
+    expect(indexErr).toBeInstanceOf(ArtLoadError);
+    expect((indexErr as ArtLoadError).stage).toBe('decals');
+    expect((indexErr as ArtLoadError).url).toBe('/maps/laundry/decals/index.json');
+    const noIndex = fakeArtSource({ manifest: withDecals, notFound: /index\.json/ });
+    await expect(loadArtBundle('/maps/laundry/art.json', noIndex)).rejects.toThrow(
+      /decals .*HTTP 404/,
+    );
+    // Without a `decals` section nothing is fetched and `decals` is null.
+    const plain = await loadArtBundle('/maps/laundry/art.json', fakeArtSource());
+    expect(plain.decals).toBeNull();
+    plain.dispose();
     const badManifest = fakeArtSource({ manifest: fakeManifest({ version: 2 }) });
     await expect(loadArtBundle('/maps/laundry/art.json', badManifest)).rejects.toThrow(
       /manifest .*version/,
@@ -537,7 +797,10 @@ describe('bundle loader', () => {
     const manifest = parseArtManifest(
       JSON.parse(readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8')),
     );
-    expect(meshes).toHaveLength(manifest.budget.drawCalls);
+    // The budget counts every scene file (P81): scene.glb is the lightmapped statics; the
+    // decal quads and the scatter kinds (`tests/art/bundle.test.ts`) make up the rest.
+    expect(meshes).toHaveLength(94);
+    expect(meshes.length).toBeLessThan(manifest.budget.drawCalls);
     const slots = new Set<string>();
     for (const mesh of meshes) {
       expect(mesh.geometry.getAttribute('uv1'), mesh.name).toBeDefined();

@@ -4,12 +4,14 @@
  * `three/examples/jsm/libs/basis/` into `public/basis/`), picks the GPU
  * format from the renderer (`detectSupport`; SwiftShader in CI has no ETC1S
  * or ASTC and falls back to RGBA8) and sets the sampling the art needs:
- * repeat wrapping, trilinear mips, anisotropy, sRGB for albedo only.
+ * repeat wrapping (clamped for decals), trilinear mips, anisotropy, sRGB for
+ * albedo and decals only.
  *
  * `TextureSource` is the seam the tests use: a fake source hands the library
  * `DataTexture`s or rejects to prove the fallback, without WebGL.
  */
 import {
+  ClampToEdgeWrapping,
   RepeatWrapping,
   SRGBColorSpace,
   NoColorSpace,
@@ -25,9 +27,10 @@ export const BASIS_TRANSCODER_URL = '/basis/';
 /**
  * How a texture's bytes are to be read: `srgb` for albedo, `normal` for a
  * tangent-space normal map (packed or not, see `isPackedNormalKtx2`), `linear`
- * for everything else.
+ * for everything else, `decal` for a decal's sRGB RGBA (P81): clamped instead
+ * of repeated, since the quad spans the texture exactly once.
  */
-export type TextureKind = 'srgb' | 'linear' | 'normal';
+export type TextureKind = 'srgb' | 'linear' | 'normal' | 'decal';
 
 const KTX2_IDENTIFIER = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
 
@@ -93,10 +96,11 @@ export interface Ktx2TextureSourceOptions {
 
 /** Apply the art sampling settings to a loaded texture. */
 export function configureArtTexture(texture: Texture, kind: TextureKind, anisotropy: number): void {
-  texture.wrapS = RepeatWrapping;
-  texture.wrapT = RepeatWrapping;
+  const wrap = kind === 'decal' ? ClampToEdgeWrapping : RepeatWrapping;
+  texture.wrapS = wrap;
+  texture.wrapT = wrap;
   texture.anisotropy = anisotropy;
-  texture.colorSpace = kind === 'srgb' ? SRGBColorSpace : NoColorSpace;
+  texture.colorSpace = kind === 'srgb' || kind === 'decal' ? SRGBColorSpace : NoColorSpace;
   texture.needsUpdate = true;
 }
 

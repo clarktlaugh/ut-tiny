@@ -115,8 +115,19 @@ Families (`MATERIAL_FAMILIES` in `src/render/art/manifest.ts`, the same list
 | `water`     | Standing water in the tub or sink                             | transmission, animated   |
 | `porcelain` | Utility sink                                                  | clearcoat                |
 | `paper`     | Labels, notes, boxes                                          | standard                 |
+| `decal`     | Labels, prints and wear projected onto props (P74)            | standard, alpha-blended  |
 
 Adding a family is a contracts change (a Fable packet that edits both lists and this table).
+
+`decal` (P81) is the one family without a shared texture set or detail maps: a `decal-*` slot
+is a thin quad projected onto a prop (`tools/art/blender/detail/decals.py`), and its texture
+is the decal's own KTX2 from the map's decal index (`public/maps/<map>/decals/index.json`,
+`file`: sRGB ETC1S RGBA, straight alpha, colour bled under the transparent texels) with a
+`roughness` per decal. The renderer draws it transparent, without depth writes, with a
+polygon offset (factor −1, units −4) over the quad's own 0.5 mm lift, casting no shadow; it
+is lit by the probes like the scatter (the bake drops the detail from the atlas, §14), with
+the bulb's real-time light and shadow on top. A manifest's `materials` map does not list
+decal ids; the index is their material table.
 
 Ids the laundry room brushes use today (from `src/maps/laundry-room.ts`); every prop and the
 shell must name these in their slots so the same material library serves the grey box and
@@ -217,7 +228,11 @@ writer may add notes; a reader never depends on them.
 {
   "version": 1,
   "map": "laundry-room",
-  "scene": [{ "file": "scene.glb", "lightmap": 0 }],
+  "scene": [
+    { "file": "scene.glb", "lightmap": 0 },
+    { "file": "decals/decals.glb" },
+    { "file": "decals/scatter.glb" }
+  ],
   "lightmaps": [
     { "file": "lightmaps/atlas-0.ktx2", "encoding": "rgbm16", "range": 16, "size": 2048 }
   ],
@@ -228,6 +243,7 @@ writer may add notes; a reader never depends on them.
     "bytes": 30240
   },
   "environment": { "file": "env.ktx2" },
+  "decals": { "index": "decals/index.json" },
   "exposure": 1.2,
   "materials": {
     "floor-concrete": {
@@ -250,6 +266,7 @@ writer may add notes; a reader never depends on them.
 | `lightmaps[]`      | Atlases as KTX2. `encoding` is `rgbm16` (8-bit RGBM, `rgb × a × range`, `range` 16, survives UASTC) or `hdr` (float or half KTX2, read as-is, no `range`). `size` is the square edge in pixels. May be empty before the first bake.                                                                                                                                                                                                                                                                 |
 | `probes`           | A regular grid of SH9 probes over the playable volume. `file` holds `dims.x × dims.y × dims.z` probes of 27 little-endian float32 each: 9 coefficients × RGB in the order `SphericalHarmonics3.fromArray` reads. Probe `(ix, iy, iz)` sits at `min + (i / (dims − 1)) × (max − min)` per axis (at `min` on an axis with one cell), at index `(iz × dims.y + iy) × dims.x + ix`. `bytes` must equal `dims × 108` (`probeByteLength`); the parser rejects a mismatch so a truncated file never ships. |
 | `environment.file` | Reflection environment, KTX2, fed to `PMREMGenerator`. P70 ships an equirectangular RGBA16F 2D texture (§14) for `fromEquirectangular`.                                                                                                                                                                                                                                                                                                                                                             |
+| `decals`           | Optional (P81). `index` is the map's decal index (`decals/index.json`, written by `tools/art/decals/build.ts`): `decals[]` with `material` (`decal-<name>`), `file` (KTX2 next to the index), `roughness` and sizes. Required when a scene file carries `decal-*` slots; without it those slots render nothing (one warning). The quads are a scene file of their own without a lightmap (`decals/decals.glb`), as is the instanced scatter (`decals/scatter.glb`).                                 |
 | `exposure`         | Per-map exposure applied before ACES filmic tonemapping, recorded from the renders the bake needed (P69).                                                                                                                                                                                                                                                                                                                                                                                           |
 | `materials`        | For each `MaterialId` the scene uses: the shared texture `set`, `tiling` in game meters per repeat (real tile size × 40; a 0.6 m tile is 24), and the optional `detail` set and its game-meter tiling. Roughness ranges, clearcoat, sheen and transmission come from the material library (P65) by family and id, not from here. Ids must follow §4.                                                                                                                                                |
 | `hideBrushes`      | Hide the placeholder brush meshes once the bundle is up. `true` for every M5 bundle; it exists so a partial bundle (say, only the shell) can be inspected over the grey box.                                                                                                                                                                                                                                                                                                                        |
@@ -274,6 +291,14 @@ writer may add notes; a reader never depends on them.
 5. Dynamic objects (pawns, projectiles, mines, pickups, the view model) are lit by trilinear
    SH9 sampled from the probe grid at their position, with the bulb's real-time light on
    top.
+6. A scene file without a `lightmap` (P81: `decals/decals.glb`, `decals/scatter.glb`) is a
+   **detail file**: its meshes get the library material of their slot in a probe-lit variant
+   (`decal-*` slots the decal material from the index), the direct light masked like a
+   static, no lightmap and no diffuse IBL, and the probe grid in two parts: the SH9 of the
+   material's centroid in a uniform, and the band-0 (ambient) term per vertex, or per
+   instance for an `EXT_mesh_gpu_instancing` node, in a `utProbeL0` attribute sampled once
+   at load. So 325 scatter instances are one draw call per kind and the lint under the
+   table is still darker than the lint by the window. Shadows are received, never cast.
 
 ## 8. Lighting
 

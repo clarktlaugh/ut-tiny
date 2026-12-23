@@ -62,4 +62,17 @@ export {
   type TextureSetEntry,
   type TextureSetFiles,
 } from './textureIndex';
-export { ArtMaterialLibrary, type ArtMaterialLibraryOptions } from './artMaterialLibrary';
+export {
+  ArtMaterialLibrary,
+  materialKey,
+  parseMaterialKey,
+  type ArtMaterialLibraryOptions,
+  type MaterialKey,
+  type MaterialVariant,
+} from './artMaterialLibrary';
+export {
+  DECAL_USER_DATA_KEY,
+  applyDecalTexture,
+  createDecalMaterial,
+  isDecalMaterial,
+} from './decalMaterial';

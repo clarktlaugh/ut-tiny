@@ -1,22 +1,364 @@
 [
   {
-    "shot": "desktop-shelf",
-    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-shelf.jpg",
-    "fps": 2.8,
-    "loadMs": 17929,
+    "shot": "desktop-overview",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-overview.jpg",
+    "fps": 1.4,
+    "loadMs": 60188,
     "warnings": [],
     "errors": [],
     "artStatus": "on",
-    "drawCalls": 105,
-    "triangles": 180284,
-    "textures": 76,
+    "drawCalls": 226,
+    "triangles": 411373,
+    "textures": 101,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 91,
+      "probeLit": 23,
+      "programs": 39,
+      "artPrograms": 21
+    }
+  },
+  {
+    "shot": "desktop-machines",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-machines.jpg",
+    "fps": 1.6,
+    "loadMs": 42274,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 174,
+    "triangles": 292825,
+    "textures": 92,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 74,
+      "probeLit": 23,
+      "programs": 35,
+      "artPrograms": 18
+    }
+  },
+  {
+    "shot": "desktop-shelf",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-shelf.jpg",
+    "fps": 1.9,
+    "loadMs": 31001,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 119,
+    "triangles": 241966,
+    "textures": 83,
     "shaders": {
       "statics": 94,
       "staticsHooked": 94,
       "staticsCompiled": 52,
-      "probeLit": 6,
-      "programs": 23,
+      "probeLit": 23,
+      "programs": 30,
       "artPrograms": 18
+    }
+  },
+  {
+    "shot": "desktop-table",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-table.jpg",
+    "fps": 1.6,
+    "loadMs": 53666,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 166,
+    "triangles": 376265,
+    "textures": 89,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 71,
+      "probeLit": 23,
+      "programs": 39,
+      "artPrograms": 21
+    }
+  },
+  {
+    "shot": "desktop-sink",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-sink.jpg",
+    "fps": 1.7,
+    "loadMs": 30432,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 85,
+    "triangles": 181432,
+    "textures": 66,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 37,
+      "probeLit": 23,
+      "programs": 30,
+      "artPrograms": 18
+    }
+  },
+  {
+    "shot": "desktop-hose",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-hose.jpg",
+    "fps": 1.6,
+    "loadMs": 46057,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 115,
+    "triangles": 271528,
+    "textures": 71,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 48,
+      "probeLit": 23,
+      "programs": 39,
+      "artPrograms": 21
+    }
+  },
+  {
+    "shot": "desktop-probes-dryer-top",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-probes-dryer-top.jpg",
+    "fps": 1.8,
+    "loadMs": 41173,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 95,
+    "triangles": 213508,
+    "textures": 74,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 42,
+      "probeLit": 21,
+      "programs": 34,
+      "artPrograms": 21
+    }
+  },
+  {
+    "shot": "desktop-probes-drum",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-probes-drum.jpg",
+    "fps": 1.7,
+    "loadMs": 44617,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 86,
+    "triangles": 210852,
+    "textures": 61,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 39,
+      "probeLit": 21,
+      "programs": 32,
+      "artPrograms": 21
+    }
+  },
+  {
+    "shot": "desktop-decal-label-0.5m",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-decal-label-0.5m.jpg",
+    "fps": 3.2,
+    "loadMs": 20094,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 37,
+    "triangles": 64290,
+    "textures": 57,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 16,
+      "probeLit": 23,
+      "programs": 25,
+      "artPrograms": 13
+    }
+  },
+  {
+    "shot": "desktop-decal-label-20m",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-decal-label-20m.jpg",
+    "fps": 2.8,
+    "loadMs": 26167,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 77,
+    "triangles": 183862,
+    "textures": 74,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 33,
+      "probeLit": 23,
+      "programs": 30,
+      "artPrograms": 18
+    }
+  },
+  {
+    "shot": "desktop-decal-scuffs-0.5m",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-decal-scuffs-0.5m.jpg",
+    "fps": 5.3,
+    "loadMs": 10932,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 13,
+    "triangles": 36024,
+    "textures": 41,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 7,
+      "probeLit": 23,
+      "programs": 13,
+      "artPrograms": 3
+    }
+  },
+  {
+    "shot": "desktop-decal-scuffs-20m",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-decal-scuffs-20m.jpg",
+    "fps": 3.8,
+    "loadMs": 17217,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 20,
+    "triangles": 76628,
+    "textures": 41,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 13,
+      "probeLit": 23,
+      "programs": 16,
+      "artPrograms": 6
+    }
+  },
+  {
+    "shot": "desktop-decal-console",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-decal-console.jpg",
+    "fps": 2.5,
+    "loadMs": 34691,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 105,
+    "triangles": 226988,
+    "textures": 80,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 46,
+      "probeLit": 23,
+      "programs": 30,
+      "artPrograms": 18
+    }
+  },
+  {
+    "shot": "desktop-scatter-shelf",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-scatter-shelf.jpg",
+    "fps": 2.6,
+    "loadMs": 25797,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 78,
+    "triangles": 197926,
+    "textures": 73,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 34,
+      "probeLit": 23,
+      "programs": 30,
+      "artPrograms": 18
+    }
+  },
+  {
+    "shot": "desktop-scatter-floor",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-scatter-floor.jpg",
+    "fps": 2.2,
+    "loadMs": 34765,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 77,
+    "triangles": 201812,
+    "textures": 62,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 35,
+      "probeLit": 23,
+      "programs": 30,
+      "artPrograms": 18
+    }
+  },
+  {
+    "shot": "phone-overview",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/phone-overview.jpg",
+    "fps": 1.4,
+    "loadMs": 47624,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "on",
+    "drawCalls": 223,
+    "triangles": 410125,
+    "textures": 98,
+    "shaders": {
+      "statics": 94,
+      "staticsHooked": 94,
+      "staticsCompiled": 91,
+      "probeLit": 23,
+      "programs": 37,
+      "artPrograms": 21
+    }
+  },
+  {
+    "shot": "desktop-fallback-art-off",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-fallback-art-off.jpg",
+    "fps": 14.1,
+    "loadMs": 1584,
+    "warnings": [],
+    "errors": [],
+    "artStatus": "off",
+    "drawCalls": 80,
+    "triangles": 4656,
+    "textures": 3,
+    "shaders": {
+      "statics": 0,
+      "staticsHooked": 0,
+      "staticsCompiled": 0,
+      "probeLit": 0,
+      "programs": 6,
+      "artPrograms": 0
+    }
+  },
+  {
+    "shot": "desktop-fallback-404",
+    "file": "/home/user/ut-tiny/src/render/art/screenshots/desktop-fallback-404.jpg",
+    "fps": 8.9,
+    "loadMs": 1511,
+    "warnings": [
+      "art: manifest /maps/nowhere/art.json: Unexpected token '<', \"<!doctype \"... is not valid JSON; placeholder brushes stay"
+    ],
+    "errors": [],
+    "artStatus": "failed",
+    "drawCalls": 317,
+    "triangles": 9704,
+    "textures": 4,
+    "shaders": {
+      "statics": 0,
+      "staticsHooked": 0,
+      "staticsCompiled": 0,
+      "probeLit": 0,
+      "programs": 4,
+      "artPrograms": 0
     }
   }
 ]

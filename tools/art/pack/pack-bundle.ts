@@ -21,6 +21,13 @@
  *                          measured, validated with `parseArtManifest` through Vite SSR
  * plus `.cache/bake/<map>/pack.json` with sizes and times.
  *
+ * P74's detail (`public/maps/<map>/decals/`: `decals.glb`, `scatter.glb`, `index.json`,
+ * written by `rooms/<map>_scene.py`, not by the bake) is referenced, not rebuilt: when the
+ * three files exist the manifest lists the two GLBs as scene files without a lightmap (P81
+ * lights them from the probes), names the decal index under `decals`, lists the scatter's
+ * shared-set slots under `materials` (decal slots are the index's business) and counts
+ * their triangles (scatter × instances), draw calls and bytes in `budget`.
+ *
  * Needs `source tools/art/env.sh` (`TOKTX`, `KTX`) and `npm ci --prefix tools/art`.
  */
 // The project has no @types/node; these are Node built-ins.
@@ -512,6 +519,8 @@ interface ArtModules {
   parseArtManifest: (json: unknown) => unknown;
   probeByteLength: (dims: Vec3) => number;
   isMaterialId: (id: string) => boolean;
+  isDecalId: (id: string) => boolean;
+  parseDecalIndex: (json: unknown) => { decals: { material: string; file: string }[] };
   ART_BUDGET: { bundleBytes: number };
   resolveMaterialDef: (
     id: string,
@@ -537,10 +546,16 @@ async function loadArtModules(): Promise<{ mods: ArtModules; close: () => Promis
   const textureIndex = (await server.ssrLoadModule(
     '/src/render/materials/textureIndex.ts',
   )) as Record<string, unknown>;
+  const decals = (await server.ssrLoadModule('/src/render/art/decals.ts')) as Record<
+    string,
+    unknown
+  >;
   const mods = {
     parseArtManifest: manifest.parseArtManifest,
     probeByteLength: manifest.probeByteLength,
     isMaterialId: manifest.isMaterialId,
+    isDecalId: decals.isDecalId,
+    parseDecalIndex: decals.parseDecalIndex,
     ART_BUDGET: manifest.ART_BUDGET,
     resolveMaterialDef: materialDef.resolveMaterialDef,
     parseTextureIndex: textureIndex.parseTextureIndex,
@@ -553,7 +568,8 @@ function materialsFor(ids: string[], mods: ArtModules): Record<string, unknown> 
   const out: Record<string, unknown> = {};
   for (const id of ids) {
     if (!mods.isMaterialId(id))
-      throw new Error(`scene.glb slot ${JSON.stringify(id)} is not a MaterialId`);
+      throw new Error(`scene slot ${JSON.stringify(id)} is not a MaterialId`);
+    if (mods.isDecalId(id)) continue; // textured from the decal index, not a shared set
     const def = mods.resolveMaterialDef(id, { index });
     if (!def.set) throw new Error(`no shared texture set for ${id}`);
     const ref: Record<string, unknown> = { set: def.set, tiling: round(def.tiling, 4) };
@@ -561,6 +577,92 @@ function materialsFor(ids: string[], mods: ArtModules): Record<string, unknown> 
     out[id] = ref;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Detail files (P74 / P81)
+// ---------------------------------------------------------------------------
+
+interface DetailSummary {
+  /** Scene entries for the manifest, after `scene.glb`. */
+  scene: { file: string }[];
+  /** Files to count in the budget, relative to the bundle directory. */
+  files: string[];
+  /** Slots of the detail GLBs (decal slots included; `materialsFor` skips those). */
+  materials: string[];
+  triangles: number;
+  drawCalls: number;
+  indexFile: string | null;
+}
+
+/** Triangles and draw calls of a GLB; an `EXT_mesh_gpu_instancing` node counts its instances. */
+async function summarizeGlb(
+  path: string,
+  io: NodeIO,
+): Promise<{ triangles: number; drawCalls: number; materials: string[] }> {
+  const document = await io.read(path);
+  let triangles = 0;
+  let drawCalls = 0;
+  const materials = new Set<string>();
+  for (const node of document.getRoot().listNodes()) {
+    const mesh = node.getMesh();
+    if (!mesh) continue;
+    const instancing = node.getExtension('EXT_mesh_gpu_instancing') as {
+      getAttribute(name: string): { getCount(): number } | null;
+    } | null;
+    const instances = instancing?.getAttribute('TRANSLATION')?.getCount() ?? 1;
+    for (const prim of mesh.listPrimitives()) {
+      drawCalls += 1;
+      const indices = prim.getIndices();
+      const count = indices ? indices.getCount() : (prim.getAttribute('POSITION')?.getCount() ?? 0);
+      if (prim.getMode() === 4) triangles += Math.floor(count / 3) * instances;
+      const name = prim.getMaterial()?.getName();
+      if (name) materials.add(name);
+    }
+  }
+  return { triangles, drawCalls, materials: [...materials].sort() };
+}
+
+/**
+ * The detail the scene script left under `<outDir>/decals/`, if all of it is there. The
+ * decal index is validated and every decal file must exist, so a half-built detail set
+ * never ships as a bundle that hides its labels.
+ */
+async function readDetail(outDir: string, mods: ArtModules): Promise<DetailSummary | null> {
+  const dir = `${outDir}/decals`;
+  const names = ['decals.glb', 'scatter.glb', 'index.json'];
+  const present = names.filter((n) => existsSync(`${dir}/${n}`));
+  if (present.length === 0) return null;
+  if (present.length !== names.length) {
+    throw new Error(
+      `${dir} has ${present.join(', ')} but not ${names.join(', ')}; run the scene script`,
+    );
+  }
+  await MeshoptDecoder.ready;
+  const io = new NodeIO()
+    .registerExtensions(ALL_EXTENSIONS)
+    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder });
+  const decals = await summarizeGlb(`${dir}/decals.glb`, io);
+  const scatter = await summarizeGlb(`${dir}/scatter.glb`, io);
+  const index = mods.parseDecalIndex(readJson(`${dir}/index.json`));
+  const slots = new Set(index.decals.map((d) => d.material));
+  for (const id of decals.materials) {
+    if (!slots.has(id)) throw new Error(`decals.glb slot ${id} is not in decals/index.json`);
+  }
+  const files = ['decals/decals.glb', 'decals/scatter.glb', 'decals/index.json'];
+  for (const d of index.decals) {
+    if (!existsSync(`${dir}/${d.file}`))
+      throw new Error(`decals/index.json names a missing ${d.file}`);
+    files.push(`decals/${d.file}`);
+  }
+  return {
+    scene: [{ file: 'decals/decals.glb' }, { file: 'decals/scatter.glb' }],
+    files,
+    materials: [...new Set([...decals.materials, ...scatter.materials])].sort(),
+    triangles: decals.triangles + scatter.triangles,
+    drawCalls: decals.drawCalls + scatter.drawCalls,
+    indexFile: 'decals/index.json',
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -631,20 +733,40 @@ async function main(): Promise<number> {
       `env.ktx2: ${envOut.width}×${envOut.height} RGBA16F, ${envOut.bytes} bytes, max ${envOut.max}`,
     );
 
-    const materials = materialsFor(scene.materials, mods);
+    const detail = await readDetail(outDir, mods);
+    if (detail) {
+      console.log(
+        `decals/: ${detail.scene.length} detail files, ${detail.triangles} triangles (scatter × instances), ${detail.drawCalls} draw calls, ${detail.files.length} files`,
+      );
+    }
+    const materials = materialsFor(
+      [...new Set([...scene.materials, ...(detail?.materials ?? [])])].sort(),
+      mods,
+    );
     const manifestPath = `${outDir}/art.json`;
-    const files = ['scene.glb', 'lightmaps/atlas-0.ktx2', 'probes.bin', 'env.ktx2'];
+    const files = [
+      'scene.glb',
+      'lightmaps/atlas-0.ktx2',
+      'probes.bin',
+      'env.ktx2',
+      ...(detail?.files ?? []),
+    ];
     const manifest: Record<string, unknown> = {
       version: 1,
       map: bake.mapName,
-      scene: [{ file: 'scene.glb', lightmap: 0 }],
+      scene: [{ file: 'scene.glb', lightmap: 0 }, ...(detail?.scene ?? [])],
       lightmaps: [{ file: 'lightmaps/atlas-0.ktx2', encoding: 'rgbm16', range, size: atlas.size }],
       probes: { file: 'probes.bin', bounds: probes.bounds, dims: probes.dims, bytes: probeBytes },
       environment: { file: 'env.ktx2' },
+      ...(detail?.indexFile ? { decals: { index: detail.indexFile } } : {}),
       exposure: bake.exposure,
       materials,
       hideBrushes: true,
-      budget: { bytes: 0, triangles: scene.triangles, drawCalls: scene.drawCalls },
+      budget: {
+        bytes: 0,
+        triangles: scene.triangles + (detail?.triangles ?? 0),
+        drawCalls: scene.drawCalls + (detail?.drawCalls ?? 0),
+      },
       notes: {
         lightmap: `irradiance in three.js' lightMap convention (E; Cycles' diffuse pass × π); decode rgb × a × range, range = ${RGBM_WHITE}π / exposure`,
         probes: 'radiance SH9 (three.js SphericalHarmonics3 order), game axes',
@@ -652,6 +774,12 @@ async function main(): Promise<number> {
           'equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular',
         quality: bake.quality,
         texelsPerMeter: bake.atlas.texelsPerMeter,
+        ...(detail
+          ? {
+              detail:
+                'decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s',
+            }
+          : {}),
       },
     };
     const fileBytes = files.reduce((sum, f) => sum + size(`${outDir}/${f}`), 0);
