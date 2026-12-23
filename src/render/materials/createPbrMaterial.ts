@@ -51,6 +51,11 @@ export function createPbrMaterial(def: MaterialDef, textures: PbrTextures): PbrM
   material.side = FrontSide;
   material.roughness = rangeMid(def.roughness);
   material.metalness = rangeMid(def.metalness);
+  if (def.opacity < 1) {
+    material.transparent = true;
+    material.opacity = def.opacity;
+    material.depthWrite = false;
+  }
   if (material instanceof MeshPhysicalMaterial) {
     material.clearcoat = def.clearcoat;
     material.clearcoatRoughness = def.clearcoatRoughness;
