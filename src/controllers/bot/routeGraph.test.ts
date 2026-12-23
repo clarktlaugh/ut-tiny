@@ -25,13 +25,26 @@ beforeAll(() => {
 });
 
 describe('route graph on the laundry room', () => {
-  it('attaches every link and builds in a couple of seconds at most', () => {
+  // The build is a one-off at map load, not part of planning (the per-pair
+  // timing below covers that). The bound only catches a build that blows up
+  // (an accidental quadratic): idle it takes ~1 s, the CI runner under the
+  // full parallel suite up to ~2.8 s. So the budget is the larger of 8 s and
+  // 60x a reference bake timed right beside it (best of three, so a load spike
+  // that slows both moves the budget with it; idle the ratio is ~10-16x).
+  it('attaches every link and builds in bounded time', () => {
+    let ref = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const r0 = performance.now();
+      new NavMesh(bakeNavMesh(LAUNDRY_ROOM));
+      ref = Math.min(ref, performance.now() - r0);
+    }
     const t0 = performance.now();
     const g = new RouteGraph(nav);
-    expect(performance.now() - t0).toBeLessThan(2500);
+    const elapsed = performance.now() - t0;
+    expect(elapsed).toBeLessThan(Math.max(8000, ref * 60));
     expect(g.unattachedLinks).toEqual([]);
     expect(g.pointCount).toBeGreaterThan(10_000);
-  });
+  }, 60_000);
 
   // The mesh's own A* takes up to ~150 ms per pair, hence the long timeouts.
   it('reaches exactly what the mesh reaches between every pair of landmarks', () => {

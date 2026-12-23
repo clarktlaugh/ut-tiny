@@ -15,6 +15,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 
 ## In flight
 
+- P93 route-graph build budget (#196): PR open, `packet/196-route-graph-budget`. The build-time assertion is now max(8 s, 60x a reference navmesh bake timed beside it) instead of a flat 2.5 s, so runner load no longer fails it; attachment and point-count assertions unchanged.
 - P61 plan M5 (#134): PR open, `packet/61-plan-m5`. M5 (laundry room realistic art pass) is filed as P62–P77 (#135–#150): a Fable contracts packet, the art toolchain, CC0 textures, the first PBR material set, washer and dryer Blender scripts and two Opus prop batches, the room shell and lighting, the bake pipeline, post-processing and quality presets, the art renderer, ambience, detail decals and scatter, integration, the laundry art tour demo and a docs refresh. Collision stays on the brushes; bakes are committed directly (no LFS). Rows in `docs/BACKLOG.md`.
 - P25 docs refresh (#27): PR open, `packet/25-docs-refresh`.
 - P35 bot encounter rate (#78): PR open, `packet/35-bot-encounter-rate`. Novice duels now meet every ~16 s of searching (was ~66 s); Novice frags stay low until P50 (#96) fixes low-skill aim. Follow-up P51 (#97): laundry room dead-end ledges.
