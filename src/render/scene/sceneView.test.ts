@@ -506,7 +506,8 @@ describe('M4 world meshes', () => {
     expect(names(mine)).toContain('sensor');
     expect(names(projectile('disc', { x: 0, y: 0, z: -1 }))).toContain('rim');
     expect(names(projectile('redeemer', { x: 0, y: 0, z: -1 }))).toContain('nose');
-    expect(names(weaponPickup()).some((n) => n.startsWith('part:'))).toBe(true);
+    // The weapon's parts, merged into one mesh (P92).
+    expect(names(weaponPickup()).some((n) => n.startsWith('pickup-model:'))).toBe(true);
     // Other pickups and projectiles keep their markers.
     const vial = { ...weaponPickup(), type: 'healthVial' as const, weapon: undefined };
     expect(createEntityView(vial, assets)!.object.type).toBe('Mesh');

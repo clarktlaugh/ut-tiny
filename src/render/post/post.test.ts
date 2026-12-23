@@ -1,5 +1,9 @@
 import {
+  BoxGeometry,
   DirectionalLight,
+  Group,
+  Mesh,
+  MeshStandardMaterial,
   PerspectiveCamera,
   PointLight,
   Scene,
@@ -20,6 +24,7 @@ import {
   parseQualityPreset,
   postPreset,
   presetPasses,
+  skipsAO,
 } from '.';
 
 describe('quality presets', () => {
@@ -223,5 +228,24 @@ describe('PostChain', () => {
     const { post } = chain();
     expect(activePost()).not.toBe(post);
     post.dispose();
+  });
+});
+
+describe('GTAO G-buffer (P92)', () => {
+  it('leaves out transparent meshes and meshes flagged noAO, nothing else', () => {
+    const box = new BoxGeometry();
+    const opaque = new Mesh(box, new MeshStandardMaterial());
+    const decal = new Mesh(box, new MeshStandardMaterial({ transparent: true }));
+    const flagged = new Mesh(box, new MeshStandardMaterial());
+    flagged.userData.noAO = true;
+    const mixed = new Mesh(box, [
+      new MeshStandardMaterial({ transparent: true }),
+      new MeshStandardMaterial(),
+    ]);
+    expect(skipsAO(opaque)).toBe(false);
+    expect(skipsAO(decal)).toBe(true);
+    expect(skipsAO(flagged)).toBe(true);
+    expect(skipsAO(mixed)).toBe(false);
+    expect(skipsAO(new Group())).toBe(false);
   });
 });

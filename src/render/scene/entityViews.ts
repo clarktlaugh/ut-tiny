@@ -21,8 +21,9 @@ import {
   Vector3,
   type Object3D,
 } from 'three';
-import type { EntityState, PickupType, ProjectileType, Vec3 } from '../../sim/types';
+import type { EntityState, PickupType, ProjectileType, Vec3, WeaponId } from '../../sim/types';
 import { pickupMotion, WorldModelLibrary } from '../viewmodel/worldModels';
+import { FlatPbrMaterial, bakeFlatModel } from './flatModel';
 import { hashString } from './materials';
 import { MARKER_COLORS } from './mapView';
 
@@ -115,7 +116,31 @@ export class EntityAssets {
   /** World meshes for M4 weapon pickups, mines, discs and warheads (P43). */
   readonly world = new WorldModelLibrary();
   readonly visorMaterial = new MeshStandardMaterial({ color: 0x15181c, roughness: 0.3 });
+  /** Shared by every merged weapon pickup (P92). */
+  readonly flatMaterial = new FlatPbrMaterial();
   private readonly materials = new Map<string, MeshStandardMaterial>();
+  /** Merged pickup geometry per weapon, or null where the parts cannot merge. */
+  private readonly flatPickups = new Map<WeaponId, BufferGeometry | null>();
+
+  /**
+   * A weapon pickup as one mesh (one draw call per pass, P92): the world
+   * model's parts merged by `bakeFlatModel`. Falls back to the part-per-mesh
+   * model if a part cannot be merged.
+   */
+  weaponPickup(id: WeaponId): Object3D {
+    let geometry = this.flatPickups.get(id);
+    if (geometry === undefined) {
+      geometry = bakeFlatModel(this.world.pickup(id));
+      this.flatPickups.set(id, geometry);
+    }
+    if (!geometry) return this.world.pickup(id);
+    const group = new Group();
+    const mesh = new Mesh(geometry, this.flatMaterial);
+    mesh.name = `pickup-model:${id}`;
+    mesh.castShadow = true;
+    group.add(mesh);
+    return group;
+  }
 
   material(key: string, color: number, emissive = 0): MeshStandardMaterial {
     let m = this.materials.get(key);
@@ -133,6 +158,9 @@ export class EntityAssets {
     this.mine.dispose();
     this.pickup.dispose();
     this.visorMaterial.dispose();
+    this.flatMaterial.dispose();
+    for (const g of this.flatPickups.values()) g?.dispose();
+    this.flatPickups.clear();
     this.world.dispose();
     for (const m of this.materials.values()) m.dispose();
     this.materials.clear();
@@ -191,7 +219,7 @@ export function createEntityView(
     case 'pickup': {
       const type: PickupType = entity.type;
       if (type === 'weapon' && entity.weapon) {
-        const group = assets.world.pickup(entity.weapon);
+        const group = assets.weaponPickup(entity.weapon);
         group.name = `pickup:${entity.id}:${type}`;
         return { id: entity.id, kind: 'pickup', object: group };
       }
