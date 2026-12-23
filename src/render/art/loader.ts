@@ -1,7 +1,8 @@
 /**
  * Art bundle loader (docs/ART.md section 7 "Loading semantics"): fetch and
  * parse `art.json`, then the scene GLBs (`GLTFLoader` + `MeshoptDecoder`),
- * the lightmap atlases and the environment (`KTX2Loader`) and `probes.bin`,
+ * the lightmap atlases and the environment (`KTX2Loader`), `probes.bin` and
+ * the decal index (P81; its KTX2s load through the material library later),
  * reporting bytes and stage to a progress callback, abortable, and failing
  * as a whole on the first error so the caller can keep the grey box.
  *
@@ -30,17 +31,23 @@ import {
   type TextureKind,
   type TextureSource,
 } from '../materials/ktx2';
+import { parseDecalIndex, resolveDecals, type ArtDecalSet } from './decals';
 import { parseArtManifest, resolveArtUrl, type ArtManifest } from './manifest';
 import { parseProbes, type ProbeGrid } from './probes';
 
-/** Where the loader is. `textures` is the material library's shared sets, after the bundle. */
+/**
+ * Where the loader is. `decals` is the decal index (P81), fetched with the
+ * scene files; `textures` is the material library's shared sets and decal
+ * textures, after the bundle.
+ */
 export type ArtStage =
-  'manifest' | 'scene' | 'lightmaps' | 'environment' | 'probes' | 'textures' | 'done';
+  'manifest' | 'scene' | 'decals' | 'lightmaps' | 'environment' | 'probes' | 'textures' | 'done';
 
 /** Stage order, for a loading bar that shows the furthest stage reached. */
 export const ART_STAGES: readonly ArtStage[] = [
   'manifest',
   'scene',
+  'decals',
   'lightmaps',
   'environment',
   'probes',
@@ -100,6 +107,8 @@ export interface ArtBundle {
   /** The prefiltered environment for `envMap`. */
   readonly envMap: Texture;
   readonly probes: ProbeGrid;
+  /** The decal index keyed by slot (`manifest.decals`), or null for a bundle without one. */
+  readonly decals: ArtDecalSet | null;
   /** Bytes received for the bundle's files. */
   readonly bytes: number;
   dispose(): void;
@@ -232,17 +241,24 @@ export async function loadArtBundle(
       .bytes(probesUrl, signal, counter(probesUrl))
       .then((buffer) => parseProbes(buffer, manifest.probes))
       .catch((err: unknown) => fail('probes', probesUrl, err));
+    const decalsUrl = manifest.decals ? url(manifest.decals.index) : null;
+    const decals: Promise<ArtDecalSet | null> = decalsUrl
+      ? source
+          .json(decalsUrl, signal)
+          .then((json) => resolveDecals(decalsUrl, parseDecalIndex(json)))
+          .catch((err: unknown) => fail('decals', decalsUrl, err))
+      : Promise.resolve(null);
 
     // Settle every fetch, failing on the first rejection but letting the siblings abort.
-    const results = await Promise.allSettled([scenes, lightmaps, environment, probes]);
+    const results = await Promise.allSettled([scenes, lightmaps, environment, probes, decals]);
     const firstFailure = results.find((r) => r.status === 'rejected');
     if (firstFailure && firstFailure.status === 'rejected') {
       controller.abort();
       throw firstFailure.reason;
     }
-    const [sceneRoots, atlases, equirect, grid] = (
+    const [sceneRoots, atlases, equirect, grid, decalSet] = (
       results as PromiseFulfilledResult<unknown>[]
-    ).map((r) => r.value) as [Object3D[], Texture[], Texture, ProbeGrid];
+    ).map((r) => r.value) as [Object3D[], Texture[], Texture, ProbeGrid, ArtDecalSet | null];
 
     const orderedScenes = manifest.scene.map((_, i) => sceneRoots[i]!);
     const orderedAtlases = manifest.lightmaps.map((_, i) => atlases[i]!);
@@ -279,6 +295,7 @@ export async function loadArtBundle(
       environment: equirect,
       envMap,
       probes: grid,
+      decals: decalSet,
       bytes,
       dispose() {
         if (disposed) return;

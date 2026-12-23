@@ -217,6 +217,9 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     detailRoughness: 0.1,
   },
   paper: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 1.5, detailStrength: 0.8 },
+  // Projected labels, prints and wear (P81): alpha-blended over their surface, no shared
+  // set and no detail layer; the decal index gives each one its texture and roughness.
+  decal: { ...STANDARD, roughness: [0.1, 0.95], detailStrength: 0, detailRoughness: 0 },
 };
 
 /**
@@ -259,6 +262,11 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
     tintGain: 3,
   },
   'fabric-ironing-board': { tint: 0xb9c6d4, tintMode: 'recolor', tintGain: 3 },
+  // P74's scatter: lint and dust bunnies are grey fluff, detergent granules pale blue
+  // (the still colours in `tools/art/blender/detail/scatter.py`).
+  'fabric-lint': { sheen: 0.8, tint: 0xbdbfc6, tintMode: 'recolor', tintGain: 3.2 },
+  'fabric-dust': { sheen: 0.7, tint: 0x9a958c, tintMode: 'recolor', tintGain: 3.2 },
+  'plastic-granule': { roughness: [0.2, 0.5], tint: 0xa9d6e8, tintMode: 'recolor', tintGain: 2 },
   // Plastic010 is a neutral grey: bottles take their product colours.
   'plastic-detergent': { tint: 0xe87a2c, tintMode: 'recolor', tintGain: 2 },
   'plastic-bleach': { tint: 0xf1f1ee, tintMode: 'recolor', tintGain: 2 },

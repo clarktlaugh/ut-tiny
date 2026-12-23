@@ -15,8 +15,9 @@
  * Realistic art (P72, docs/ART.md section 7 "Loading semantics"):
  * `loadArt` fetches a map's bundle, dresses the static meshes with
  * lightmapped library materials, hides the brushes, reduces the lights to the
- * bulb and lights every entity view from the probe grid. Any failure keeps
- * the grey box and logs one warning.
+ * bulb and lights every entity view from the probe grid. A scene file without
+ * a lightmap (P81's decals and scatter) is probe-lit detail. Any failure
+ * keeps the grey box and logs one warning.
  */
 import { Color, Fog, PerspectiveCamera, Scene, ShaderChunk, Vector3 } from 'three';
 import type {
@@ -36,6 +37,7 @@ import {
   type ArtBundle,
   type ArtProgress,
 } from '../art/loader';
+import { applyDetailScene } from '../art/detail';
 import { applyArtScene, lightmapDecode, skyCardColor } from '../art/lightmapped';
 import { ProbeLighting } from '../art/probes';
 import { ArtMaterialLibrary } from '../materials/artMaterialLibrary';
@@ -374,27 +376,31 @@ export class SceneView {
       index,
       scale: this.map.scale,
       refs: manifest.materials,
+      decals: bundle.decals?.byMaterial ?? null,
       warn,
     });
     const probes = new ProbeLighting(bundle.probes, ShaderChunk);
     manifest.scene.forEach((file, i) => {
       const root = bundle.scenes[i]!;
-      const atlas = file.lightmap === undefined ? null : bundle.lightmaps[file.lightmap];
-      const atlasDef = file.lightmap === undefined ? undefined : manifest.lightmaps[file.lightmap];
-      applyArtScene(root, {
-        materialFor: (slot) => materials.get(slot),
-        lighting: {
-          lightMap: atlas ?? null,
-          ...(atlasDef ? { decode: lightmapDecode(atlasDef) } : {}),
+      if (file.lightmap === undefined) {
+        // No baked lighting for this file (P81's decals and scatter): probe-lit detail.
+        applyDetailScene(root, {
+          materialFor: (slot) => materials.get(slot, 'probe'),
+          grid: bundle.probes,
           envMap: bundle.envMap,
-        },
-        exposure: manifest.exposure,
-        chunks: ShaderChunk,
-      });
-      if (!atlas) {
-        // No baked lighting for this file: light it from the probes like a dynamic object.
-        probes.attach(root);
-        probes.update(root, this.mapView.bounds.getCenter(new Vector3()));
+          chunks: ShaderChunk,
+        });
+      } else {
+        applyArtScene(root, {
+          materialFor: (slot) => materials.get(slot),
+          lighting: {
+            lightMap: bundle.lightmaps[file.lightmap] ?? null,
+            decode: lightmapDecode(manifest.lightmaps[file.lightmap]!),
+            envMap: bundle.envMap,
+          },
+          exposure: manifest.exposure,
+          chunks: ShaderChunk,
+        });
       }
       this.mapView.addArt(root);
     });

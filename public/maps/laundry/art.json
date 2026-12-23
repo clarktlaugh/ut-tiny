@@ -5,6 +5,12 @@
     {
       "file": "scene.glb",
       "lightmap": 0
+    },
+    {
+      "file": "decals/decals.glb"
+    },
+    {
+      "file": "decals/scatter.glb"
     }
   ],
   "lightmaps": [
@@ -38,6 +44,9 @@
   },
   "environment": {
     "file": "env.ktx2"
+  },
+  "decals": {
+    "index": "decals/index.json"
   },
   "exposure": 19.03,
   "materials": {
@@ -137,7 +146,23 @@
         "tiling": 1.2
       }
     },
+    "fabric-dust": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
     "fabric-ironing-board": {
+      "set": "fabric-087",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/fabric",
+        "tiling": 1.2
+      }
+    },
+    "fabric-lint": {
       "set": "fabric-087",
       "tiling": 12,
       "detail": {
@@ -505,6 +530,14 @@
         "tiling": 2
       }
     },
+    "plastic-granule": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
     "plastic-handle": {
       "set": "plastic-010",
       "tiling": 12,
@@ -796,15 +829,16 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 6772206,
-    "triangles": 173447,
-    "drawCalls": 94
+    "bytes": 7049460,
+    "triangles": 207929,
+    "drawCalls": 122
   },
   "notes": {
     "lightmap": "irradiance in three.js' lightMap convention (E; Cycles' diffuse pass × π); decode rgb × a × range, range = 16π / exposure",
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
     "quality": "preview",
-    "texelsPerMeter": 85.2
+    "texelsPerMeter": 85.2,
+    "detail": "decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s"
   }
 }

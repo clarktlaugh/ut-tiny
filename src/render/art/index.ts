@@ -1,9 +1,42 @@
 /**
  * Realistic art for a map (docs/DESIGN.md §8.3 "Realistic look pipeline",
  * docs/ART.md): the manifest contract (P62), the bundle loader, lightmapped
- * statics and probe-lit dynamics (P72). `SceneView.loadArt` wires it all up.
+ * statics and probe-lit dynamics (P72), the decal index and the probe-lit
+ * detail files (P81). `SceneView.loadArt` wires it all up.
  */
 export * from './manifest';
+export {
+  DECAL_FAMILY,
+  DECAL_INDEX_VERSION,
+  DECAL_POLYGON_OFFSET,
+  DecalIndexError,
+  isDecalId,
+  parseDecalIndex,
+  resolveDecals,
+  type ArtDecalSet,
+  type DecalEntry,
+  type DecalIndex,
+  type ResolvedDecal,
+} from './decals';
+export {
+  DETAIL_DIRECT_LIGHT_EDITS,
+  DETAIL_HOOK_CHUNKS,
+  DETAIL_IRRADIANCE_BLOCK,
+  DETAIL_LOCAL_DEFINE,
+  DETAIL_MAPS_EDITS,
+  DETAIL_PROBE_ATTRIBUTE,
+  applyDetailLighting,
+  applyDetailLightingHooks,
+  applyDetailScene,
+  detailLightsChunk,
+  detailUniformsOf,
+  isDetailLit,
+  sampleInstancedProbes,
+  sampleVertexProbes,
+  type DetailLightingOptions,
+  type DetailSceneOptions,
+  type DetailSceneReport,
+} from './detail';
 export {
   ART_STAGES,
   ArtLoadError,
@@ -50,11 +83,14 @@ export {
 } from './lightmapped';
 export {
   PROBE_HOOK_CHUNKS,
+  PROBE_IRRADIANCE_LINE,
+  PROBE_PARS,
   ProbeDataError,
   ProbeLighting,
   applyProbeHooks,
   attachProbeLighting,
   createProbeUniforms,
+  installProbeUniforms,
   parseProbes,
   probeAmbient,
   probeIndex,

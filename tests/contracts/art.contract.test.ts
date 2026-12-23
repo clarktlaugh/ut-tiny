@@ -9,12 +9,23 @@
  * player sees, never about what the sim does.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { BoxGeometry, Mesh, MeshStandardMaterial, PointLight } from 'three';
+import {
+  BoxGeometry,
+  ClampToEdgeWrapping,
+  InstancedMesh,
+  Mesh,
+  MeshStandardMaterial,
+  PointLight,
+  SRGBColorSpace,
+} from 'three';
 import { MemoryStorage, SettingsStore } from '../../src/app/settings';
 import { createClient, type ClientRenderer, type ClientWindow } from '../../src/client/client';
 import { LAUNDRY_ROOM } from '../../src/maps/laundry-room';
+import { DETAIL_PROBE_ATTRIBUTE, isDetailLit } from '../../src/render/art/detail';
 import { fakeArtSource, fakeManifest } from '../../src/render/art/fakeArtSource';
 import { staticUniformsOf } from '../../src/render/art/lightmapped';
+import { isDecalMaterial } from '../../src/render/materials/decalMaterial';
+import { pbrDetailLayer } from '../../src/render/materials/createPbrMaterial';
 import { PROBE_FLOATS } from '../../src/render/art/manifest';
 import { probeUniformsOf, sampleProbes } from '../../src/render/art/probes';
 import { LAUNDRY_SKETCH } from '../../src/render/scene/fixtures/laundrySketch';
@@ -351,6 +362,157 @@ describe('art bundle loader', () => {
     );
     view.dispose();
     expect(probes.size).toBe(0);
+  });
+
+  it('draws decal-* slots from the decal index as alpha-blended, offset, probe-lit quads and lights the instanced scatter per instance in its tints (P81)', async () => {
+    const view = new SceneView(MAP);
+    const source = fakeArtSource({
+      manifest: fakeManifest({
+        scene: [
+          { file: 'scene.glb', lightmap: 0 },
+          { file: 'decals/decals.glb' },
+          { file: 'decals/scatter.glb' },
+        ],
+        decals: { index: 'decals/index.json' },
+      }),
+      slots: ['wall-back', 'fabric-sock'],
+      files: [
+        {
+          url: /decals\.glb/,
+          slots: ['decal-label-detergent', 'decal-wear-scuffs', 'decal-wear-scuffs'],
+        },
+        {
+          url: /scatter\.glb/,
+          slots: ['fabric-lint', 'fabric-dust', 'plastic-granule', 'fabric-sock'],
+          instances: 5,
+        },
+      ],
+    });
+    const warn = vi.fn();
+    const result = await view.loadArt({
+      manifestUrl: MANIFEST_URL,
+      source,
+      textureIndex: null,
+      warn,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(source.calls).toContain('/maps/laundry/decals/index.json');
+    expect(view.mapView.art.children).toHaveLength(3);
+
+    // Decals: the index's texture (sRGB, clamped), transparent, no depth write, polygon offset,
+    // the index roughness, probe-lit, received shadows only.
+    const decalRoot = view.mapView.art.children[1]!;
+    const quads: Mesh[] = [];
+    decalRoot.traverse((o) => {
+      if (o instanceof Mesh) quads.push(o);
+    });
+    expect(quads).toHaveLength(3);
+    const label = quads[0]!.material as MeshStandardMaterial;
+    expect(isDecalMaterial(label)).toBe(true);
+    expect(label.map?.name).toBe('/maps/laundry/decals/label-detergent.ktx2');
+    expect(label.map?.colorSpace).toBe(SRGBColorSpace);
+    expect(label.map?.wrapS).toBe(ClampToEdgeWrapping);
+    expect(label.transparent).toBe(true);
+    expect(label.depthWrite).toBe(false);
+    expect(label.polygonOffset).toBe(true);
+    expect(label.polygonOffsetFactor).toBe(-1);
+    expect(label.polygonOffsetUnits).toBe(-4);
+    expect(label.roughness).toBe(0.45);
+    expect(label.visible).toBe(true);
+    expect(label.lightMap).toBeNull();
+    expect(label.envMap).toBe(result.bundle.envMap);
+    expect(isDetailLit(label)).toBe(true);
+    expect(probeUniformsOf(label)).toBeDefined();
+    expect(staticUniformsOf(label)).toBeUndefined();
+    const scuffs = quads[1]!.material as MeshStandardMaterial;
+    expect(scuffs.roughness).toBe(0.7);
+    expect(quads[2]!.material).toBe(scuffs); // one material per slot
+    for (const quad of quads) {
+      expect(quad.castShadow).toBe(false);
+      expect(quad.receiveShadow).toBe(true);
+      const l0 = quad.geometry.getAttribute(DETAIL_PROBE_ATTRIBUTE)!;
+      expect(l0.count).toBe(quad.geometry.getAttribute('position')!.count);
+      // Band 0 at the vertex (the fake grid brightens with y): the quad's top is lighter than its bottom.
+      const pos = quad.geometry.getAttribute('position')!;
+      let top = -Infinity;
+      let bottom = Infinity;
+      for (let i = 0; i < pos.count; i++) {
+        if (pos.getY(i) > 0) top = Math.max(top, l0.getX(i));
+        else bottom = Math.min(bottom, l0.getX(i));
+      }
+      expect(top).toBeGreaterThan(bottom);
+    }
+
+    // Scatter: InstancedMesh per kind, one material per kind, the recolor tints, band 0 per instance.
+    const scatterRoot = view.mapView.art.children[2]!;
+    const kinds: InstancedMesh[] = [];
+    scatterRoot.traverse((o) => {
+      if (o instanceof InstancedMesh) kinds.push(o);
+    });
+    expect(kinds).toHaveLength(4);
+    const tints: Record<string, number> = {
+      'fabric-lint': 0xbdbfc6,
+      'fabric-dust': 0x9a958c,
+      'plastic-granule': 0xa9d6e8,
+    };
+    for (const kind of kinds) {
+      const material = kind.material as MeshStandardMaterial;
+      expect(isDetailLit(material), kind.name).toBe(true);
+      expect(kind.castShadow).toBe(false);
+      const l0 = kind.geometry.getAttribute(DETAIL_PROBE_ATTRIBUTE)!;
+      expect(l0.count).toBe(5);
+      const expected = sampleProbes(result.bundle.probes, {
+        x: -6,
+        y: 1 + kinds.indexOf(kind),
+        z: 2,
+      });
+      expect(l0.getX(0), kind.name).toBeCloseTo(expected[0]!, 5);
+      const tint = tints[material.name];
+      if (tint !== undefined) {
+        const t = pbrDetailLayer(material).uniforms.utTint.value;
+        const c = new (await import('three')).Color(tint);
+        expect(t.x, material.name).toBeCloseTo(c.r, 5);
+        expect(t.y, material.name).toBeCloseTo(c.g, 5);
+        expect(t.z, material.name).toBeCloseTo(c.b, 5);
+        expect(pbrDetailLayer(material).uniforms.utRecolor.value).toBe(1);
+      }
+    }
+    // The sock in the scatter is a second instance of the clothes pile's material, not the
+    // lightmapped one: the static keeps its atlas, the probe-lit one has none.
+    const staticSock = view.art!.materials.get('fabric-sock');
+    const probeSock = view.art!.materials.get('fabric-sock', 'probe');
+    expect(staticSock).not.toBe(probeSock);
+    expect(staticSock.lightMap).toBe(result.bundle.lightmaps[0]);
+    expect(probeSock.lightMap).toBeNull();
+    expect(staticUniformsOf(probeSock)).toBeUndefined();
+    expect(
+      kinds.find((k) => (k.material as MeshStandardMaterial).name === 'fabric-sock')!.material,
+    ).toBe(probeSock);
+    expect(warn).not.toHaveBeenCalled();
+    view.unloadArt();
+    expect(view.mapView.art.children).toHaveLength(0);
+    view.dispose();
+
+    // A decal slot without an index entry renders nothing and says so once; the rest is unaffected.
+    const partial = new SceneView(MAP);
+    const lines: string[] = [];
+    const partialResult = await partial.loadArt({
+      manifestUrl: MANIFEST_URL,
+      source: fakeArtSource({
+        manifest: fakeManifest({
+          scene: [{ file: 'scene.glb', lightmap: 0 }, { file: 'decals/decals.glb' }],
+          decals: { index: 'decals/index.json' },
+        }),
+        files: [{ url: /decals\.glb/, slots: ['decal-print-outlet', 'decal-print-outlet'] }],
+      }),
+      textureIndex: null,
+      warn: (m) => lines.push(m),
+    });
+    expect(partialResult.ok).toBe(true);
+    expect(lines).toEqual(['materials: decal-print-outlet: not in the decal index; hidden']);
+    expect(partial.art!.materials.get('decal-print-outlet', 'probe').visible).toBe(false);
+    partial.dispose();
   });
 
   it('never fetches the bundle and renders the grey box when the page URL has ?art=0, even if MapDef.art is set', async () => {

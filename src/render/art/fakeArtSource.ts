@@ -1,21 +1,25 @@
 /**
  * A fake `ArtAssetSource` for tests: answers the loader from memory with a
  * small manifest, a scene `Group` of boxes named by material slot (with a
- * `uv1` set), `DataTexture`s for the atlas, the environment and the shared
- * sets, and a `probes.bin` generated from a coefficient function, so the
- * whole art path runs in vitest without WebGL or a network. URLs matching
- * `fail` reject; `notFound` ones reject with `HTTP 404`.
+ * `uv1` set), `DataTexture`s for the atlas, the environment, the shared sets
+ * and the decal textures, a decal index, and a `probes.bin` generated from a
+ * coefficient function, so the whole art path runs in vitest without WebGL
+ * or a network. Detail files (`files`) can be instanced. URLs matching `fail`
+ * reject; `notFound` ones reject with `HTTP 404`.
  */
 import {
   BoxGeometry,
   DataTexture,
   Group,
+  InstancedMesh,
+  Matrix4,
   Mesh,
   MeshStandardMaterial,
   type Object3D,
   type Texture,
 } from 'three';
 import type { Vec3 } from '../../sim/types';
+import { configureArtTexture, type TextureKind } from '../materials/ktx2';
 import type { ArtAssetSource, BytesCallback } from './loader';
 import { PROBE_FLOATS, probeByteLength, type GridDims } from './manifest';
 import { probePosition } from './probes';
@@ -64,10 +68,55 @@ export function fakeProbePosition(
   return probePosition(ix, iy, iz, probes);
 }
 
+/** A fake decal index (a valid `decals/index.json`) for two decal slots. */
+export function fakeDecalIndex(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    version: 1,
+    map: 'laundry-room',
+    decals: [
+      {
+        name: 'label-detergent',
+        material: 'decal-label-detergent',
+        file: 'label-detergent.ktx2',
+        kind: 'label',
+        size: { w: 0.124, h: 0.186 },
+        pixels: { w: 256, h: 512 },
+        roughness: 0.45,
+        bytes: 15068,
+      },
+      {
+        name: 'wear-scuffs',
+        material: 'decal-wear-scuffs',
+        file: 'wear-scuffs.ktx2',
+        kind: 'wear',
+        size: { w: 0.45, h: 0.1 },
+        pixels: { w: 512, h: 128 },
+        roughness: 0.7,
+        bytes: 22067,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+/** Slots per GLB for a scene with detail files (`decals/decals.glb`, `decals/scatter.glb`). */
+export interface FakeDetailFile {
+  /** Matches the GLB URL. */
+  url: RegExp;
+  /** One mesh per slot name. */
+  slots: string[];
+  /** Make every mesh an `InstancedMesh` of this many instances, spread along x. */
+  instances?: number;
+}
+
 export interface FakeArtSourceOptions {
   manifest?: Record<string, unknown>;
   /** Material slot names of the scene file (default three). */
   slots?: string[];
+  /** Other GLBs by URL (detail files); a GLB matching none gets `slots`. */
+  files?: FakeDetailFile[];
+  /** The decal index served for URLs matching `/index\.json/` (default `fakeDecalIndex()`). */
+  decalIndex?: Record<string, unknown>;
   /** URLs that reject with a generic error. */
   fail?: RegExp | null;
   /** URLs that reject with `HTTP 404`. */
@@ -147,7 +196,8 @@ export function fakeArtSource(options: FakeArtSourceOptions = {}): FakeArtSource
     },
     json(url, signal) {
       calls.push(url);
-      return settle(url, signal, () => JSON.parse(JSON.stringify(manifest)) as unknown);
+      const body = /index\.json/.test(url) ? (options.decalIndex ?? fakeDecalIndex()) : manifest;
+      return settle(url, signal, () => JSON.parse(JSON.stringify(body)) as unknown);
     },
     bytes(url, signal, onBytes?: BytesCallback) {
       calls.push(url);
@@ -163,12 +213,24 @@ export function fakeArtSource(options: FakeArtSourceOptions = {}): FakeArtSource
       return settle(url, signal, () => {
         const root = new Group();
         root.name = `fake:${url}`;
-        slots.forEach((slot, i) => {
+        const file = options.files?.find((f) => f.url.test(url));
+        (file?.slots ?? slots).forEach((slot, i) => {
           const geometry = new BoxGeometry(2, 2, 2);
           geometry.setAttribute('uv1', geometry.getAttribute('uv')!.clone());
-          const mesh = new Mesh(geometry, new MeshStandardMaterial({ name: slot }));
+          const material = new MeshStandardMaterial({ name: slot });
+          let mesh: Mesh;
+          if (file?.instances) {
+            const instanced = new InstancedMesh(geometry, material, file.instances);
+            for (let k = 0; k < file.instances; k++) {
+              instanced.setMatrixAt(k, new Matrix4().makeTranslation(k * 3 - 6, 1 + i, 2));
+            }
+            instanced.instanceMatrix.needsUpdate = true;
+            mesh = instanced;
+          } else {
+            mesh = new Mesh(geometry, material);
+            mesh.position.set(i * 4, 1, 0);
+          }
           mesh.name = `mesh:${slot}`;
-          mesh.position.set(i * 4, 1, 0);
           root.add(mesh);
         });
         scenes.push(root);
@@ -190,10 +252,11 @@ export function fakeArtSource(options: FakeArtSourceOptions = {}): FakeArtSource
       textures.push(t);
       return t;
     },
-    load(url: string) {
+    load(url: string, kind: TextureKind) {
       calls.push(url);
       return settle(url, undefined, () => {
         const t = texture(url);
+        configureArtTexture(t, kind, 1);
         textures.push(t);
         return t;
       });

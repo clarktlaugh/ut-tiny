@@ -171,7 +171,8 @@ const USER_DATA_KEY = 'utProbeLit';
 /** Bump when the GLSL changes so three.js does not reuse a stale program. */
 const CACHE_KEY = 'ut-probes-1';
 
-const PARS = /* glsl */ `
+/** Uniform declarations of the per-object probe, appended after `lights_pars_begin`. */
+export const PROBE_PARS = /* glsl */ `
 // ut-tiny per-object light probe (P72)
 uniform vec3 utSh[ 9 ];
 uniform float utShOn;
@@ -189,10 +190,7 @@ export function probeLitLightsChunk(chunk: string): string {
   if (!SCENE_PROBE_BLOCK.test(chunk)) {
     throw new Error('probes: lights_fragment_begin has no USE_LIGHT_PROBES block to replace');
   }
-  return chunk.replace(
-    SCENE_PROBE_BLOCK,
-    'irradiance += utShOn * getLightProbeIrradiance( utSh, geometryNormal );',
-  );
+  return chunk.replace(SCENE_PROBE_BLOCK, PROBE_IRRADIANCE_LINE);
 }
 
 /** Patch a compiled shader (the `onBeforeCompile` argument) for per-object SH. */
@@ -206,7 +204,7 @@ export function applyProbeHooks(
   shader.uniforms.utSh = uniforms.utSh;
   shader.uniforms.utShOn = uniforms.utShOn;
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>${PARS}`)
+    .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>${PROBE_PARS}`)
     .replace('#include <lights_fragment_begin>', probeLitLightsChunk(stock));
 }
 
@@ -231,6 +229,23 @@ export function probeUniformsOf(material: Material): ProbeUniforms | undefined {
 }
 
 /**
+ * Give a material its probe uniforms (found again by `probeUniformsOf`)
+ * without hooking its shader: for an extension that writes its own
+ * `lights_fragment_begin` (the detail files, `detail.ts`). Idempotent.
+ */
+export function installProbeUniforms(material: Material): ProbeUniforms {
+  const existing = probeUniformsOf(material);
+  if (existing) return existing;
+  const uniforms = createProbeUniforms();
+  (material.userData as Record<string, unknown>)[USER_DATA_KEY] = uniforms;
+  return uniforms;
+}
+
+/** The per-object probe term that replaces the scene probe block. */
+export const PROBE_IRRADIANCE_LINE =
+  'irradiance += utShOn * getLightProbeIrradiance( utSh, geometryNormal );';
+
+/**
  * Extend a `MeshStandardMaterial` (or physical) in place with the per-object
  * SH uniform, chaining any `onBeforeCompile` already on it (P65's detail
  * layer). Idempotent.
@@ -241,8 +256,7 @@ export function attachProbeLighting(
 ): ProbeUniforms {
   const existing = probeUniformsOf(material);
   if (existing) return existing;
-  const uniforms = createProbeUniforms();
-  (material.userData as Record<string, unknown>)[USER_DATA_KEY] = uniforms;
+  const uniforms = installProbeUniforms(material);
   const previous = material.onBeforeCompile;
   const previousKey = material.customProgramCacheKey.bind(material);
   material.onBeforeCompile = (shader, renderer) => {
