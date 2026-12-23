@@ -12,7 +12,7 @@
       "file": "lightmaps/atlas-0.ktx2",
       "encoding": "rgbm16",
       "range": 2.6414,
-      "size": 1024
+      "size": 2048
     }
   ],
   "probes": {
@@ -796,7 +796,7 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 6772206,
+    "bytes": 9499322,
     "triangles": 173447,
     "drawCalls": 94
   },
@@ -804,7 +804,7 @@
     "lightmap": "irradiance in three.js' lightMap convention (E; Cycles' diffuse pass × π); decode rgb × a × range, range = 16π / exposure",
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
-    "quality": "preview",
-    "texelsPerMeter": 85.2
+    "quality": "production",
+    "texelsPerMeter": 181.7
   }
 }

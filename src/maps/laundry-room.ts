@@ -859,6 +859,8 @@ export const LAUNDRY_ROOM: MapDef = {
   navLinks,
   cameras,
   ambience: { loops: ['dryer-tumble', 'washer-slosh', 'pipe-tick'], reverb: 'small-room' },
+  // Realistic art bundle (M5, P75): render-only; collision and nav stay on the brushes.
+  art: { manifest: '/maps/laundry/art.json' },
 };
 
 export default LAUNDRY_ROOM;

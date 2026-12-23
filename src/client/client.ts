@@ -38,6 +38,7 @@ import {
   type Scene,
 } from 'three';
 import { AudioSystem, ThreeAudioBackend, resumeOnGesture, type AudioBackend } from '../audio';
+import type { AmbienceOptions } from '../audio/ambience';
 import { SettingsStore, type QualityPreset } from '../app/settings';
 import { PlayerController } from '../controllers/player/playerController';
 import { attachPlayerInput, type PlayerInputBinding } from '../controllers/player/pointerLock';
@@ -86,6 +87,7 @@ import {
   findPawn,
   type CamStatus,
 } from './viewTarget';
+import { ambiencePlugin } from './plugins';
 import { cameraFov, defaultPixelRatio, wantsTouch } from './viewport';
 
 /** Rules for a free-play client: no limits, weapon stay, the §6 defaults otherwise. */
@@ -240,6 +242,12 @@ export interface ClientOptions {
   size?: () => { width: number; height: number };
   /** Audio backend, or false for none; defaults to a `ThreeAudioBackend`. */
   audio?: AudioBackend | false;
+  /**
+   * Map ambience (P73): true (default) mounts `ambiencePlugin` when the map
+   * has `ambience.loops`, false leaves it off, an object passes its options.
+   * Nothing plays without audio (`audio: false`).
+   */
+  ambience?: boolean | AmbienceOptions;
   viewTargetResolver?: ViewTargetResolver;
   viewTargetSettings?: Readonly<ViewTargetSettings>;
   window?: ClientWindow;
@@ -499,6 +507,9 @@ class ClientImpl implements Client {
 
     // Audio.
     this.audio = this.createAudio(options);
+
+    // Map ambience (P75): on by default when the map has loops and there is audio.
+    this.mountAmbience(options, map);
 
     // Art: behind the first frame so the grey box shows while the bundle streams in.
     this.artReady = this.startArt(options, map);
@@ -764,6 +775,12 @@ class ClientImpl implements Client {
         ? (this.renderer as ClientRenderer & ShadowMapOwner)
         : undefined;
     applyShadowPreset(this.view.scene, preset, owner);
+  }
+
+  private mountAmbience(options: ClientOptions, map: MapDef): void {
+    if (!this.audio || options.ambience === false || !map.ambience?.loops?.length) return;
+    const ambienceOptions = typeof options.ambience === 'object' ? options.ambience : {};
+    this.use(ambiencePlugin(this.audio, map, ambienceOptions));
   }
 
   private createAudio(options: ClientOptions): AudioSystem | null {

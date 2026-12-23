@@ -596,3 +596,75 @@ describe('client shell with art', () => {
     expect(artQuery('')).toBeUndefined();
   });
 });
+
+/** A backend with loop and reverb support, so the default ambience can be heard. */
+class LoopAudio extends FakeAudio {
+  loops: string[] = [];
+  stopped = 0;
+  reverbs: (number | null)[] = [];
+  playLoop(_b: number, cue: { sound: string }): VoiceHandle {
+    this.loops.push(cue.sound);
+    return { stop: () => void this.stopped++ };
+  }
+  setReverb(impulse: unknown, wet: number): void {
+    this.reverbs.push(impulse ? wet : null);
+  }
+}
+
+describe('client shell ambience (P75)', () => {
+  async function ambienceClient(
+    extra: { ambience?: boolean; audio?: false; map?: typeof LAUNDRY_ROOM } = {},
+  ) {
+    const audio = new LoopAudio();
+    const client = await createClient({
+      canvas: {} as HTMLCanvasElement,
+      seed: 3,
+      touch: false,
+      renderer: new FakeRenderer(),
+      audio: extra.audio ?? audio,
+      window: new FakeWindow() as unknown as ClientWindow,
+      settings: new SettingsStore(new MemoryStorage()),
+      scheduler: MANUAL,
+      pauseOnBlur: false,
+      ...(extra.ambience !== undefined ? { ambience: extra.ambience } : {}),
+      ...(extra.map ? { map: extra.map } : {}),
+    });
+    return { client, audio };
+  }
+
+  it('plays the map ambience by default once audio runs, and stops it on dispose', async () => {
+    const { client, audio } = await ambienceClient();
+    expect(audio.reverbs).toHaveLength(1);
+    expect(audio.reverbs[0]).toBeGreaterThan(0);
+    client.session.advance(1 / 60);
+    expect(audio.loops).toEqual([]);
+    await audio.resume();
+    client.session.advance(1 / 60);
+    expect([...audio.loops].sort()).toEqual(['ambDryerTumble', 'ambWasherSlosh']);
+    client.dispose();
+    expect(audio.stopped).toBe(2);
+    expect(audio.reverbs.at(-1)).toBeNull();
+  });
+
+  it('stays silent with ambience: false, without audio and on a map without loops', async () => {
+    const off = await ambienceClient({ ambience: false });
+    await off.audio.resume();
+    off.client.session.advance(1 / 60);
+    expect(off.audio.loops).toEqual([]);
+    expect(off.audio.reverbs).toEqual([]);
+    off.client.dispose();
+
+    const mute = await ambienceClient({ audio: false });
+    expect(mute.client.audio).toBeNull();
+    mute.client.dispose();
+
+    const quiet = await ambienceClient({
+      map: { ...LAUNDRY_ROOM, ambience: { ...LAUNDRY_ROOM.ambience, loops: [] } },
+    });
+    await quiet.audio.resume();
+    quiet.client.session.advance(1 / 60);
+    expect(quiet.audio.loops).toEqual([]);
+    expect(quiet.audio.reverbs).toEqual([]);
+    quiet.client.dispose();
+  });
+});
