@@ -3,8 +3,8 @@
   "generator": "tools/art/blender/detail (rooms/laundry_scene.py)",
   "decals": {
     "file": "decals.glb",
-    "bytes": 58768,
-    "triangles": 3126,
+    "bytes": 60204,
+    "triangles": 3110,
     "placed": [
       {
         "name": "label-detergent",
@@ -243,21 +243,8 @@
       {
         "name": "wear-fingerprints",
         "material": "decal-wear-fingerprints",
-        "target": "washer:top",
-        "object": "decal:wear-fingerprints:1",
-        "triangles": 40,
-        "center": {
-          "x": 27.0,
-          "y": 34.021,
-          "z": -40.4
-        },
-        "missedRays": 0
-      },
-      {
-        "name": "wear-fingerprints",
-        "material": "decal-wear-fingerprints",
         "target": "washer:lid",
-        "object": "decal:wear-fingerprints:2",
+        "object": "decal:wear-fingerprints:1",
         "triangles": 40,
         "center": {
           "x": 26.0,
@@ -269,12 +256,25 @@
       {
         "name": "wear-fingerprints",
         "material": "decal-wear-fingerprints",
+        "target": "washer:cabinet",
+        "object": "decal:wear-fingerprints:2",
+        "triangles": 24,
+        "center": {
+          "x": 27.5,
+          "y": 31.9,
+          "z": -20.019
+        },
+        "missedRays": 4
+      },
+      {
+        "name": "wear-fingerprints",
+        "material": "decal-wear-fingerprints",
         "target": "dryer:cabinet",
         "object": "decal:wear-fingerprints:3",
         "triangles": 40,
         "center": {
-          "x": 57.6,
-          "y": 17.0,
+          "x": 39.5,
+          "y": 26.5,
           "z": -20.041
         },
         "missedRays": 0
