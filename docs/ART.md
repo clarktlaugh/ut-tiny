@@ -891,7 +891,7 @@ triangle, with a few bytes of difference in `washer.glb`, `floor_fixtures.glb` a
 | Budget                 | Limit   | Laundry room                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
 | Bundle on disk         | ≤ 40 MB | 9.30 MB without `props/` and `room/` (`budget.bytes` 9 298 764)       |
-| Static draw calls      | ≤ 300   | 122: `scene.glb` 94, P74's decals 23, scatter 5                       |
+| Static draw calls      | ≤ 300   | 122 in the files; 111 drawn: decals merged per material at load (P92) |
 | Static triangles, low  | ≤ 400 k | 207 913: `scene.glb` 173 447, decals 3 110, instanced scatter 31 356  |
 | Static triangles, high | ≤ 1 M   | the same: one level of detail, so the low limit is the one that binds |
 
@@ -941,6 +941,43 @@ as P86's target of about 96 calls and 175 k triangles before P81 expected.
   texel. P87 fixed the test and re-baked (section 14, "Why one sample was not enough").
 - The scene demo renders once per frame; the client demos add the post chain's passes
   (`PostChain`), so their `renderer.info` resets several times per frame.
+
+### The whole frame (P92)
+
+§12's ≤ 300 draw calls and triangle limits count the **whole frame**, as the art tour's perf
+overlay reports it (`renderer.info` with `autoReset` off, reset once per frame): the main
+pass, the bulb's cube shadow map, GTAO's normal pass and the post chain's full-screen quads.
+P76 measured the overview at 355 calls on low and 748 on high; by P92 (after P86 and P88) it
+was 197 and 576. On high the scene was drawn twice (render pass and GTAO's normal pass), the
+bulb's six-face shadow map was redrawn on both, and every weapon pickup was 7 to 13 meshes,
+each a caster. P92 made three changes:
+
+- **Weapon pickups are one mesh** (`src/render/scene/flatModel.ts`): the world model's parts
+  merge into one geometry whose `color`, `utPbr` (roughness, metalness) and `utEmissive`
+  attributes carry each part's flat material, read back by `FlatPbrMaterial`, a
+  `MeshStandardMaterial` subclass (so the probe-lit clones keep the hook). Nine pickups go
+  from 78 draw calls per pass to 9.
+- **Static meshes merge per material at load** (`src/render/art/merge.ts`,
+  `mergeStaticMeshes`): `scene.glb` already has one mesh per slot; P74's 23 decals become 12.
+  `tests/art/budget.test.ts` runs the merge on the committed files and asserts 111 static
+  draws and the same triangles.
+- **GTAO's normal pass draws only what occludes** (`ScaledGTAOPass` in `postChain.ts`):
+  transparent meshes (decals, glass, water) and meshes flagged `userData.noAO` are skipped,
+  and the shadow map is not redrawn (the render pass drew it this frame).
+
+Statics cast no real-time shadow (baked), so the bulb's shadow map holds only dynamic
+casters (pickups, pawns, gibs). Production build, SwiftShader, art on, whole frame:
+
+| Stop        | low (Pixel 7 landscape) before → after | high (1280 × 720) before → after |
+| ----------- | -------------------------------------- | -------------------------------- |
+| overview    | 197 / 202 k → 138 / 202 k              | 576 / 421 k → 277 / 415 k        |
+| table       | 139 / 186 k → 98 / 185 k               | 428 / 381 k → 194 / 375 k        |
+| bulb-shadow | 119 / 186 k → 97 / 186 k               | 438 / 395 k → 213 / 390 k        |
+| machines    | 117 / 143 k → 102 / 142 k              | 406 / 299 k → 201 / 294 k        |
+| sink        | 71 / 88 k → 59 / 88 k                  | 296 / 187 k → 122 / 183 k        |
+
+Low has no shadows and no GTAO, so its frame is the main pass plus 16 post quads. On high the
+frame is shadow (9) + main pass + GTAO normal pass + 22 post quads.
 
 ### Smoke
 

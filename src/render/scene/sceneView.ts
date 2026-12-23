@@ -38,6 +38,7 @@ import {
   type ArtProgress,
 } from '../art/loader';
 import { applyDetailScene } from '../art/detail';
+import { mergeStaticMeshes } from '../art/merge';
 import { applyArtScene, lightmapDecode, skyCardColor } from '../art/lightmapped';
 import { ProbeLighting } from '../art/probes';
 import { ArtMaterialLibrary } from '../materials/artMaterialLibrary';
@@ -390,6 +391,9 @@ export class SceneView {
           envMap: bundle.envMap,
           chunks: ShaderChunk,
         });
+        // One draw call per material (P92): the decal file has a mesh per placed decal.
+        // The packer already writes `scene.glb` as one mesh per slot.
+        mergeStaticMeshes(root);
       } else {
         applyArtScene(root, {
           materialFor: (slot) => materials.get(slot),

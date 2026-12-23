@@ -19,6 +19,8 @@ import {
   Vector2,
   type Camera,
   type IUniform,
+  type Mesh,
+  type Object3D,
   type Scene,
   type WebGLRenderer,
 } from 'three';
@@ -172,6 +174,44 @@ class ScaledGTAOPass extends GTAOPass {
     this.scale = scale;
     this.setSize(...this.full);
   }
+
+  /**
+   * The G-buffer pass draws the scene a second time, so keep it to what
+   * occludes (P92, docs/DESIGN.md §12): transparent meshes (decals, glass,
+   * water) are skipped, as are meshes flagged `userData.noAO`, and the
+   * bulb's cube shadow map, already drawn by the render pass this frame, is
+   * not drawn again (`renderer.render` redraws it on every call otherwise).
+   */
+  override render(...args: Parameters<GTAOPass['render']>): void {
+    const renderer = args[0];
+    const hidden = this.hidden;
+    this.scene.traverseVisible((o) => {
+      if (skipsAO(o)) {
+        o.visible = false;
+        hidden.push(o);
+      }
+    });
+    const shadows = renderer.shadowMap.autoUpdate;
+    renderer.shadowMap.autoUpdate = false;
+    try {
+      super.render(...args);
+    } finally {
+      renderer.shadowMap.autoUpdate = shadows;
+      for (const o of hidden) o.visible = true;
+      hidden.length = 0;
+    }
+  }
+
+  private readonly hidden: Object3D[] = [];
+}
+
+/** True for a mesh GTAO's G-buffer leaves out: transparent, or flagged `userData.noAO`. */
+export function skipsAO(object: Object3D): boolean {
+  const mesh = object as Mesh;
+  if (!mesh.isMesh) return false;
+  if (mesh.userData.noAO === true) return true;
+  const m = mesh.material;
+  return Array.isArray(m) ? m.length > 0 && m.every((x) => x.transparent) : m.transparent;
 }
 
 /** Calls a draw function onto the frame in progress without swapping buffers. */

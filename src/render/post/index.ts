@@ -23,6 +23,7 @@ export {
   GTAO_PARAMS,
   PostChain,
   activePost,
+  skipsAO,
   type OverlayDraw,
   type PostChainOptions,
   type PostPipeline,

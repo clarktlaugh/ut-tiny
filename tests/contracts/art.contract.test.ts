@@ -407,7 +407,9 @@ describe('art bundle loader', () => {
     decalRoot.traverse((o) => {
       if (o instanceof Mesh) quads.push(o);
     });
-    expect(quads).toHaveLength(3);
+    // The two scuff quads share a material and merge into one mesh at load (P92).
+    expect(quads).toHaveLength(2);
+    expect(quads[1]!.userData.merged).toBe(2);
     const label = quads[0]!.material as MeshStandardMaterial;
     expect(isDecalMaterial(label)).toBe(true);
     expect(label.map?.name).toBe('/maps/laundry/decals/label-detergent.ktx2');
@@ -427,7 +429,6 @@ describe('art bundle loader', () => {
     expect(staticUniformsOf(label)).toBeUndefined();
     const scuffs = quads[1]!.material as MeshStandardMaterial;
     expect(scuffs.roughness).toBe(0.7);
-    expect(quads[2]!.material).toBe(scuffs); // one material per slot
     for (const quad of quads) {
       expect(quad.castShadow).toBe(false);
       expect(quad.receiveShadow).toBe(true);

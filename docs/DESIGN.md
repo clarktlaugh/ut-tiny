@@ -580,6 +580,7 @@ interface Transport {
 - Target: 60 fps at 1080p on a 2020-era integrated GPU; 120 fps on discrete.
 - Phones (sign-off demos, §18.8): 30 fps or better on a recent iPhone or mid-range Android in landscape. Touch devices start on the low quality preset with render scale capped at 1.0 and device pixel ratio capped at 2.
 - Scene: ≤ 1 M triangles visible on the high preset (≤ 400 k on low via LODs), ≤ 300 draw calls (instancing for repeated props like clothespins, crumbs, popcorn, screws; merged static geometry per material), exactly one real-time shadow-casting light per map, everything else baked.
+- The draw-call and triangle limits count the whole frame, as `renderer.info` reports it with `autoReset` off and one reset per frame (the art tour's perf overlay): shadow maps, GTAO's normal pass and the post chain's full-screen quads included (P92).
 - Textures: ≤ 512 MB of GPU texture memory per map at high (KTX2 keeps most of it compressed on the GPU), ≤ 192 MB at low; 4 k lightmap atlases, 2 k material textures, 1 k detail maps.
 - Sim: 60 Hz tick must stay under 2 ms with 8 pawns and 50 projectiles; measured in a Vitest benchmark.
 - Pools for projectiles, particles, decals, and audio sources; no per-frame allocation in the hot path.
