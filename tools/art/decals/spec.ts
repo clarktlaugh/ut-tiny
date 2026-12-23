@@ -218,6 +218,16 @@ function sheetsPrint(w: number, h: number, px: { w: number; h: number }): string
   return doc(w, h, px, parts.join('\n'));
 }
 
+/** `n` ticks from 150° to 30° over the top of a dial at (cx, cy). */
+function dialTicks(cx: number, cy: number, r: number, n: number, ink: string): string[] {
+  return Array.from({ length: n }, (_, i) => {
+    const a = ((210 + (i / (n - 1)) * 120) * Math.PI) / 180;
+    const [x0, y0] = [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+    const [x1, y1] = [cx + Math.cos(a) * (r + 3), cy + Math.sin(a) * (r + 3)];
+    return `<line x1="${r2(x0)}" y1="${r2(y0)}" x2="${r2(x1)}" y2="${r2(y1)}" stroke="${ink}" stroke-width="0.8"/>`;
+  });
+}
+
 /** Dial ticks and labels around (cx, cy). */
 function dialRing(
   cx: number,
@@ -227,25 +237,15 @@ function dialRing(
   size: number,
   ink: string,
 ): string {
-  const out: string[] = [];
   const n = labels.length;
-  for (let i = 0; i < n; i++) {
-    // From 150° to 30° over the top (screen angles, y down).
-    const a = ((210 + (i / (n - 1)) * 120) * Math.PI) / 180;
-    const x0 = cx + Math.cos(a) * r;
-    const y0 = cy + Math.sin(a) * r;
-    const x1 = cx + Math.cos(a) * (r + 2.2);
-    const y1 = cy + Math.sin(a) * (r + 2.2);
-    out.push(
-      `<line x1="${r2(x0)}" y1="${r2(y0)}" x2="${r2(x1)}" y2="${r2(y1)}" stroke="${ink}" stroke-width="0.5"/>`,
-    );
-  }
+  const out = dialTicks(cx, cy, r, n, ink);
   // Labels in a row above the dial (they would be on an arc on a real panel; at 4 mm a row reads).
   labels.forEach((s, i) => {
     const x = cx + (i - (n - 1) / 2) * (r * 1.05);
     out.push(
-      text(x, cy - r - 3.2 - (i % 2) * 2.2, s, {
+      text(x, cy - r - 3.2 - (i % 2) * (size * 0.95), s, {
         size,
+        weight: 700,
         anchor: 'middle',
         fill: ink,
         family: FONT_CONDENSED,
@@ -255,22 +255,29 @@ function dialRing(
   return out.join('\n');
 }
 
+// Panel ink (P91): near-black bold print, sized to read from the `machines` stop (about 1.5 m
+// real) as on a real fascia; the hairlines, ticks and dot rings keep it from looking flat at 0.5 m.
+const PANEL_INK = '#1c2026';
+const PANEL_RULE = '#6b737c';
+const PANEL_RED = '#b3161c';
+
 function washerPanel(w: number, h: number, px: { w: number; h: number }): string {
   // Origin at the console face centre: x in [-w/2, w/2] mm, the knobs on the centre line.
-  const ink = '#3a3f46';
+  const ink = PANEL_INK;
   const cx = (x: number): number => w / 2 + x * 1000;
   const cy = h / 2;
   const parts = [
     // Hairlines framing the recessed band (25 mm above and below the centre line).
-    rect(4, cy - 27, w - 8, 0.35, '#9097a0'),
-    rect(4, cy + 26.6, w - 8, 0.35, '#9097a0'),
+    // The top rule stops short of the programme dial, whose labels stand above the band.
+    rect(4, cy - 27, cx(0.09) - 4, 0.7, PANEL_RULE),
+    rect(4, cy + 26.3, w - 8, 0.7, PANEL_RULE),
     ...[
       ['SOIL', -0.2],
       ['TEMP', -0.14],
       ['RINSE', -0.08],
     ].map(([s, x]) =>
-      text(cx(x as number), cy - 15, s as string, {
-        size: 4.2,
+      text(cx(x as number), cy - 14, s as string, {
+        size: 8,
         weight: 700,
         anchor: 'middle',
         fill: ink,
@@ -283,16 +290,24 @@ function washerPanel(w: number, h: number, px: { w: number; h: number }): string
         11,
         11,
         'none',
-        `stroke="${ink}" stroke-width="0.4" stroke-dasharray="0.6 2.2"`,
+        `stroke="${ink}" stroke-width="0.7" stroke-dasharray="0.9 2.1"`,
       ),
     ),
-    dialRing(cx(0.18), cy, 22, ['QUICK', 'NORMAL', 'HEAVY', 'BULKY', 'DELICATE', 'SPIN'], 3.0, ink),
-    text(cx(0.05), cy - 18, 'START', { size: 3.6, weight: 700, anchor: 'middle', fill: '#a3262a' }),
-    text(cx(-0.255), cy + 4, 'Q', { size: 9, weight: 700, anchor: 'middle', fill: '#6d747c' }),
-    text(cx(-0.255), cy + 14, 'QUELLVANE', {
-      size: 2.4,
+    dialRing(cx(0.18), cy, 22, ['QUICK', 'NORMAL', 'HEAVY', 'BULKY', 'DELICATE', 'SPIN'], 5, ink),
+    rect(cx(0.05) - 17, cy - 24, 34, 12, PANEL_RED, { rx: 3 }),
+    text(cx(0.05), cy - 15.6, 'START', {
+      size: 7,
+      weight: 700,
       anchor: 'middle',
-      fill: '#6d747c',
+      fill: '#ffffff',
+      spacing: 0.4,
+    }),
+    text(cx(-0.255), cy + 4, 'Q', { size: 11, weight: 700, anchor: 'middle', fill: '#4a5058' }),
+    text(cx(-0.255), cy + 14, 'QUELLVANE', {
+      size: 3,
+      weight: 700,
+      anchor: 'middle',
+      fill: '#4a5058',
       spacing: 0.3,
     }),
   ];
@@ -301,7 +316,7 @@ function washerPanel(w: number, h: number, px: { w: number; h: number }): string
 
 function dryerPanel(w: number, h: number, px: { w: number; h: number }): string {
   // Knobs on the centre line; the door bezel covers the lower half, so labels go above.
-  const ink = '#3a3f46';
+  const ink = PANEL_INK;
   const cx = (x: number): number => w / 2 + x * 1000;
   const cy = h / 2;
   const parts = [
@@ -311,8 +326,8 @@ function dryerPanel(w: number, h: number, px: { w: number; h: number }): string 
       ['AIR', -0.12],
       ['SIGNAL', -0.08],
     ].map(([s, x]) =>
-      text(cx(x as number), cy - 9, s as string, {
-        size: 3.2,
+      text(cx(x as number), cy - 10, s as string, {
+        size: 7,
         weight: 700,
         anchor: 'middle',
         fill: ink,
@@ -320,16 +335,37 @@ function dryerPanel(w: number, h: number, px: { w: number; h: number }): string 
       }),
     ),
     ...[-0.2, -0.16, -0.12, -0.08].map((x) =>
-      ellipse(cx(x), cy, 8, 8, 'none', `stroke="${ink}" stroke-width="0.35"`),
+      ellipse(cx(x), cy, 8, 8, 'none', `stroke="${ink}" stroke-width="0.7"`),
     ),
-    rect(cx(-0.225), cy - 20, 0.35, 16, '#9097a0'),
-    text(cx(0.05), cy - 9, 'PUSH TO START', {
-      size: 2.8,
+    rect(cx(-0.225), cy - 22, 0.7, 30, PANEL_RULE),
+    rect(cx(-0.025), cy - 22, 0.7, 30, PANEL_RULE),
+    // A printed red start button: white on red reads on the grey display inset behind it.
+    rect(cx(0.05) - 17, cy - 13, 34, 12, PANEL_RED, { rx: 3 }),
+    text(cx(0.05), cy - 4.6, 'START', {
+      size: 7,
       weight: 700,
       anchor: 'middle',
-      fill: '#a3262a',
+      fill: '#ffffff',
+      spacing: 0.4,
     }),
-    dialRing(cx(0.2), cy, 21, ['COTTON', 'PERM', 'DELICATE', 'FLUFF'], 2.8, ink),
+    // The cabinet's lip hides the band's top 15 mm, so the dial's cycles flank it instead of
+    // standing on an arc above it.
+    ...[
+      ['COTTON', -1, -6],
+      ['DELICATE', -1, 3],
+      ['PERM', 1, -6],
+      ['FLUFF', 1, 3],
+    ].flatMap(([s, side, dy]) => [
+      // A tick on the dial's rim pointing at its label.
+      `<line x1="${r2(cx(0.2) + (side as number) * 21)}" y1="${r2(cy + (dy as number) - 1.8)}" x2="${r2(cx(0.2) + (side as number) * 24)}" y2="${r2(cy + (dy as number) - 1.8)}" stroke="${ink}" stroke-width="0.8"/>`,
+      text(cx(0.2) + (side as number) * 26, cy + (dy as number), s as string, {
+        size: 5,
+        weight: 700,
+        anchor: (side as number) < 0 ? 'end' : 'start',
+        fill: ink,
+        family: FONT_CONDENSED,
+      }),
+    ]),
   ];
   return doc(w, h, px, parts.join('\n'));
 }
@@ -338,18 +374,22 @@ function badge(w: number, h: number, px: { w: number; h: number }): string {
   const parts = [
     `<defs><linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="#f4f6f8"/><stop offset="0.45" stop-color="#a9b0b8"/>
-      <stop offset="0.55" stop-color="#7b838c"/><stop offset="1" stop-color="#d9dde2"/></linearGradient></defs>`,
+      <stop offset="0.55" stop-color="#7b838c"/><stop offset="1" stop-color="#d9dde2"/></linearGradient>
+      <linearGradient id="letter" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.5" stop-color="#e3e7eb"/>
+      <stop offset="1" stop-color="#c4cad1"/></linearGradient></defs>`,
     rect(0.3, 0.3, w - 0.6, h - 0.6, 'url(#chrome)', {
       rx: h * 0.25,
       stroke: '#5c636b',
       strokeWidth: 0.5,
     }),
-    rect(1.6, 1.6, w - 3.2, h - 3.2, '#22272d', { rx: h * 0.2 }),
-    text(w / 2, h * 0.68, 'QUELLVANE', {
-      size: h * 0.48,
+    rect(1.6, 1.6, w - 3.2, h - 3.2, '#111418', { rx: h * 0.2 }),
+    // Bright letters on the black plate (P91): the chrome ramp's dark middle vanished at 1.5 m.
+    text(w / 2, h * 0.7, 'QUELLVANE', {
+      size: h * 0.54,
       weight: 700,
       anchor: 'middle',
-      fill: 'url(#chrome)',
+      fill: 'url(#letter)',
       spacing: h * 0.08,
     }),
   ];
@@ -496,7 +536,7 @@ function fingerprints(w: number, h: number, px: { w: number; h: number }): strin
     h,
     px,
     `<defs>${grungeFilter('g', 71, 0.35, 0.25, 0.25)}</defs>
-<g filter="url(#g)" opacity="0.7">
+<g filter="url(#g)" opacity="0.5">
   ${print(w * 0.28, h * 0.6, 6.5, 8.5, -18)}
   ${print(w * 0.5, h * 0.38, 7, 9, -4)}
   ${print(w * 0.72, h * 0.45, 6.5, 8.5, 10)}
@@ -645,9 +685,11 @@ export const DECALS: DecalSpec[] = [
     svg: fingerprints,
     placements: [
       { target: 'washer:top', face: '+y', at: [13.5, 34, -40.6], rotate: 12 },
-      { target: 'washer:top', face: '+y', at: [27, 34, -40.4], rotate: -20 },
       { target: 'washer:lid', face: '+z', at: [26, 41.5, -42.5], rotate: 180 },
-      { target: 'dryer:cabinet', face: '+z', at: [57.6, 17, -19.9], rotate: 80 },
+      // P91: a few prints where hands go (the lid and the lip under it, the dryer front beside the
+      // badge), not a cabinet-wide texture; the dryer one moved up from knee height.
+      { target: 'washer:cabinet', face: '+z', at: [27.5, 31.9, -19.9], rotate: 175, scale: 0.8 },
+      { target: 'dryer:cabinet', face: '+z', at: [39.5, 26.5, -19.9], rotate: 80 },
       { target: 'dryer:top', face: '+y', at: [47.5, 34, -23.2], rotate: -8 },
     ],
   },

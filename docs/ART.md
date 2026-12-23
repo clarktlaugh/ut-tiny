@@ -560,6 +560,12 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    gain that lifts most texels past 1 flattens the scan to the bare tint, which reads as a flat,
    burnt-out surface under the bulb (P90: Fabric087's mean luminance is 0.45, and the towel's
    gain of 3.2 clipped all of it). Aim the scan's 95th percentile luminance × gain below 1.
+   The exception is a surface that should be flat: appliance enamel (P91) clips on purpose.
+   `PaintedMetal004`'s paint sits at 0.21 and its chips at 0.45 to 0.57. At gain 4 the chips
+   showed as grey smears across the cabinets, so gain 6 lifts the 1st percentile past the clip.
+   Every texel becomes the cool white tint `0xf4f6fa`, and only the scan's normal map keeps a
+   trace of wear. Discrete wear (fingerprints at the lid, its lip and the dryer front) comes
+   from the P74 decals, not the scan.
 8. **A per-id set** (`MATERIAL_SETS`, P90) when one id needs a different scan from its family:
    `fabric-towel` draws `fabric-020` (ambientCG Fabric020, terry loops, `tileMeters` 0.15, so a
    loop column is about 1.5 mm real and 6 cm in game) with its own `detail/towel` pair, while
@@ -884,9 +890,9 @@ triangle, with a few bytes of difference in `washer.glb`, `floor_fixtures.glb` a
 
 | Budget                 | Limit   | Laundry room                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
-| Bundle on disk         | ≤ 40 MB | 9.29 MB without `props/` and `room/` (`budget.bytes` 9 286 185)       |
+| Bundle on disk         | ≤ 40 MB | 9.30 MB without `props/` and `room/` (`budget.bytes` 9 298 764)       |
 | Static draw calls      | ≤ 300   | 122: `scene.glb` 94, P74's decals 23, scatter 5                       |
-| Static triangles, low  | ≤ 400 k | 207 929: `scene.glb` 173 447, decals 3 126, instanced scatter 31 356  |
+| Static triangles, low  | ≤ 400 k | 207 913: `scene.glb` 173 447, decals 3 110, instanced scatter 31 356  |
 | Static triangles, high | ≤ 1 M   | the same: one level of detail, so the low limit is the one that binds |
 
 Since P81 the packer lists the decal and scatter GLBs as scene files and counts them in
