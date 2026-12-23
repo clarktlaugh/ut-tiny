@@ -3,9 +3,11 @@
 How a grey-box map becomes a realistic room, and the conventions every packet in the chain
 codes against. Design: `docs/DESIGN.md` §7 (art direction), §8.3 (realistic look pipeline,
 asset pipeline), §12 (performance budget), §17 (routing). Contracts: `MapDef.art` in
-`src/sim/types.ts` and the manifest in `src/render/art/manifest.ts` (P62). Later M5 packets
-add their own sections here (P65 materials, P66 props, P69 the room, P70 the bake, P75 the
-measured numbers); P77 makes it one coherent document.
+`src/sim/types.ts` and the manifest in `src/render/art/manifest.ts`.
+
+Sections 1–10 are the conventions (rules, workflow, units, material ids, layout, budgets,
+manifest, lighting, toolchain, decisions); 11–14 are the patterns per stage (props, materials,
+rooms, the bake); 15 is the integration and the measured budgets.
 
 ## 1. The rules
 
