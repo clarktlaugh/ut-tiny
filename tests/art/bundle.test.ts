@@ -7,11 +7,13 @@
  * chain, an RGBA16F equirectangular environment), and the bundle without the `props/` and
  * `room/` sources must fit the 40 MB budget. `scene.glb` carries every static mesh in game
  * meters inside the room, one draw call per material id, with the atlas UVs in `TEXCOORD_1`.
+ * P81 adds the two detail files (P74's decals and scatter) and the decal index to the bundle.
  */
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { LAUNDRY_ROOM } from '../../src/maps/laundry-room';
+import { parseDecalIndex, resolveDecals } from '../../src/render/art/decals';
 import {
   ART_BUDGET,
   PROBE_FLOATS,
@@ -73,9 +75,18 @@ describe('laundry art bundle', () => {
     expect(manifest.map).toBe(LAUNDRY_ROOM.name);
     expect(manifest.hideBrushes).toBe(true);
     expect(manifest.exposure).toBeGreaterThan(0);
-    expect(manifest.scene).toHaveLength(1);
+    // scene.glb is the lightmapped statics; P81's two detail files (P74's decals and scatter)
+    // carry no lightmap and are probe-lit.
+    expect(manifest.scene.map((s) => s.file)).toEqual([
+      'scene.glb',
+      'decals/decals.glb',
+      'decals/scatter.glb',
+    ]);
     expect(manifest.scene[0]?.lightmap).toBe(0);
+    expect(manifest.scene[1]?.lightmap).toBeUndefined();
+    expect(manifest.scene[2]?.lightmap).toBeUndefined();
     expect(manifest.lightmaps).toHaveLength(1);
+    expect(manifest.decals).toEqual({ index: 'decals/index.json' });
   });
 
   it('references files that exist', () => {
@@ -84,8 +95,34 @@ describe('laundry art bundle', () => {
       ...manifest.lightmaps.map((l) => l.file),
       manifest.probes.file,
       manifest.environment.file,
+      manifest.decals!.index,
     ];
     for (const f of files) expect(existsSync(fileOf(f)), f).toBe(true);
+    // The decal index names a KTX2 next to it for every decal slot of decals.glb.
+    const indexUrl = resolveArtUrl(MANIFEST_URL, manifest.decals!.index);
+    const index = parseDecalIndex(JSON.parse(readFileSync(fileOf(manifest.decals!.index), 'utf8')));
+    const decals = resolveDecals(indexUrl, index);
+    for (const d of decals.byMaterial.values()) {
+      expect(existsSync(`${ROOT}public${d.url}`), d.url).toBe(true);
+    }
+  });
+
+  it('names a decal in the index for every decal-* slot, and a shared set for every scatter slot', async () => {
+    const index = parseDecalIndex(JSON.parse(readFileSync(fileOf(manifest.decals!.index), 'utf8')));
+    const slots = new Set(index.decals.map((d) => d.material));
+    const decalsGlb = await readGlb(fileOf(manifest.scene[1]!.file));
+    expect(decalsGlb.materials.length).toBeGreaterThan(10);
+    for (const id of decalsGlb.materials) {
+      expect(isMaterialId(id), id).toBe(true);
+      expect(slots.has(id), `${id} in the decal index`).toBe(true);
+      expect(manifest.materials[id], `${id} is not a shared-set material`).toBeUndefined();
+    }
+    const scatterGlb = await readGlb(fileOf(manifest.scene[2]!.file));
+    for (const id of scatterGlb.materials) {
+      const ref = manifest.materials[id];
+      expect(ref, `manifest.materials["${id}"]`).toBeDefined();
+      expect(existsSync(`${ROOT}public/maps/shared/textures/${ref!.set}`), ref!.set).toBe(true);
+    }
   });
 
   it('stays within the 40 MB bundle budget, sources excluded', () => {
@@ -159,7 +196,15 @@ describe('laundry art bundle', () => {
 
   it('has one draw call per material id, in game meters, inside the room', async () => {
     const glb = await readGlb(fileOf(manifest.scene[0]!.file));
-    expect(glb.triangles).toBe(manifest.budget.triangles);
+    // The budget counts every scene file: the statics, the decal quads and the scatter with
+    // its triangles multiplied by the instance count of each kind.
+    const detail = JSON.parse(readFileSync(`${DIR}/decals/detail.json`, 'utf8')) as {
+      decals: { triangles: number; placed: unknown[] };
+      scatter: { triangles: number; kinds: Record<string, unknown> };
+    };
+    expect(glb.triangles + detail.decals.triangles + detail.scatter.triangles).toBe(
+      manifest.budget.triangles,
+    );
     expect(glb.triangles).toBeGreaterThan(100_000);
     const root = glb.document.getRoot();
     let draws = 0;
@@ -190,7 +235,9 @@ describe('laundry art bundle', () => {
         }
       }
     }
-    expect(draws).toBe(manifest.budget.drawCalls);
+    expect(draws + detail.decals.placed.length + Object.keys(detail.scatter.kinds).length).toBe(
+      manifest.budget.drawCalls,
+    );
     expect(draws).toBe(glb.materials.length);
     // The shell is 120 × 96 × 100 game meters (walls at x ±60, z ±50); a few fixtures sit
     // in or just beyond the slabs (the vent hood outside the back wall).

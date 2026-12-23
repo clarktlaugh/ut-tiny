@@ -6,7 +6,8 @@
  * Starts a Vite dev server and headless Chromium (SwiftShader, like CI), loads
  * `/demos/scene.html?art=1` at each of the laundry room's six cameras (the
  * poses of P69's reference stills in `docs/art/laundry/`) plus a probe-lighting
- * still with one pawn on the dryer top and one in the drum, and a phone shot;
+ * still with one pawn on the dryer top and one in the drum, P81's decal and
+ * scatter close-ups (0.5 m and 20 m), and a phone shot;
  * waits for `body[data-ready="1"]` (which the demo sets only after the art
  * finished), writes a JPEG per shot and `report.json`. It fails on any page or
  * console error, when the art did not load, or when a static material did
@@ -64,6 +65,52 @@ const SHOTS: readonly Shot[] = [
     device: 'desktop',
     name: 'probes-drum',
     query: `art=1&pawns=${PROBE_PAWNS}&pose=47,10,-16,48,7,-32`,
+    art: 'on',
+  },
+  // P81 decals and scatter: the detergent label and the left-wall scuffs straight on at
+  // 0.5 m and 20 m (polygon offset: no z-fighting at either), the washer console print
+  // with its fingerprints, the detergent granules on the shelf, and lint and dust by
+  // the dryer (probe-lit per instance, in their tints).
+  {
+    device: 'desktop',
+    name: 'decal-label-0.5m',
+    query: 'art=1&pose=-20,77.5,-42.48,-20,77.5,-43',
+    art: 'on',
+  },
+  {
+    device: 'desktop',
+    name: 'decal-label-20m',
+    query: 'art=1&pose=-20,77.5,-23,-20,77.5,-43',
+    art: 'on',
+  },
+  {
+    device: 'desktop',
+    name: 'decal-scuffs-0.5m',
+    query: 'art=1&pose=-59.48,5.6,-38,-60,5.6,-38',
+    art: 'on',
+  },
+  {
+    device: 'desktop',
+    name: 'decal-scuffs-20m',
+    query: 'art=1&pose=-40,5.6,-38,-60,5.6,-38',
+    art: 'on',
+  },
+  {
+    device: 'desktop',
+    name: 'decal-console',
+    query: 'art=1&pose=22,38,-35,20,35.5,-42.6',
+    art: 'on',
+  },
+  {
+    device: 'desktop',
+    name: 'scatter-shelf',
+    query: 'art=1&pose=-19,75,-35.5,-19.5,72,-41.5',
+    art: 'on',
+  },
+  {
+    device: 'desktop',
+    name: 'scatter-floor',
+    query: 'art=1&pose=44,4,-6,50,0.3,-15',
     art: 'on',
   },
   { device: 'phone', name: 'overview', query: 'art=1&camera=overview&perf=1', art: 'on' },

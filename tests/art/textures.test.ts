@@ -51,6 +51,8 @@ describe('shared CC0 textures', () => {
 
   it('has a set and detail maps for every family', () => {
     for (const family of artFamilies()) {
+      // `decal` (P81) is textured per decal from the map's decal index, never from a shared set.
+      if (family === 'decal') continue;
       const set = index.families[family] as string;
       expect(set, `family ${family} has no set`).toBeDefined();
       expect(index.sets[set], `set ${set}`).toBeDefined();
