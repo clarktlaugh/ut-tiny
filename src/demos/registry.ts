@@ -33,6 +33,23 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'laundry-art-tour',
+    title: 'Laundry art tour',
+    milestone: 'M5',
+    status: 'signoff',
+    packet: 'P76',
+    updated: '2026-12-23',
+    whatToCheck:
+      'The realistic laundry room on a guided tour: six cameras and six close-ups, materials at 0.5 m in Macro mode, the lighting, the ambience and the frame rate on the phone.',
+    checklist: [
+      'Next and Back through the twelve stops: the room reads as a real laundry room seen by someone 4.5 cm tall; appliance enamel, vinyl floor, painted drywall, fabric and plastic all look like their materials from 5 m.',
+      'Macro (M) at any stop locks the camera 0.5 m from the surface under the crosshair: weave, grain, brushed metal and dust still show; no blurry texels. Detail off in Options shows the macro texture alone.',
+      'Lighting: one hard-shadow bulb overhead, a cool daylight slit on the shelf, a dim dryer drum you can still see into, soft bounce under the table. Grey box in Options reloads the brushes for comparison.',
+      'Frame rate with the Perf overlay: low on the phone stays playable; high on desktop keeps bloom and AO without stutter. Switch presets live in Options.',
+      'Ambience: dryer hum and washer slosh positioned at the machines, the odd pipe tick by the sink; Free walk (G) roams from the current camera with the full movement set.',
+    ],
+  },
+  {
     slug: 'materials',
     title: 'Materials',
     milestone: 'M5',

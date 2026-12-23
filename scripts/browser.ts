@@ -6,12 +6,30 @@
  * through PLAYWRIGHT_BROWSERS_PATH, or fetched with
  * `npx --prefix scripts playwright-core install chromium`.
  */
+import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { createServer, type ViteDevServer } from 'vite';
 
 export const DEMO_PATH = '/src/render/scene/demo.html';
+
+/** Page of a hub demo by its registry slug (`demos/<slug>.html`). */
+export function demoPath(slug: string): string {
+  return `/demos/${slug}.html`;
+}
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
+
+/**
+ * A Chromium other than Playwright's own download: `$CHROMIUM`, else the
+ * pre-installed `/opt/pw-browsers/chromium` of the cloud sessions when it
+ * exists. CI installs the pinned one and sets neither.
+ */
+export function chromiumPath(): string | undefined {
+  const env = process.env.CHROMIUM;
+  if (env) return env;
+  const preinstalled = '/opt/pw-browsers/chromium';
+  return existsSync(preinstalled) ? preinstalled : undefined;
+}
 
 /** Software WebGL so headless runners without a GPU can render. */
 const CHROMIUM_ARGS = [
@@ -42,7 +60,11 @@ export async function startHarness(): Promise<Harness> {
   }
   let browser: Browser;
   try {
-    browser = await chromium.launch({ headless: true, args: CHROMIUM_ARGS });
+    browser = await chromium.launch({
+      headless: true,
+      args: CHROMIUM_ARGS,
+      ...(chromiumPath() ? { executablePath: chromiumPath()! } : {}),
+    });
   } catch (err) {
     await server.close();
     throw err;

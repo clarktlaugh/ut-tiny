@@ -1,0 +1,115 @@
+/* Laundry art tour (P76): caption bar and small additions over the walkabout's styles. */
+.lat-caption {
+  position: fixed;
+  z-index: 15;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  width: min(640px, 92vw);
+  padding: 8px 12px;
+  box-sizing: border-box;
+  border-radius: 8px;
+  background: var(--ds-panel);
+  color: var(--ds-ink);
+  font: 13px/1.35 var(--ds-font);
+  pointer-events: none;
+}
+
+/* The touch controls own the bottom of the screen: move the caption up and shrink it. */
+.demo-touch .lat-caption {
+  bottom: auto;
+  top: calc(80px + env(safe-area-inset-top, 0px));
+  width: min(420px, 60vw);
+  font-size: 12px;
+}
+
+.lat-caption-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  margin-bottom: 2px;
+}
+
+.lat-caption-index {
+  font: 600 12px/1 var(--ds-mono);
+  color: var(--ds-accent);
+}
+
+.lat-caption-title {
+  font-weight: 600;
+}
+
+.lat-caption-mode {
+  margin-left: auto;
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ds-dim);
+}
+
+.lat-caption[data-mode='macro'] .lat-caption-mode,
+.lat-caption[data-mode='free'] .lat-caption-mode {
+  color: var(--ds-accent);
+}
+
+.lat-caption-text {
+  color: var(--ds-ink);
+}
+
+.lat-caption-surface {
+  margin-top: 3px;
+  font: 11px/1.4 var(--ds-mono);
+  color: var(--ds-dim);
+}
+
+.lat-caption-surface[hidden] {
+  display: none;
+}
+
+.lat-bar .lw-btn.lw-on {
+  background: var(--ds-accent);
+  color: var(--ds-accent-ink);
+  font-weight: 600;
+}
+
+.lat-row .lw-presets {
+  margin-top: 6px;
+}
+
+.lat-crosshair {
+  position: fixed;
+  z-index: 14;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  pointer-events: none;
+  opacity: 0.8;
+}
+
+.lat-crosshair::before,
+.lat-crosshair::after {
+  content: '';
+  position: absolute;
+  background: #fff;
+  box-shadow: 0 0 2px rgb(0 0 0 / 80%);
+}
+
+.lat-crosshair::before {
+  left: 6px;
+  top: 0;
+  width: 2px;
+  height: 14px;
+}
+
+.lat-crosshair::after {
+  left: 0;
+  top: 6px;
+  width: 14px;
+  height: 2px;
+}
+
+.lat-crosshair[hidden] {
+  display: none;
+}
