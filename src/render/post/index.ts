@@ -19,6 +19,7 @@ export {
 } from './presets';
 export {
   BLOOM_PARAMS,
+  ExposedBloomPass,
   GTAO_PARAMS,
   PostChain,
   activePost,
@@ -26,5 +27,6 @@ export {
   type PostChainOptions,
   type PostPipeline,
 } from './postChain';
+export { ExposedHighPassShader, bloomSource, type BloomFilterParams } from './bloomShader';
 export { GradeShader } from './gradeShader';
 export { applyShadowPreset, type ShadowMapOwner } from './shadows';

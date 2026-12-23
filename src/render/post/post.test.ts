@@ -8,7 +8,11 @@ import {
 } from 'three';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
+  BLOOM_PARAMS,
   DEFAULT_EXPOSURE,
+  ExposedBloomPass,
+  ExposedHighPassShader,
+  bloomSource,
   POST_PRESETS,
   PostChain,
   activePost,
@@ -97,6 +101,51 @@ describe('applyShadowPreset', () => {
     applyShadowPreset(scene, POST_PRESETS.high, renderer);
     expect(sun.shadow.mapSize.x).toBe(2048);
     expect(renderer.shadowMap.enabled).toBe(true);
+  });
+});
+
+describe('bloom bright pass (P88)', () => {
+  const lum = ([r, g, b]: readonly number[]): number => 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  const grey = (v: number): [number, number, number] => [v, v, v];
+
+  it('leaves everything under the exposed threshold alone, at any exposure', () => {
+    // Lit drywall in the laundry room: 0.05 in the buffer is about 1 × white at exposure 19.
+    expect(bloomSource(grey(0.05), 19.03, BLOOM_PARAMS)).toEqual([0, 0, 0]);
+    expect(bloomSource(grey(1.5), 1.1, BLOOM_PARAMS)).toEqual([0, 0, 0]);
+    expect(bloomSource([0, 0, 0], 19.03, BLOOM_PARAMS)).toEqual([0, 0, 0]);
+  });
+
+  it('caps what a clipped highlight contributes, in exposed light', () => {
+    // The window (the 4 W/m²/sr sky card) and the ceiling next to the globe, at exposure 19.
+    for (const buffer of [4, 230]) {
+      const out = bloomSource(grey(buffer), 19.03, BLOOM_PARAMS);
+      expect(lum(out) * 19.03).toBeCloseTo(BLOOM_PARAMS.clamp, 5);
+    }
+    // The same exposed brightness blooms the same whatever the exposure.
+    const a = lum(bloomSource(grey(3 / 19.03), 19.03, BLOOM_PARAMS)) * 19.03;
+    const b = lum(bloomSource(grey(3 / 1.1), 1.1, BLOOM_PARAMS)) * 1.1;
+    expect(a).toBeCloseTo(b, 6);
+    expect(a).toBeGreaterThan(0);
+    expect(a).toBeLessThan(BLOOM_PARAMS.clamp);
+  });
+
+  it('keeps the hue of what it blooms', () => {
+    const out = bloomSource([8, 4, 1], 1, BLOOM_PARAMS);
+    expect(out[0] / out[1]!).toBeCloseTo(2, 6);
+    expect(out[1] / out[2]!).toBeCloseTo(4, 6);
+  });
+
+  it('is the shader the chain blooms with', () => {
+    const pass = new ExposedBloomPass(new Vector2(64, 64));
+    expect(pass.materialHighPassFilter.fragmentShader).toBe(ExposedHighPassShader.fragmentShader);
+    expect(pass.filter).toMatchObject({
+      threshold: BLOOM_PARAMS.threshold,
+      knee: BLOOM_PARAMS.knee,
+      clamp: BLOOM_PARAMS.clamp,
+    });
+    expect(pass.strength).toBe(BLOOM_PARAMS.strength);
+    expect(pass.radius).toBe(BLOOM_PARAMS.radius);
+    pass.dispose();
   });
 });
 
