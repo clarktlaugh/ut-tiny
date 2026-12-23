@@ -12,3 +12,4 @@ Offline tools for the M5/M6 art packets; nothing here ships in the Vite build. H
 8. Run Blender scripts with `"$BLENDER" -b --python <script.py> -- <args>`.
 9. Process glTF with `npx --prefix tools/art gltf-transform ...`; compress textures with `"$TOKTX"`.
 10. Downloads and bakes under `.cache/` are never committed; commit only final assets.
+11. Build scripts (see `package.json`): `art:textures` packs the CC0 sets, `art:props` (`-- <name>`) exports a prop, `art:room` the room shell, `art:scene` the assembled scene, `art:bake -- laundry --quality preview|production` the lightmaps, probes and environment.
