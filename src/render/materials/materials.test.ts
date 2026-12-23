@@ -145,11 +145,25 @@ describe('material definitions', () => {
     expect(sixty.tiling).toBe(36);
   });
 
-  it('picks the physical model for enamel, fabric and glass but not wood', () => {
+  it('picks the physical model for enamel and fabric but not wood or glass', () => {
     expect(needsPhysical(resolveMaterialDef('enamel-washer'))).toBe(true);
     expect(needsPhysical(resolveMaterialDef('fabric-towel'))).toBe(true);
-    expect(needsPhysical(resolveMaterialDef('glass-window'))).toBe(true);
     expect(needsPhysical(resolveMaterialDef('wood-shelf'))).toBe(false);
+    // P86: glass and water blend instead of transmitting (no second opaque pass).
+    expect(needsPhysical(resolveMaterialDef('glass-window'))).toBe(false);
+  });
+
+  it('gives no material transmission; glass and water blend, the bulb globe is opaque', () => {
+    for (const family of Object.keys(FAMILY_PHYSICS)) {
+      expect(FAMILY_PHYSICS[family]!.transmission, family).toBe(0);
+    }
+    for (const id of ['glass-bulb', 'glass-display', 'glass-lens', 'glass-window', 'water-tub']) {
+      expect(resolveMaterialDef(id).transmission, id).toBe(0);
+    }
+    expect(resolveMaterialDef('glass-window').opacity).toBeLessThan(0.5);
+    expect(resolveMaterialDef('water-tub').opacity).toBeLessThan(1);
+    expect(resolveMaterialDef('glass-bulb').opacity).toBe(1);
+    expect(resolveMaterialDef('wood-shelf').opacity).toBe(1);
   });
 });
 
@@ -220,7 +234,11 @@ describe('detail shader hooks', () => {
     const washer = createPbrMaterial(resolveMaterialDef('enamel-washer'), detail);
     expect((washer as MeshPhysicalMaterial).clearcoat).toBe(1);
     const glass = createPbrMaterial(resolveMaterialDef('glass-window'), detail);
-    expect((glass as MeshPhysicalMaterial).transmission).toBeGreaterThan(0.9);
+    expect(glass.transparent).toBe(true);
+    expect(glass.depthWrite).toBe(false);
+    expect(glass.opacity).toBeCloseTo(resolveMaterialDef('glass-window').opacity);
+    expect(shelf.transparent).toBe(false);
+    expect(shelf.depthWrite).toBe(true);
     const on = pbrDetailLayer(towel);
     expect(on.enabled).toBe(true);
     on.setEnabled(false);

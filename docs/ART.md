@@ -86,7 +86,7 @@ side by side (the `materials` bench has its own cameras: `gallery`, `wall`, `mac
 
 A `MaterialId` is `family-variant`, lowercase letters and digits only, hyphen separated, with
 the family first (`enamel-washer`, `tile-6x6-white`). The **family** picks the texture set
-family and the physical model (enamel has a clearcoat, fabric a sheen, glass transmission);
+family and the physical model (enamel has a clearcoat, fabric a sheen, glass is alpha-blended);
 the **variant** tells materials of one family apart for tiling, tint and decals. The parser
 rejects an id whose family is unknown, so a typo in a slot name fails the bundle test instead
 of rendering pink.
@@ -111,8 +111,8 @@ Families (`MATERIAL_FAMILIES` in `src/render/art/manifest.ts`, the same list
 | `fabric`    | Clothes, towel, socks, woven basket                           | sheen                    |
 | `cardboard` | Dryer-sheet box, cartons                                      | standard                 |
 | `rubber`    | Clothesline, hoses, feet                                      | standard                 |
-| `glass`     | Window, bottles                                               | transmission             |
-| `water`     | Standing water in the tub or sink                             | transmission, animated   |
+| `glass`     | Window, bottles                                               | blended, opacity 0.25    |
+| `water`     | Standing water in the tub or sink                             | blended, opacity 0.6     |
 | `porcelain` | Utility sink                                                  | clearcoat                |
 | `paper`     | Labels, notes, boxes                                          | standard                 |
 | `decal`     | Labels, prints and wear projected onto props (P74)            | standard, alpha-blended  |
@@ -524,8 +524,16 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    palette) plus the noise detail, logs one `console.warn` line per material and no error, so
    the preview smoke check stays green and the map plays.
 6. **Physical model by family** (section 4): clearcoat for `enamel` and `porcelain`, sheen for
-   `fabric` (a little for `plastic`), transmission for `glass` and `water`; `MeshPhysicalMaterial`
-   only when one of those is non-zero, `MeshStandardMaterial` otherwise.
+   `fabric` (a little for `plastic`); `MeshPhysicalMaterial` only when one of those is
+   non-zero, `MeshStandardMaterial` otherwise. `glass` and `water` are alpha-blended
+   (`opacity` 0.25 and 0.6, `transparent`, no depth writes) and keep their low roughness and
+   environment reflection; the bulb's globe (`glass-bulb`) is opaque so its glow is not blended
+   away. **No transmission** (P86): one visible transmissive material makes three.js draw every
+   opaque object again into a transmission target each frame, which doubled the laundry room's
+   draw calls and triangles. In a lightmapped room nothing behind the glass changes, and side by
+   side the window, the washer and dryer displays and the tub water look the same without it;
+   the tub loses only its refraction. `MaterialPhysics.transmission` stays for a future surface
+   that needs it, and costs that second pass.
 7. **Variants by recolor, not by new scans.** `tintMode: 'recolor'` replaces the albedo with its
    luminance × `tintGain` × `tint`, keeping the scan's wear and weave: appliance white from the
    red `PaintedMetal004`, a cream towel, a blue shirt and a tan basket from the red `Fabric087`,
@@ -843,7 +851,8 @@ also asserts the bundle is the production bake with a 2 k–4 k atlas.
 
 `renderer.info.render` on `/demos/scene.html?art=1&camera=<name>&quality=<q>` under `npm run
 preview`, headless Chromium with SwiftShader, maximum over about 8 s (P81's decals and scatter
-drawn, 2026-12-23):
+drawn, 2026-12-23). P75 measured the first eight rows with glass and water `transmission`;
+P86 took it out (section 12, item 6) and re-measured on a 960 × 540 viewport:
 
 | Viewport                     | Preset | Canvas     | Camera   | Calls | Triangles | Textures | Programs | Frame (median) |
 | ---------------------------- | ------ | ---------- | -------- | ----- | --------- | -------- | -------- | -------------- |
@@ -855,17 +864,24 @@ drawn, 2026-12-23):
 | Pixel 7 landscape (emulated) | low    | 1294 × 540 | machines | 178   | 380 633   | 89       | 33       | 1.00 s         |
 | Pixel 7 landscape (emulated) | high   | 1726 × 720 | overview | 226   | 411 373   | 101      | 39       | 2.87 s         |
 | Pixel 7 landscape (emulated) | high   | 1726 × 720 | machines | 181   | 381 881   | 92       | 35       | 1.90 s         |
+| P86, 960 × 540               | low    | 960 × 540  | overview | 125   | 206 903   |          | 26       |                |
+| P86, 960 × 540               | low    | 960 × 540  | machines | 96    | 146 903   |          | 23       |                |
+| P86, 960 × 540               | high   | 960 × 540  | overview | 128   | 208 151   |          | 28       |                |
+| P86, 960 × 540               | high   | 960 × 540  | machines | 99    | 148 151   |          | 25       |                |
+
+With P81's 28 decal and scatter meshes hidden in the browser, the P86 overview draws 97 calls
+and 172 421 triangles on low (100 and 173 669 on high): the `scene.glb` statics plus the pawns,
+as P86's target of about 96 calls and 175 k triangles before P81 expected.
 
 - **Frame times are not GPU numbers.** SwiftShader renders on the CPU (here on 4 cores),
   so they only rank the presets; the §12 frame budget needs a real GPU and a real phone.
-- **Over budget on the overview camera.** 410 k triangles on low is above §12's 400 k. The
-  statics (with P81's decals and scatter) are 122 calls and 208 k triangles; the frame is
-  about twice that, plus pawns.
-- **Calls and triangles are twice the statics** because five materials (`glass-bulb`,
-  `glass-display`, `glass-lens`, `glass-window`, `water-tub`) use `transmission`: three.js
-  then draws every opaque object again into a transmission target before the main pass.
-  Shadows are not the cause (the same counts with the shadow map off). The overview goes
-  over budget only because of the doubling. P86 (#186) takes it out.
+- **Within budget since P86.** P75's overview was 410 k triangles on low, above §12's 400 k,
+  because five materials (`glass-bulb`, `glass-display`, `glass-lens`, `glass-window`,
+  `water-tub`) used `transmission` and three.js drew every opaque object again into a
+  transmission target before the main pass (shadows were not the cause). Without it the frame
+  is the statics (122 calls, 208 k triangles with P81's decals and scatter, less what the
+  camera culls) plus the pawns: 125 calls and 207 k triangles on low, about half the
+  §12 limits of 300 and 400 k.
 - **Dark triangles on the walls and ceiling** in the game stills but not in P69's Cycles stills
   come from the lightmap (they vanish with `lightMapIntensity` 0). The likely cause is the
   hidden-face test in `lightmaps.py`, which judges each large shell polygon from its centre
