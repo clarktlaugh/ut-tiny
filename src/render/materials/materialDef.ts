@@ -258,14 +258,21 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
     tintMode: 'recolor',
     tintGain: 16,
   },
-  // Fabric087 is a red weave: the pile of clothes stays red, everything else is recolored.
+  // The towel draws Fabric020's terry loops (`MATERIAL_SETS`, P90), a dark blue scan (mean
+  // linear luminance 0.041, 95th percentile 0.065): gain 11 puts the loops at 0.45 (p95 0.72)
+  // before the cream tint, an albedo of about 0.29, so they keep their shading under the bulb.
+  // Fabric087 (mean 0.45) at gain 3.2 clipped every texel to the flat tint.
   'fabric-towel': {
+    roughness: [0.8, 1.0],
     sheen: 0.8,
-    detailStrength: 0.7,
-    tint: 0xe6dcc6,
+    sheenRoughness: 0.6,
+    detailTiling: 1.4,
+    detailStrength: 0.5,
+    tint: 0xdcd2c0,
     tintMode: 'recolor',
-    tintGain: 3.2,
+    tintGain: 11,
   },
+  // Fabric087 is a white weave with a green check: shirts, socks and the rest are recolored.
   'fabric-shirt': { tint: 0x6f8fc2, tintMode: 'recolor', tintGain: 3 },
   'fabric-sock': { tint: 0xeeeeea, tintMode: 'recolor', tintGain: 3.2 },
   'fabric-basket': {
@@ -287,6 +294,17 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'wood-table': { roughness: [0.3, 0.7] },
   // A frosted globe: opaque, so its emissive glow (`applyGlobeGlow`) is not blended away.
   'glass-bulb': { opacity: 1 },
+};
+
+/**
+ * Per-id texture sets that differ from the family's default set (`index.families`),
+ * used when the map manifest has no `materials` entry for the id (the materials
+ * bench). A manifest reference still wins. `detail` names a `detail/<name>` pair
+ * in the index; the tiling comes from the set's `tileMeters` × scale.
+ */
+export const MATERIAL_SETS: Readonly<Record<MaterialId, { set: string; detail?: string }>> = {
+  // Terry loops for the towel (P90); `detail/fabric` stays the shirts' plain weave.
+  'fabric-towel': { set: 'fabric-020', detail: 'detail/towel' },
 };
 
 /** Game meters per repeat for a real tile size at a map scale (0.6 m × 40 = 24 m). */
@@ -336,13 +354,20 @@ export function resolveMaterialDef(id: MaterialId, options: ResolveOptions = {})
   const index = options.index ?? null;
   const ref = options.ref;
 
-  let set: string | null = ref?.set ?? (family && index?.families[family]) ?? null;
+  const idSet = MATERIAL_SETS[id];
+  let set: string | null =
+    ref?.set ??
+    (idSet && index?.sets[idSet.set] ? idSet.set : null) ??
+    (family && index?.families[family]) ??
+    null;
   if (set && index && !index.sets[set]) set = null;
   const tileMeters = set && index ? index.sets[set]?.tileMeters : undefined;
   const tiling = ref?.tiling ?? (tileMeters !== undefined ? tilingFor(tileMeters, scale) : scale);
 
   const detailOwner = physics.detailFamily ?? family;
-  let detailSet: string | null = ref?.detail?.set ?? (detailOwner ? `detail/${detailOwner}` : null);
+  const idDetail = idSet?.detail && set === idSet.set ? idSet.detail : undefined;
+  let detailSet: string | null =
+    ref?.detail?.set ?? idDetail ?? (detailOwner ? `detail/${detailOwner}` : null);
   if (detailSet && index && !index.detail[detailFamily(detailSet)]) detailSet = null;
   const detailTiling = ref?.detail?.tiling ?? physics.detailTiling;
 

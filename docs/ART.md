@@ -357,6 +357,7 @@ bulb's direct term is never baked. Record the exposure the stills needed as `exp
 | 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                       | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands          |
 | 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)              | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone      |
 | 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75) | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                         |
+| 2026-12-23 | The towel gets its own CC0 scan (Fabric020 loops), not a procedural loop pattern (P90)             | A photo pile holds up at 0.5 m and 5 m alike; a 0.57 MB set fits the 8 MB shared budget (now 7.2 MB)       |
 
 ## 11. The prop pattern (P66)
 
@@ -486,7 +487,7 @@ no-art fallback. The bench is the `materials` hub demo (`/demos/materials.html`)
 ```
 MaterialId ─▶ resolveMaterialDef(id, { index, ref, scale }) ─▶ MaterialDef
                  exact id (MATERIAL_OVERRIDES) ▸ family (FAMILY_PHYSICS) ▸ placeholder
-                 texture set: manifest ref ▸ index.families[family]; tiling: ref ▸ tileMeters × 40
+                 texture set: manifest ref ▸ MATERIAL_SETS[id] ▸ index.families[family]; tiling: ref ▸ tileMeters × 40
 MaterialDef + textures ─▶ createPbrMaterial ─▶ MeshStandardMaterial | MeshPhysicalMaterial
                  + attachDetailLayer (onBeforeCompile: detail normal/roughness, range remap)
 ArtMaterialLibrary.get(id)  sync: placeholder look now, KTX2 patched in when loaded
@@ -538,11 +539,22 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    that needs it, and costs that second pass.
 7. **Variants by recolor, not by new scans.** `tintMode: 'recolor'` replaces the albedo with its
    luminance × `tintGain` × `tint`, keeping the scan's wear and weave: appliance white from the
-   red `PaintedMetal004`, a cream towel, a blue shirt and a tan basket from the red `Fabric087`,
+   red `PaintedMetal004`, a blue shirt and a tan basket from `Fabric087` (a white weave with a
+   green check), a cream towel from the blue loop pile `Fabric020`,
    product colours on the grey `Plastic010` bottles, galvanised grey on the near-black
    `Metal027` (gains of 12–16 for those). `multiply` (the default) multiplies the colour in.
    A family may also borrow another family's detail maps (`detailFamily`): `floor` and `tile`
    use `detail/porcelain`, because their own P64 detail maps are high-passed grout grids.
+   **Keep the gain under the clip**: the shader clamps `luminance × tintGain × tint` to 1, so a
+   gain that lifts most texels past 1 flattens the scan to the bare tint, which reads as a flat,
+   burnt-out surface under the bulb (P90: Fabric087's mean luminance is 0.45, and the towel's
+   gain of 3.2 clipped all of it). Aim the scan's 95th percentile luminance × gain below 1.
+8. **A per-id set** (`MATERIAL_SETS`, P90) when one id needs a different scan from its family:
+   `fabric-towel` draws `fabric-020` (ambientCG Fabric020, terry loops, `tileMeters` 0.15, so a
+   loop column is about 1.5 mm real and 6 cm in game) with its own `detail/towel` pair, while
+   the other fabrics keep `fabric-087` and its procedural `detail/fabric` weave. The packer
+   writes the extra pair from a `sources.json` entry's `detail` name (a set with no
+   `families`). The map manifest's reference still wins; the table serves the bench.
 
 **Adding a material**
 
