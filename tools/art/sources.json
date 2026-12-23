@@ -129,6 +129,17 @@
       "size": 1024
     },
     {
+      "id": "Fabric020",
+      "source": "ambientcg",
+      "families": [],
+      "tileMeters": 0.15,
+      "detail": "towel",
+      "size": 1024,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Fabric020",
+      "fetched": "2026-12-23"
+    },
+    {
       "id": "Cardboard002",
       "source": "ambientcg",
       "families": ["cardboard"],
