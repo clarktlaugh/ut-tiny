@@ -730,10 +730,24 @@ and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `prob
   their own charts hold the light that reaches them for the renderer's metalness map to
   weigh. Glass and water lose their transmission the same way for the duration.
 - **Hidden faces pay nothing.** `hidden_faces` drops the shells' outer skins and every face
-  whose five probe rays all end within 3 cm or on a back face (the insides of closed
-  cabinets, the underside of the floor). Those loops are parked on one texel in the corner
-  after packing. The laundry scene has 173 k faces, 45 k of them hidden, in 11 212 UV
-  islands (the shell floor alone is 2 606 tiles).
+  that is enclosed at each of its sample points: five probe rays from the point (the
+  normal and four at 60°) all end within 3 cm or on a back face (the insides of closed
+  cabinets, the underside of the floor). The sample points are the centre plus a
+  barycentric lattice about 20 cm apart (12 divisions per edge at most), pulled 10 % towards
+  the centre, so a small triangle gets its centre and three corners. Polygons of 2 m² or
+  more are never enclosed: the grout bed under the floor tiles shows through 3 mm seams.
+  Hidden loops are parked on one texel in the corner after packing, which bakes dark. The
+  laundry scene has 173 k faces, 35 k of them hidden, in 11 212 UV islands (the shell floor
+  alone is 2 606 tiles).
+- **Why one sample was not enough (P87).** The test used to probe the centre alone. The
+  shell's walls are a few big triangles, and the joint-compound tape bands lie 1 mm over
+  them: a 25 cm band across the centre of a 1 m² wall triangle hid the whole triangle, which
+  then baked on the dark corner texel. The result was the hard-edged dark triangles on the
+  back and front walls in the game stills. The 44 646 hidden faces of P75's bake included 14
+  shell polygons over 0.05 m² that are in plain sight (the largest the 3.9 m² grout bed and
+  wall triangles of 1.55, 1.09 and 0.90 m²). The fix adds 18 m² of visible area to the
+  65 m² the atlas held (8 m² of it the grout bed), so the density on the big surfaces drops
+  by about an eighth: DENSITY_TBD.
 - **Packing.** One `uv.average_islands_scale` + `uv.pack_islands` over all visible faces at
   once (concave shapes, rotation, a one-texel margin), after the islands are scaled per
   object by `clamp((area / 0.25 m²)^0.25, 0.4, 1)` and 0.6× more for clutter over a thousand
@@ -787,7 +801,14 @@ bundle (sources under `props/` and `room/` excluded) is within `ART_BUDGET.bundl
 `probes.bin` is `dims × 108` bytes of finite, mostly lit coefficients inside the room, the
 atlas is a mipmapped UASTC KTX2 of the manifest size, the environment a `R16G16B16A16_SFLOAT`
 2:1 KTX2, every scene material a `MaterialId` with a manifest entry whose texture set exists,
-and `scene.glb` has one draw call per material in game meters inside the room. The contact
+and `scene.glb` has one draw call per material in game meters inside the room. The bake
+itself checks its hidden faces (`check_shell` in `lightmaps.py`, P87): from a lattice of
+eye points 30 cm apart in the room's air it looks at the sample points of every hidden
+wall, floor and ceiling polygon of 0.05 m² or more, and fails if any sight line reaches
+one; `bake.json` `atlas.shellCheck` records the counts. Smaller polygons are left out on
+purpose: a tile half under a machine is seen only at a grazing angle through the 1 cm foot
+gap and bakes as dark as the speck. P75's centre-only test fails this check on 14 polygons.
+The contact
 sheet (`docs/art/laundry/bake/`) shows the atlas and six probe-lit spheres, rebuilt on every
 bake.
 
