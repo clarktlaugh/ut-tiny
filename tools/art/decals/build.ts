@@ -181,6 +181,7 @@ async function main(): Promise<void> {
       size: { w: d.size[0], h: d.size[1] },
       pixels: { w: d.pixels[0], h: d.pixels[1] },
       roughness: d.roughness,
+      ...(d.substrate ? { substrate: d.substrate } : {}),
       bytes: bytes[d.name],
       placements: d.placements.map((p) => ({
         target: p.target,

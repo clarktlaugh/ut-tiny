@@ -4,7 +4,8 @@
  * `tools/art/decals/spec.ts`): the material table of the `decal-*` slots.
  * Each entry names the slot (`material`), the KTX2 next to the index
  * (`file`: sRGB ETC1S RGBA, straight alpha, colour bled under the transparent
- * texels), the roughness of the printed or worn surface and its real size.
+ * texels), the roughness of the printed or worn surface, its real size and,
+ * for a label or print on paper, `substrate: "paper"` (P89).
  *
  * `parseDecalIndex` keeps only what the renderer reads and fails on the first
  * bad field (`DecalIndexError`); `resolveDecals` turns the file names into
@@ -38,6 +39,8 @@ export interface DecalEntry {
   size: { w: number; h: number };
   /** Texture size in pixels. */
   pixels: { w: number; h: number };
+  /** What the print is on (P89): `paper` puts the paper detail layer under it. */
+  substrate?: 'paper';
   /** File size, when the generator recorded it. */
   bytes?: number;
 }
@@ -139,6 +142,12 @@ function entry(v: unknown, path: string): DecalEntry {
     size: dims(o.size, `${path}.size`),
     pixels: dims(o.pixels, `${path}.pixels`),
   };
+  if (o.substrate !== undefined) {
+    if (o.substrate !== 'paper') {
+      return fail(`${path}.substrate`, `expected "paper", got ${describe(o.substrate)}`);
+    }
+    out.substrate = 'paper';
+  }
   if (typeof o.bytes === 'number' && Number.isInteger(o.bytes) && o.bytes >= 0) out.bytes = o.bytes;
   return out;
 }

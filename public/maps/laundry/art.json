@@ -71,7 +71,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/chrome",
-        "tiling": 2
+        "tiling": 1
       }
     },
     "chrome-knob": {
@@ -79,7 +79,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/chrome",
-        "tiling": 2
+        "tiling": 1
       }
     },
     "enamel-door": {
@@ -87,7 +87,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/enamel",
-        "tiling": 2.5
+        "tiling": 1
       }
     },
     "enamel-dryer": {
@@ -95,7 +95,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/enamel",
-        "tiling": 2.5
+        "tiling": 1
       }
     },
     "enamel-lid": {
@@ -103,7 +103,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/enamel",
-        "tiling": 2.5
+        "tiling": 1
       }
     },
     "enamel-washer": {
@@ -111,7 +111,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/enamel",
-        "tiling": 2.5
+        "tiling": 1
       }
     },
     "fabric-basket": {
@@ -222,7 +222,7 @@
       "set": "tiles-107",
       "tiling": 24,
       "detail": {
-        "set": "detail/porcelain",
+        "set": "detail/glaze",
         "tiling": 2.5
       }
     },
@@ -230,7 +230,7 @@
       "set": "tiles-107",
       "tiling": 24,
       "detail": {
-        "set": "detail/porcelain",
+        "set": "detail/glaze",
         "tiling": 2.5
       }
     },
@@ -271,7 +271,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-bracket": {
@@ -279,7 +279,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-clamp": {
@@ -287,7 +287,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-drain": {
@@ -295,7 +295,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-duct": {
@@ -303,7 +303,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-exhaust": {
@@ -311,7 +311,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-fixture": {
@@ -319,7 +319,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-hinge": {
@@ -327,7 +327,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-hook": {
@@ -335,7 +335,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-hose": {
@@ -343,7 +343,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-inlet": {
@@ -351,7 +351,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-iron": {
@@ -359,7 +359,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-leg": {
@@ -367,7 +367,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-leg-board": {
@@ -375,7 +375,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-pipe": {
@@ -383,7 +383,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-rail": {
@@ -391,7 +391,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-screw": {
@@ -399,7 +399,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-spring": {
@@ -407,7 +407,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-stand": {
@@ -415,7 +415,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-valve": {
@@ -423,7 +423,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-vent": {
@@ -431,7 +431,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "metal-wire": {
@@ -439,7 +439,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 0.8
       }
     },
     "paper-label": {
@@ -631,7 +631,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 3
+        "tiling": 1.2
       }
     },
     "porcelain-rim": {
@@ -639,7 +639,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 3
+        "tiling": 1.2
       }
     },
     "porcelain-sink": {
@@ -647,7 +647,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 3
+        "tiling": 1.2
       }
     },
     "rubber-clothesline": {
@@ -829,7 +829,7 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 9286185,
+    "bytes": 9386823,
     "triangles": 207929,
     "drawCalls": 122
   },

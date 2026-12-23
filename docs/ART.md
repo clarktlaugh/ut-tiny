@@ -127,7 +127,10 @@ is the decal's own KTX2 from the map's decal index (`public/maps/<map>/decals/in
 polygon offset (factor −1, units −4) over the quad's own 0.5 mm lift, casting no shadow; it
 is lit by the probes like the scatter (the bake drops the detail from the atlas, §14), with
 the bulb's real-time light and shadow on top. A manifest's `materials` map does not list
-decal ids; the index is their material table.
+decal ids; the index is their material table. A decal printed on paper (P89: the bottle
+labels and the sheets box) carries `"substrate": "paper"` in the index, and the renderer puts
+the paper detail layer under its print (section 12, rule 9); wear decals and the prints on
+enamel have none.
 
 Ids the laundry room brushes use today (from `src/maps/laundry-room.ts`); every prop and the
 shell must name these in their slots so the same material library serves the grey box and
@@ -171,6 +174,7 @@ public/maps/
       detail/
         <family>-normal.ktx2     512 tiling detail normal, ETC1S normal mode (same packing)
         <family>-rough.ktx2      512 tiling detail roughness in R, ETC1S
+        glaze-*.ktx2             Porcelain001's high-pass glaze grain, borrowed by floor and tile (P89)
   <map>/                         e.g. laundry/
     art.json                     the manifest (§7); MapDef.art.manifest points here
     scene.glb                    all static geometry, meshopt, slots by MaterialId, TEXCOORD_1 = Lightmap
@@ -507,12 +511,16 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    with `tiling = tileMeters × MapDef.scale` (a 0.6 m tile is 24 m). Geometry builders scale
    UVs; textures keep `repeat = 1`. The detail layer samples `UV0 × tiling / detailTiling`, so
    detail tiling is a plain number of game meters per repeat (2.5 m = 6 cm of real surface).
+   The manifest pins each material's detail set and tiling (`materials[id].detail`, written by
+   the packer from `resolveMaterialDef`), so a change to `FAMILY_PHYSICS` tiling reaches a map
+   only when its `art.json` is regenerated.
 2. **Ranges, not factors.** The ORM green channel maps into `[roughness.min, roughness.max]`
    and blue into the metalness range, so one photo set serves a dull bracket and a polished
    iron sole with two rows of numbers. Without textures the material sits at the middle of
    its ranges.
-3. **Only named chunks are replaced**: `normalmap_pars_fragment`, `roughnessmap_fragment`,
-   `metalnessmap_fragment`, `normal_fragment_maps`, each `#include <...>` swapped for the
+3. **Only named chunks are replaced**: `normalmap_pars_fragment`, `map_fragment`,
+   `roughnessmap_fragment`, `metalnessmap_fragment`, `normal_fragment_maps` and
+   `clearcoat_normal_fragment_maps`, each `#include <...>` swapped for the
    original chunk text plus ours. `materials.test.ts` checks the chunks and the exact lines we
    edit still exist, so a three.js upgrade fails a test instead of silently dropping the layer.
 4. **Normals are two-channel.** P64 packs every normal map with `toktx --normal_mode`
@@ -539,8 +547,47 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    red `PaintedMetal004`, a cream towel, a blue shirt and a tan basket from the red `Fabric087`,
    product colours on the grey `Plastic010` bottles, galvanised grey on the near-black
    `Metal027` (gains of 12–16 for those). `multiply` (the default) multiplies the colour in.
-   A family may also borrow another family's detail maps (`detailFamily`): `floor` and `tile`
-   use `detail/porcelain`, because their own P64 detail maps are high-passed grout grids.
+   A family may also borrow another detail set (`detailFamily`): `floor` and `tile` use
+   `detail/glaze` (Porcelain001's high-pass glaze grain, what `detail/porcelain` was before
+   P89), because their own P64 detail maps are high-passed grout grids.
+8. **Detail must show at 0.5 m under the bake alone (P89).** The lightmap and the probes do
+   not read the shading normal, so on a smooth family a detail normal shows only in the bulb's
+   highlight and the reflections, and a roughness-only detail is invisible. Three things carry
+   it: the detail roughness map also moves the albedo (`detailAlbedo`: rough texels darker by
+   up to that fraction, smooth ones lighter, the mean kept), the clearcoat takes the same
+   detail normal (orange peel and glaze crackle live in the coat), and the smooth families
+   have procedural detail sets with real contrast instead of their scans' near-flat high-pass
+   (`FAMILY_PATTERN` in `tools/art/textures/pack.ts`; `npm run art:textures -- --detail`
+   rewrites just those without the CC0 photos):
+
+   | Family      | Detail set                             | Tiling (m) | Strength | Roughness | Albedo |
+   | ----------- | -------------------------------------- | ---------- | -------- | --------- | ------ |
+   | `enamel`    | orange peel, a slow swell, dust specks | 1          | 0.7      | 0.35      | 0.06   |
+   | `porcelain` | glaze crackle, two nets, slow ripple   | 1.2        | 0.55     | 0.3       | 0.3    |
+   | `metal`     | brushed lines                          | 0.8        | 0.6      | 0.35      | 0.15   |
+   | `chrome`    | fine brushed lines                     | 1          | 0.5      | 0.2       | 0.08   |
+
+   At 0.5 m the view is about 0.7 game meters wide, so a 512 px map at a 1 m repeat is
+   magnified about 5×. At the old 2.5 to 3 m repeats it was 10× and ETC1S's 4 × 4 blocks showed
+   as steps in the crackle and the brushed lines. Keep detail features soft and at least
+   4 texels wide.
+
+9. **Paper decals get paper detail (P89).** A decal with `substrate: "paper"` gets the detail
+   layer with `detail/paper` at the `decal` family's tiling (1.5 m) and the strengths in
+   `PAPER_DECAL_DETAIL` (`decalMaterial.ts`), tiled over the quad (`utDetailAspect` corrects V
+   for the label's height-to-width ratio). The family row keeps `detailStrength` 0 (the P81
+   contract), so wear decals stay plain. The labels and the sheets box are rasterised 1024 px
+   wide (about 8 px per mm on a 12 cm label), so at 0.5 m the print edge is a 4× magnification
+   instead of 18×.
+
+   Cost (P89): the four new detail pairs replace old ones at the same 512 px, and `glaze` adds
+   one pair: `public/maps/shared/` grows from 6.47 to 6.56 MB of 8 MB. The three paper decals go
+   from 256 × 512 / 512 × 256 to 1024 × 2048 / 1024 × 512: 139 KB of KTX2 on disk (was 39 KB),
+   `decals/` 385 KB of 3 MB, the laundry bundle 9.39 MB of 40 MB. On the GPU, where ETC1S
+   transcodes to a 1 byte/texel RGBA format (BC7, BC3, ETC2 or ASTC), the three decals take
+   about 6.3 MB with mipmaps (was 0.5 MB), and the `glaze` pair about 0.5 MB. That is +6.3 MB
+   against the 192 MB low and 512 MB high limits. Where the device cannot take a compressed
+   format, three.js transcodes to RGBA8, 4 bytes per texel, about 25 MB for the three decals.
 
 **Adding a material**
 

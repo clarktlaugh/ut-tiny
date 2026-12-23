@@ -62,6 +62,14 @@ export interface MaterialPhysics {
   /** How much the detail roughness map moves roughness (± this × 0.5). */
   detailRoughness: number;
   /**
+   * How much the detail roughness map darkens the albedo where it is rough (and
+   * lightens it where smooth, so the mean is kept): ± this at full fade. P89: the
+   * lightmap and the probes ignore the shading normal, so on a smooth family lit
+   * only by the bake the detail normal is nearly invisible at 0.5 m; dust, cracks
+   * and streaks in the albedo are not. 0 = off.
+   */
+  detailAlbedo: number;
+  /**
    * sRGB color applied to the albedo: multiplied in (`multiply`), or, in
    * `recolor` mode, the albedo's luminance × `tintGain` × this color, which
    * turns one photo set into variants (a cream towel, a blue shirt, white
@@ -109,6 +117,7 @@ const STANDARD: MaterialPhysics = {
   detailTiling: 2.5,
   detailStrength: 0.5,
   detailRoughness: 0.25,
+  detailAlbedo: 0,
   tint: 0xffffff,
   tintMode: 'multiply',
   tintGain: 1,
@@ -121,20 +130,21 @@ const STANDARD: MaterialPhysics = {
  * the pattern never shows from across the room (the fade removes it anyway).
  */
 export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
-  // The tile sets' own detail maps are high-passed grout grids; glaze grain from porcelain instead.
+  // The tile sets' own detail maps are high-passed grout grids; glaze grain instead (`glaze` is
+  // Porcelain001's high-pass, the porcelain detail before P89 gave porcelain its crackle).
   floor: {
     ...STANDARD,
     roughness: [0.35, 0.8],
     detailTiling: 2.5,
     detailStrength: 0.5,
-    detailFamily: 'porcelain',
+    detailFamily: 'glaze',
   },
   tile: {
     ...STANDARD,
     roughness: [0.15, 0.6],
     detailTiling: 2.5,
     detailStrength: 0.4,
-    detailFamily: 'porcelain',
+    detailFamily: 'glaze',
   },
   concrete: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 3, detailStrength: 1.0 },
   wall: { ...STANDARD, roughness: [0.5, 0.95], detailTiling: 3, detailStrength: 0.7 },
@@ -145,9 +155,13 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.12, 0.4],
     clearcoat: 1,
     clearcoatRoughness: 0.08,
-    detailTiling: 2.5,
-    detailStrength: 0.25,
-    detailRoughness: 0.15,
+    // P89: orange peel in the coat and dust specks (`detail/enamel`), strong enough to read
+    // at 0.5 m under the bake alone; the clearcoat takes the same detail normal. A 1 m repeat
+    // (2.5 cm real) keeps the 512 px map under 5x magnification at 0.5 m.
+    detailTiling: 1,
+    detailStrength: 0.7,
+    detailRoughness: 0.35,
+    detailAlbedo: 0.06,
     // PaintedMetal004 is a red paint scan: keep its wear, recolor it appliance white.
     tint: 0xf3f1ea,
     tintMode: 'recolor',
@@ -157,16 +171,22 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     ...STANDARD,
     roughness: [0.3, 0.7],
     metalness: [0.6, 1],
-    detailTiling: 2,
-    detailStrength: 0.5,
+    // P89: brushed lines (`detail/metal`) instead of the scan's faint mottling, fine enough
+    // at 0.5 m not to read as corrugation.
+    detailTiling: 0.8,
+    detailStrength: 0.6,
+    detailRoughness: 0.35,
+    detailAlbedo: 0.15,
   },
   chrome: {
     ...STANDARD,
     roughness: [0.05, 0.25],
     metalness: [0.9, 1],
-    detailTiling: 2,
-    detailStrength: 0.15,
-    detailRoughness: 0.1,
+    // P89: fine brushed lines that read in the reflection at 0.5 m.
+    detailTiling: 1,
+    detailStrength: 0.5,
+    detailRoughness: 0.2,
+    detailAlbedo: 0.08,
   },
   steel: {
     ...STANDARD,
@@ -226,14 +246,26 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.1, 0.35],
     clearcoat: 0.8,
     clearcoatRoughness: 0.1,
-    detailTiling: 3,
-    detailStrength: 0.2,
-    detailRoughness: 0.1,
+    // P89: glaze crackle (`detail/porcelain`), the cracks rougher and darker with old grime;
+    // a 1.2 m repeat puts about six crackle cells across the 0.5 m macro view.
+    detailTiling: 1.2,
+    detailStrength: 0.55,
+    detailRoughness: 0.3,
+    detailAlbedo: 0.3,
   },
   paper: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 1.5, detailStrength: 0.8 },
   // Projected labels, prints and wear (P81): alpha-blended over their surface, no shared
-  // set and no detail layer; the decal index gives each one its texture and roughness.
-  decal: { ...STANDARD, roughness: [0.1, 0.95], detailStrength: 0, detailRoughness: 0 },
+  // set and no detail of their own; the decal index gives each one its texture and
+  // roughness. A decal printed on paper (P89) borrows the paper detail maps at this tiling,
+  // with the strengths in `PAPER_DECAL_DETAIL` (`decalMaterial.ts`); wear decals get none.
+  decal: {
+    ...STANDARD,
+    roughness: [0.1, 0.95],
+    detailStrength: 0,
+    detailRoughness: 0,
+    detailFamily: 'paper',
+    detailTiling: 1.5,
+  },
 };
 
 /**
