@@ -211,11 +211,11 @@
       }
     },
     "fabric-towel": {
-      "set": "fabric-087",
-      "tiling": 12,
+      "set": "fabric-020",
+      "tiling": 6,
       "detail": {
-        "set": "detail/fabric",
-        "tiling": 1.2
+        "set": "detail/towel",
+        "tiling": 1.4
       }
     },
     "floor-grout": {
@@ -829,7 +829,7 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 9386823,
+    "bytes": 9386821,
     "triangles": 207929,
     "drawCalls": 122
   },

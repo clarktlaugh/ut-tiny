@@ -42,6 +42,7 @@ import {
 import {
   FAMILY_PHYSICS,
   MATERIAL_OVERRIDES,
+  MATERIAL_SETS,
   detailRepeats,
   needsPhysical,
   resolveMaterialDef,
@@ -151,6 +152,51 @@ describe('material definitions', () => {
     expect(sixty.tiling).toBe(36);
   });
 
+  it('gives the towel its loop-pile set and detail; the other fabrics keep the weave (P90)', () => {
+    const towel = resolveMaterialDef('fabric-towel', { index: INDEX });
+    expect(MATERIAL_SETS['fabric-towel']!.set).toBe('fabric-020');
+    expect(towel.set).toBe('fabric-020');
+    expect(towel.detailSet).toBe('detail/towel');
+    expect(INDEX.detail.towel).toBeDefined();
+    expect(towel.tiling).toBeCloseTo(INDEX.sets['fabric-020']!.tileMeters * 40);
+    expect(towel.detailTiling).toBe(1.4);
+    // Loops about 1.5 mm across real: the set holds about 100 loop columns per repeat.
+    expect(towel.tiling / 100).toBeLessThan(0.1);
+    for (const id of ['fabric-shirt', 'fabric-sock', 'fabric-clothes']) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).toBe(INDEX.families.fabric);
+      expect(def.detailSet, id).toBe('detail/fabric');
+    }
+    // A manifest reference still wins, and without the set in the index the family set is used.
+    const ref = { set: 'fabric-087', tiling: 12, detail: { set: 'detail/fabric', tiling: 1.2 } };
+    expect(resolveMaterialDef('fabric-towel', { index: INDEX, ref }).set).toBe('fabric-087');
+    const bare = { ...INDEX, sets: { ...INDEX.sets } };
+    delete bare.sets['fabric-020'];
+    const fallback = resolveMaterialDef('fabric-towel', { index: bare });
+    expect(fallback.set).toBe(INDEX.families.fabric);
+    expect(fallback.detailSet).toBe('detail/fabric');
+  });
+
+  it('keeps the towel albedo out of the clip: recolor gain over a dark scan', () => {
+    // Fabric020's mean linear luminance is 0.041 and its 95th percentile 0.065
+    // (measured from the 1k source when the set was packed): the recolor must not
+    // saturate the loops (gain × p95 < 1) and must land a cream towel at 0.25 to 0.5.
+    const towel = resolveMaterialDef('fabric-towel', { index: INDEX });
+    expect(towel.tintMode).toBe('recolor');
+    expect(towel.tintGain * 0.065).toBeLessThan(1);
+    const tintLuma = (hex: number): number => {
+      const lin = [16, 8, 0].map((s) => {
+        const c = ((hex >> s) & 0xff) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+    };
+    const albedo = 0.041 * towel.tintGain * tintLuma(towel.tint);
+    expect(albedo).toBeGreaterThan(0.25);
+    expect(albedo).toBeLessThan(0.5);
+    expect(towel.sheen).toBeGreaterThan(0);
+  });
+
   it('picks the physical model for enamel and fabric but not wood or glass', () => {
     expect(needsPhysical(resolveMaterialDef('enamel-washer'))).toBe(true);
     expect(needsPhysical(resolveMaterialDef('fabric-towel'))).toBe(true);
@@ -218,10 +264,10 @@ describe('detail shader hooks', () => {
     expect(shader.uniforms.utDetailStrength).toBe(layer.uniforms.utDetailStrength);
     expect(layer.uniforms.utDetailFade.value.x).toBe(DETAIL_FADE.near);
     expect(layer.uniforms.utDetailFade.value.y).toBe(DETAIL_FADE.far);
+    // P90: the towel draws its own loop-pile set (`MATERIAL_SETS`), not the family's weave.
     expect(layer.uniforms.utDetailRepeats.value).toBeCloseTo(
-      FAMILY_PHYSICS.fabric!.detailTiling > 0
-        ? (INDEX.sets['fabric-087']!.tileMeters * 40) / FAMILY_PHYSICS.fabric!.detailTiling
-        : 0,
+      (INDEX.sets['fabric-020']!.tileMeters * 40) /
+        MATERIAL_OVERRIDES['fabric-towel']!.detailTiling!,
     );
     expect(material.defines).toMatchObject({ USE_UV: '' });
     expect(material.customProgramCacheKey()).toMatch(/^ut-detail-/);

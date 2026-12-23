@@ -81,24 +81,29 @@ export const GLOBE_GLOW = 4;
  * The sky the window glass shows: the bake's camera-only sky card
  * (`rooms/laundry_scene.py`, `SKY_CARD_RADIANCE` 4 W/m²/sr at 6500 K); the
  * world behind it is near black. The art scene has no sky geometry, so the
- * renderer paints this as the clear color. P75 can move it into the manifest.
+ * renderer paints this as the clear color (`skyCardColor`). P75 can move it
+ * into the manifest.
  */
 export const SKY_CARD_RADIANCE = 4;
 export const SKY_CARD_KELVIN = 6500;
 
 /**
- * The sky card as a display color: a `Scene.background` color is a clear
- * color and skips tone mapping, so the ACES filmic curve (three.js'
- * `ACESFilmicToneMapping`) and the sRGB transfer are applied here, at the
- * map's exposure.
+ * The sky card as the scene's clear color, in linear light (P88). The art
+ * renderer always draws through the post chain, whose output pass applies
+ * the exposure, ACES and sRGB to the whole buffer, the clear color included,
+ * so the clear is the card's radiance itself: a texel 4 × 19 = 76 times the
+ * room's white, which tonemaps to white like the glass in the stills. (Up to
+ * P88 this was the tonemapped display color, which the output pass then
+ * tonemapped a second time: still white, but the bloom pass saw it as a
+ * buffer value of 1.) `exposure` no longer changes the color: it only blacks
+ * the card out at 0, and is kept so callers need not change.
  */
 export function skyCardColor(
   exposure: number,
   radiance = SKY_CARD_RADIANCE,
   kelvin = SKY_CARD_KELVIN,
 ): Color {
-  const c = kelvinToColor(kelvin).multiplyScalar(radiance * exposure);
-  return acesFilmic(c).convertLinearToSRGB();
+  return kelvinToColor(kelvin).multiplyScalar(exposure > 0 ? radiance : 0);
 }
 
 /** three.js' ACES filmic approximation (Stephen Hill's fit), on a linear color in place. */

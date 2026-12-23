@@ -45,6 +45,12 @@ interface SetEntry {
   tileMeters: number;
   /** Detail pattern when the photo has no usable high frequency: weave, brushed. */
   detailPattern?: DetailPattern;
+  /**
+   * Extra detail pair `detail/<name>-*` from this set's own maps, for a set that a
+   * material picks by name rather than by family (P90: `fabric-020` and `detail/towel`
+   * for the towel's pile, while `detail/fabric` stays the shirts' weave).
+   */
+  detail?: string;
 }
 
 type DetailPattern = 'weave' | 'brushed' | 'fine-brushed' | 'orange-peel' | 'crackle';
@@ -542,7 +548,7 @@ async function packSet(entry: SetEntry): Promise<Record<string, string>> {
   const srcNormal = await rgb(`${prefix}NormalGL.jpg`, detailN);
   const srcRough = await gray(`${prefix}Roughness.jpg`, detailN);
   const photo = { normal: srcNormal, rough: srcRough };
-  for (const family of entry.families) {
+  for (const family of [...entry.families, ...(entry.detail ? [entry.detail] : [])]) {
     const { dn, dr } = familyDetail(family, entry, photo, detailN);
     await writeDetail(family, dn, dr, tmp);
   }
@@ -706,13 +712,12 @@ async function main(): Promise<void> {
     files: Record<string, string>,
     meta: Record<string, unknown>,
     fam: string[],
+    extraDetail?: string,
   ): void => {
     const bytes = Object.values(files).reduce((s, f) => s + kb(`${OUT}/${f}`), 0);
     sets[key] = { ...meta, files, bytes };
-    for (const f of fam) {
-      families[f] = key;
-      detail[f] = detailFiles(f);
-    }
+    for (const f of fam) families[f] = key;
+    for (const f of [...fam, ...(extraDetail ? [extraDetail] : [])]) detail[f] = detailFiles(f);
   };
 
   for (const e of entries) {
@@ -731,7 +736,10 @@ async function main(): Promise<void> {
         families: e.families,
       },
       e.families,
+      e.detail,
     );
+    // Photo high-pass keys beside the families' (`glaze`).
+    for (const k of EXTRA_HIGHPASS[e.id] ?? []) detail[k] = detailFiles(k);
     console.log(`${slug(e.id)}: ${size}px packed`);
   }
   if (!only) {

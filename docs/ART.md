@@ -131,7 +131,7 @@ is lit by the probes like the scatter (the bake drops the detail from the atlas,
 the bulb's real-time light and shadow on top. A manifest's `materials` map does not list
 decal ids; the index is their material table. A decal printed on paper (P89: the bottle
 labels and the sheets box) carries `"substrate": "paper"` in the index, and the renderer puts
-the paper detail layer under its print (section 12, rule 9); wear decals and the prints on
+the paper detail layer under its print (section 12, rule 10); wear decals and the prints on
 enamel have none.
 
 Ids the laundry room brushes use today (from `src/maps/laundry-room.ts`); every prop and the
@@ -321,6 +321,17 @@ cool 5500 K daylight slit from the small window above the shelf. The bake splits
 Bake twice (bulb hidden for the direct pass, visible for an indirect-only pass) and add, so the
 bulb's direct term is never baked. Record the exposure the stills needed as `exposure`.
 
+**Highlights and bloom (P88).** The room runs at exposure 19, so anything a light source puts
+in the HDR buffer is about 19 times brighter on screen than its buffer value: the sky card
+(4 W/m²/sr, `skyCardColor`, the clear color in linear light, not a display color; the output
+pass tonemaps it with everything else) and the ceiling next to the globe clip far past white.
+The chain's bloom therefore filters in exposed light (`src/render/post/bloomShader.ts`):
+it starts at exposed luminance 2, where ACES is already near white, fades in over 2 more, and
+no texel blooms brighter than white (`clamp` 1), so a clipped window or globe gets a tight
+halo at any exposure and the frame, sash, stool and holder stay readable. A room that needs
+a bigger glow should make the source brighter on screen, not raise the bloom; the grey box
+(exposure 1.1) has nothing that bright, so its look is unchanged.
+
 ## 9. Toolchain notes
 
 - Blender 4.5 LTS from `download.blender.org`, extracted into `.tools/blender/`, runs
@@ -361,6 +372,7 @@ bulb's direct term is never baked. Record the exposure the stills needed as `exp
 | 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                       | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands          |
 | 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)              | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone      |
 | 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75) | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                         |
+| 2026-12-23 | The towel gets its own CC0 scan (Fabric020 loops), not a procedural loop pattern (P90)             | A photo pile holds up at 0.5 m and 5 m alike; a 0.57 MB set fits the 8 MB shared budget (now 7.2 MB)       |
 
 ## 11. The prop pattern (P66)
 
@@ -490,7 +502,7 @@ no-art fallback. The bench is the `materials` hub demo (`/demos/materials.html`)
 ```
 MaterialId ─▶ resolveMaterialDef(id, { index, ref, scale }) ─▶ MaterialDef
                  exact id (MATERIAL_OVERRIDES) ▸ family (FAMILY_PHYSICS) ▸ placeholder
-                 texture set: manifest ref ▸ index.families[family]; tiling: ref ▸ tileMeters × 40
+                 texture set: manifest ref ▸ MATERIAL_SETS[id] ▸ index.families[family]; tiling: ref ▸ tileMeters × 40
 MaterialDef + textures ─▶ createPbrMaterial ─▶ MeshStandardMaterial | MeshPhysicalMaterial
                  + attachDetailLayer (onBeforeCompile: detail normal/roughness, range remap)
 ArtMaterialLibrary.get(id)  sync: placeholder look now, KTX2 patched in when loaded
@@ -546,13 +558,24 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    that needs it, and costs that second pass.
 7. **Variants by recolor, not by new scans.** `tintMode: 'recolor'` replaces the albedo with its
    luminance × `tintGain` × `tint`, keeping the scan's wear and weave: appliance white from the
-   red `PaintedMetal004`, a cream towel, a blue shirt and a tan basket from the red `Fabric087`,
+   red `PaintedMetal004`, a blue shirt and a tan basket from `Fabric087` (a white weave with a
+   green check), a cream towel from the blue loop pile `Fabric020`,
    product colours on the grey `Plastic010` bottles, galvanised grey on the near-black
    `Metal027` (gains of 12–16 for those). `multiply` (the default) multiplies the colour in.
    A family may also borrow another detail set (`detailFamily`): `floor` and `tile` use
    `detail/glaze` (Porcelain001's high-pass glaze grain, what `detail/porcelain` was before
    P89), because their own P64 detail maps are high-passed grout grids.
-8. **Detail must show at 0.5 m under the bake alone (P89).** The lightmap and the probes do
+   **Keep the gain under the clip**: the shader clamps `luminance × tintGain × tint` to 1, so a
+   gain that lifts most texels past 1 flattens the scan to the bare tint, which reads as a flat,
+   burnt-out surface under the bulb (P90: Fabric087's mean luminance is 0.45, and the towel's
+   gain of 3.2 clipped all of it). Aim the scan's 95th percentile luminance × gain below 1.
+8. **A per-id set** (`MATERIAL_SETS`, P90) when one id needs a different scan from its family:
+   `fabric-towel` draws `fabric-020` (ambientCG Fabric020, terry loops, `tileMeters` 0.15, so a
+   loop column is about 1.5 mm real and 6 cm in game) with its own `detail/towel` pair, while
+   the other fabrics keep `fabric-087` and its procedural `detail/fabric` weave. The packer
+   writes the extra pair from a `sources.json` entry's `detail` name (a set with no
+   `families`). The map manifest's reference still wins; the table serves the bench.
+9. **Detail must show at 0.5 m under the bake alone (P89).** The lightmap and the probes do
    not read the shading normal, so on a smooth family a detail normal shows only in the bulb's
    highlight and the reflections, and a roughness-only detail is invisible. Three things carry
    it: the detail roughness map also moves the albedo (`detailAlbedo`: rough texels darker by
@@ -574,22 +597,22 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    as steps in the crackle and the brushed lines. Keep detail features soft and at least
    4 texels wide.
 
-9. **Paper decals get paper detail (P89).** A decal with `substrate: "paper"` gets the detail
-   layer with `detail/paper` at the `decal` family's tiling (1.5 m) and the strengths in
-   `PAPER_DECAL_DETAIL` (`decalMaterial.ts`), tiled over the quad (`utDetailAspect` corrects V
-   for the label's height-to-width ratio). The family row keeps `detailStrength` 0 (the P81
-   contract), so wear decals stay plain. The labels and the sheets box are rasterised 1024 px
-   wide (about 8 px per mm on a 12 cm label), so at 0.5 m the print edge is a 4× magnification
-   instead of 18×.
+10. **Paper decals get paper detail (P89).** A decal with `substrate: "paper"` gets the detail
+    layer with `detail/paper` at the `decal` family's tiling (1.5 m) and the strengths in
+    `PAPER_DECAL_DETAIL` (`decalMaterial.ts`), tiled over the quad (`utDetailAspect` corrects V
+    for the label's height-to-width ratio). The family row keeps `detailStrength` 0 (the P81
+    contract), so wear decals stay plain. The labels and the sheets box are rasterised 1024 px
+    wide (about 8 px per mm on a 12 cm label), so at 0.5 m the print edge is a 4× magnification
+    instead of 18×.
 
-   Cost (P89): the three new detail pairs (enamel, porcelain, metal) replace old ones at the same 512 px, and `glaze` adds
-   one pair: `public/maps/shared/` grows from 6.47 to 6.56 MB of 8 MB. The three paper decals go
-   from 256 × 512 / 512 × 256 to 1024 × 2048 / 1024 × 512: 139 KB of KTX2 on disk (was 39 KB),
-   `decals/` 385 KB of 3 MB, the laundry bundle 9.39 MB of 40 MB. On the GPU, where ETC1S
-   transcodes to a 1 byte/texel RGBA format (BC7, BC3, ETC2 or ASTC), the three decals take
-   about 6.3 MB with mipmaps (was 0.5 MB), and the `glaze` pair about 0.5 MB. That is +6.3 MB
-   against the 192 MB low and 512 MB high limits. Where the device cannot take a compressed
-   format, three.js transcodes to RGBA8, 4 bytes per texel, about 25 MB for the three decals.
+Cost (P89): the three new detail pairs (enamel, porcelain, metal) replace old ones at the same 512 px, and `glaze` adds
+one pair: `public/maps/shared/` grows from 6.47 to 6.56 MB of 8 MB. The three paper decals go
+from 256 × 512 / 512 × 256 to 1024 × 2048 / 1024 × 512: 139 KB of KTX2 on disk (was 39 KB),
+`decals/` 385 KB of 3 MB, the laundry bundle 9.39 MB of 40 MB. On the GPU, where ETC1S
+transcodes to a 1 byte/texel RGBA format (BC7, BC3, ETC2 or ASTC), the three decals take
+about 6.3 MB with mipmaps (was 0.5 MB), and the `glaze` pair about 0.5 MB. That is +6.3 MB
+against the 192 MB low and 512 MB high limits. Where the device cannot take a compressed
+format, three.js transcodes to RGBA8, 4 bytes per texel, about 25 MB for the three decals.
 
 **Adding a material**
 
