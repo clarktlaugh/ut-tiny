@@ -335,24 +335,26 @@ bulb's direct term is never baked. Record the exposure the stills needed as `exp
 
 ## 10. Decisions log
 
-| Date       | Decision                                                                                        | Why                                                                                                        |
-| ---------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them      | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it |
-| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                  | LFS on Netlify needs the user; hands-off mode waits for nobody                                             |
-| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest`  | A single boring contract lets P63–P75 run in parallel                                                      |
-| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families  | A typo in a slot name fails a test instead of rendering a hashed colour                                    |
-| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                        | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                |
-| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                  | Pawns need a shadow from the key light; one shadow-casting light is within §12                             |
-| 2026-12-21 | meshopt, not Draco                                                                              | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
-| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)    | One script per prop serves every map; tests compare the sidecar to the brushes without Blender             |
-| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                              | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air          |
-| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)             | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture |
-| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)       | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files   |
-| 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70) | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16    |
-| 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                  | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                      |
-| 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)              | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas              |
-| 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                 | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube    |
-| 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                    | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands          |
+| Date       | Decision                                                                                           | Why                                                                                                        |
+| ---------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them         | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it |
+| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                     | LFS on Netlify needs the user; hands-off mode waits for nobody                                             |
+| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest`     | A single boring contract lets P63–P75 run in parallel                                                      |
+| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families     | A typo in a slot name fails a test instead of rendering a hashed colour                                    |
+| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                           | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                |
+| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                     | Pawns need a shadow from the key light; one shadow-casting light is within §12                             |
+| 2026-12-21 | meshopt, not Draco                                                                                 | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
+| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)       | One script per prop serves every map; tests compare the sidecar to the brushes without Blender             |
+| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                                 | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air          |
+| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)                | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture |
+| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)          | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files   |
+| 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70)    | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16    |
+| 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                     | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                      |
+| 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)                 | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas              |
+| 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                    | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube    |
+| 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                       | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands          |
+| 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)              | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone      |
+| 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75) | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                         |
 
 ## 11. The prop pattern (P66)
 
@@ -695,13 +697,14 @@ laundry --quality preview`, `node tools/art/pack/pack-bundle.ts laundry`); the p
 
 ### Quality knobs (`bake/common.py` `QUALITY`)
 
-| Preset       | Atlas | Lightmap spp | Probe spp | Environment spp | Preview run on 4 cores     |
-| ------------ | ----- | ------------ | --------- | --------------- | -------------------------- |
-| `preview`    | 1024  | 64           | 64        | 64              | about 5 min end to end     |
-| `production` | 2048  | 512          | 256       | 384             | P75; budget twenty minutes |
+| Preset       | Atlas | Lightmap spp | Probe spp | Environment spp | Preview run on 4 cores   |
+| ------------ | ----- | ------------ | --------- | --------------- | ------------------------ |
+| `preview`    | 1024  | 64           | 64        | 64              | about 5 min end to end   |
+| `production` | 2048  | 512          | 256       | 384             | 86 min (P75, section 15) |
 
 Both denoise with OpenImageDenoise (a compositor-only scene, `common.denoise`). The committed
-bundle is the **preview** bake so P72 has real data; P75 replaces it with production. Timings
+bundle is the **production** bake since P75 (section 15); P70 committed the preview bake so P72
+had real data. Timings
 and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `probes.json`,
 `env.json` and `pack.json`, and summarised in `art.json`'s `notes`.
 
@@ -787,3 +790,96 @@ atlas is a mipmapped UASTC KTX2 of the manifest size, the environment a `R16G16B
 and `scene.glb` has one draw call per material in game meters inside the room. The contact
 sheet (`docs/art/laundry/bake/`) shows the atlas and six probe-lit spheres, rebuilt on every
 bake.
+
+## 15. Integration and measured budgets (P75)
+
+### What is on
+
+- `LAUNDRY_ROOM.art = { manifest: '/maps/laundry/art.json' }`, so every hub demo built on
+  `createClient` (walkabout, combat sandbox, bot deathmatch, arsenal sandbox) loads the
+  bundle behind its loading bar; `?art=0` keeps the grey box. The `scene` demo shows the
+  art with `?art=1` (its default is the sketch map). The stopgap `playable` demo has its
+  own renderer and stays grey. Collision, the nav bake, routes and links are unchanged.
+- `createClient` mounts `ambiencePlugin` by default when the map has `ambience.loops`
+  (option `ambience: false` or `audio: false` turns it off; an object passes
+  `AmbienceOptions`). The loops start once the audio context runs (the first gesture).
+
+### The production bake
+
+`bash tools/art/build/build-laundry.sh` runs the whole chain: `setup`, `fetch`, `textures`,
+`props`, `room`, `details`, `bake` (`--only`, `--from`, `--quality`, `--stills`; default
+production). M6 maps copy it and change `MAP` and the script names. On a 4-core container
+(Blender 4.5.18, 2026-12-23):
+
+| Step        | Result                                                                               | Time    |
+| ----------- | ------------------------------------------------------------------------------------ | ------- |
+| assembly    | 140 meshes, 173 447 faces (44 646 hidden), 11 212 islands                            | 2 s     |
+| lightmaps   | 2048² atlas, 181.7 texels/m (5.5 mm) on the big surfaces, coverage 0.49, 512 spp × 2 | 80 min  |
+| probes      | 8 × 6 × 7 grid, 313 of 336 valid, 256 spp                                            | 2.5 min |
+| environment | six 256² faces at 384 spp to a 1024 × 512 RGBA16F equirect                           | 2.3 min |
+| pack        | `scene.glb` 3.57 MB, atlas 3.64 MB (12 mips), `env.ktx2` 2.24 MB, `probes.bin` 36 KB | 34 s    |
+| total       | `art.json` `budget.bytes` 9 776 576 (P81's packer counts `decals/` too)              | 86 min  |
+
+The `textures` and `details` steps reproduce `public/maps/shared/textures/` and
+`public/maps/laundry/decals/` byte for byte; `props` and `room` reproduce the GLBs to the
+triangle, with a few bytes of difference in `washer.glb`, `floor_fixtures.glb` and
+`shell.glb` (float noise), so the committed sources were kept for the bake.
+
+### Budgets (`tests/art/budget.test.ts`)
+
+| Budget                 | Limit   | Laundry room                                                          |
+| ---------------------- | ------- | --------------------------------------------------------------------- |
+| Bundle on disk         | ≤ 40 MB | 9.78 MB without `props/` and `room/` (`budget.bytes` 9 776 576)       |
+| Static draw calls      | ≤ 300   | 122: `scene.glb` 94, P74's decals 23, scatter 5                       |
+| Static triangles, low  | ≤ 400 k | 207 929: `scene.glb` 173 447, decals 3 126, instanced scatter 31 356  |
+| Static triangles, high | ≤ 1 M   | the same: one level of detail, so the low limit is the one that binds |
+
+Since P81 the packer lists the decal and scatter GLBs as scene files and counts them in
+`budget`. The test recounts every scene file (one draw call per primitive per node,
+instances multiplied out) and the bytes on disk, and checks they match the manifest. It
+also asserts the bundle is the production bake with a 2 k–4 k atlas.
+
+### Measured in the browser
+
+`renderer.info.render` on `/demos/scene.html?art=1&camera=<name>&quality=<q>` under `npm run
+preview`, headless Chromium with SwiftShader, maximum over about 8 s (P81's decals and scatter
+drawn, 2026-12-23):
+
+| Viewport                     | Preset | Canvas     | Camera   | Calls | Triangles | Textures | Programs | Frame (median) |
+| ---------------------------- | ------ | ---------- | -------- | ----- | --------- | -------- | -------- | -------------- |
+| Desktop 1280 × 720           | low    | 960 × 540  | overview | 223   | 410 125   | 98       | 37       | 1.06 s         |
+| Desktop 1280 × 720           | low    | 960 × 540  | machines | 171   | 291 577   | 89       | 33       | 0.65 s         |
+| Desktop 1280 × 720           | high   | 1280 × 720 | overview | 226   | 411 373   | 101      | 39       | 2.23 s         |
+| Desktop 1280 × 720           | high   | 1280 × 720 | machines | 174   | 292 825   | 92       | 35       | 1.44 s         |
+| Pixel 7 landscape (emulated) | low    | 1294 × 540 | overview | 223   | 410 125   | 98       | 37       | 1.36 s         |
+| Pixel 7 landscape (emulated) | low    | 1294 × 540 | machines | 178   | 380 633   | 89       | 33       | 1.00 s         |
+| Pixel 7 landscape (emulated) | high   | 1726 × 720 | overview | 226   | 411 373   | 101      | 39       | 2.87 s         |
+| Pixel 7 landscape (emulated) | high   | 1726 × 720 | machines | 181   | 381 881   | 92       | 35       | 1.90 s         |
+
+- **Frame times are not GPU numbers.** SwiftShader renders on the CPU (here on 4 cores),
+  so they only rank the presets; the §12 frame budget needs a real GPU and a real phone.
+- **Over budget on the overview camera.** 410 k triangles on low is above §12's 400 k. The
+  statics (with P81's decals and scatter) are 122 calls and 208 k triangles; the frame is
+  about twice that, plus pawns.
+- **Calls and triangles are twice the statics** because five materials (`glass-bulb`,
+  `glass-display`, `glass-lens`, `glass-window`, `water-tub`) use `transmission`: three.js
+  then draws every opaque object again into a transmission target before the main pass.
+  Shadows are not the cause (the same counts with the shadow map off). The overview goes
+  over budget only because of the doubling. P86 (#186) takes it out.
+- **Dark triangles on the walls and ceiling** in the game stills but not in P69's Cycles stills
+  come from the lightmap (they vanish with `lightMapIntensity` 0). The likely cause is the
+  hidden-face test in `lightmaps.py`, which judges each large shell polygon from its centre
+  alone. They were in the preview bake too. P87 (#187).
+- The scene demo renders once per frame; the client demos add the post chain's passes
+  (`PostChain`), so their `renderer.info` resets several times per frame.
+
+### Smoke
+
+`scripts/preview-smoke.ts` checks, before the demos, that `/maps/laundry/art.json` is served
+as `application/json` and parses, and that each file it names is served with its type (`.ktx2`
+as `image/ktx2`, `.glb` as `model/gltf-binary`, from `netlify.toml`). The SPA fallback answers
+a missing file with `index.html` and a 200, so the type is what proves the file is there. Art
+demos get 150 s to become ready instead of 60 s. They also wait for the client's
+`.ut-art-loading` bar to go, because some demos set `data-ready` after their first frame.
+They fail on the loader's "placeholder brushes stay" warning. `scene.html?art=1` runs as an
+extra page (`scene-art`). Screenshots get 90 s.

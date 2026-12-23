@@ -18,7 +18,7 @@
       "file": "lightmaps/atlas-0.ktx2",
       "encoding": "rgbm16",
       "range": 2.6414,
-      "size": 1024
+      "size": 2048
     }
   ],
   "probes": {
@@ -829,7 +829,7 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 7049460,
+    "bytes": 9776576,
     "triangles": 207929,
     "drawCalls": 122
   },
@@ -837,8 +837,8 @@
     "lightmap": "irradiance in three.js' lightMap convention (E; Cycles' diffuse pass × π); decode rgb × a × range, range = 16π / exposure",
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
-    "quality": "preview",
-    "texelsPerMeter": 85.2,
+    "quality": "production",
+    "texelsPerMeter": 181.7,
     "detail": "decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s"
   }
 }

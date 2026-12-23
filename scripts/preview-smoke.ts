@@ -10,13 +10,22 @@
  * serves the head SHA (failing at once if Netlify's commit status on GitHub
  * says the deploy for that SHA failed), then loads each demo in `src/demos/registry.ts` once
  * per device. A demo fails on a console error, an uncaught page error, a
- * failed request, a bad HTTP status, `body[data-ready="1"]` never appearing,
+ * failed request, a bad HTTP status, `body[data-ready="1"]` never appearing
+ * (the art-loading demos get `ART_READY_TIMEOUT_MS`, since `data-ready` waits
+ * for the laundry art bundle),
  * or a blank frame (the canvas, or the page when there is none, is
  * screenshotted a few seconds after load and must show several distinct
  * colors with real contrast). Only requests to the page's own host count:
  * the Netlify deploy-preview overlay talks to `app.netlify.com`, and its
  * failed requests, bad statuses and console errors are ignored. Screenshots go to `--out`
- * (default `$TMPDIR/ut-tiny-preview-smoke`).
+ * (default `$TMPDIR/ut-tiny-preview-smoke`). `EXTRA_PAGES` adds demo URLs with a
+ * query (the scene demo with `?art=1`, P75).
+ *
+ * Before the demos, the art bundles are checked (P75): every manifest in
+ * `ART_MANIFESTS` must be served as `application/json` and parse, and each
+ * `.ktx2` it names (lightmaps, environment) as `image/ktx2` and `.glb` as
+ * `model/gltf-binary`. The SPA fallback answers a missing file with
+ * `index.html` and a 200, so the type is what proves the file is there.
  *
  * `--self-test` runs the same checks against a local fixture server: a good
  * demo must pass, and demos that throw on load, log an error, never become
@@ -41,6 +50,35 @@ const CHROMIUM_ARGS = [
 /** Time after the first frame before the pixels are sampled. */
 const SETTLE_MS = 4_000;
 const READY_TIMEOUT_MS = 60_000;
+/**
+ * Pages that load the laundry art bundle (about 10 MB) set `data-ready` only
+ * once it has loaded; SwiftShader on a CI runner also compiles the PBR shaders
+ * slowly, so they get longer.
+ */
+const ART_READY_TIMEOUT_MS = 150_000;
+
+/** Playwright's default is 30 s; a software-rendered art frame can be slow. */
+const SCREENSHOT_TIMEOUT_MS = 90_000;
+
+/** The art loader's failure warning (`SceneView.loadArt`). */
+const ART_FAILURE_TEXT = 'placeholder brushes stay';
+
+/** Art manifests the deploy must serve, with their bundle files (P75). */
+export const ART_MANIFESTS: readonly string[] = ['/maps/laundry/art.json'];
+
+/** Demo pages loaded on top of the registry's, as `<slug>.html?<query>`. */
+export const EXTRA_PAGES: readonly { slug: string; query: string; label: string }[] = [
+  { slug: 'scene', query: 'art=1', label: 'scene-art' },
+];
+
+/** Demos that load the laundry art (every `createClient` demo on `LAUNDRY_ROOM`). */
+const ART_SLUGS = new Set([
+  'laundry-walkabout',
+  'combat-sandbox',
+  'bot-deathmatch',
+  'arsenal-sandbox',
+  'scene-art',
+]);
 const POLL_MS = 15_000;
 
 interface Device {
@@ -126,6 +164,8 @@ export async function checkPage(
   url: string,
   label: string,
   outDir: string,
+  readyTimeoutMs = READY_TIMEOUT_MS,
+  art = false,
 ): Promise<string[]> {
   const failures: string[] = [];
   const context = await browser.newContext(device.options);
@@ -137,6 +177,12 @@ export async function checkPage(
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
+      // The art loader's one failure line is a warning (the grey box stays); on an
+      // art page that is a failure too.
+      if (art && msg.type() === 'warning' && msg.text().includes(ART_FAILURE_TEXT)) {
+        errors.push(`art failed: ${msg.text()}`);
+        return;
+      }
       if (msg.type() !== 'error') return;
       const from = msg.location().url;
       if (from && !isOwnHost(from, host)) return;
@@ -155,13 +201,23 @@ export async function checkPage(
     const nav = await page.goto(url, { waitUntil: 'load', timeout: 60_000 });
     if (!nav || nav.status() >= 400) failures.push(`HTTP ${nav?.status() ?? 'none'} for ${url}`);
 
+    const loadStart = Date.now();
     try {
       await page.waitForFunction(() => document.body.dataset.ready === '1', undefined, {
-        timeout: READY_TIMEOUT_MS,
+        timeout: readyTimeoutMs,
       });
+      // Some demos set data-ready after their first frame, before the client's
+      // art settles: on art pages also wait for the client's loading bar to go.
+      if (art) {
+        await page
+          .waitForFunction(() => !document.querySelector('.ut-art-loading'), undefined, {
+            timeout: Math.max(1_000, readyTimeoutMs - (Date.now() - loadStart)),
+          })
+          .catch(() => failures.push(`art still loading after ${readyTimeoutMs / 1000}s`));
+      }
       await page.waitForTimeout(SETTLE_MS);
     } catch {
-      failures.push(`never became ready (body[data-ready="1"]) within ${READY_TIMEOUT_MS / 1000}s`);
+      failures.push(`never became ready (body[data-ready="1"]) within ${readyTimeoutMs / 1000}s`);
     }
 
     // The largest visible canvas when there is one; otherwise the whole page.
@@ -176,7 +232,9 @@ export async function checkPage(
       return best;
     });
     const element = canvas.asElement();
-    const png = element ? await element.screenshot() : await page.screenshot();
+    // SwiftShader can take seconds per frame on the art pages; give the capture room.
+    const shot = { timeout: SCREENSHOT_TIMEOUT_MS };
+    const png = element ? await element.screenshot(shot) : await page.screenshot(shot);
     mkdirSync(outDir, { recursive: true });
     writeFileSync(join(outDir, `${label}.png`), png);
     const stats = await frameStats(page, png);
@@ -294,20 +352,118 @@ async function waitForDeploy(
   }
 }
 
+/** The type a bundle file must be served as, by extension; undefined when any type will do. */
+export function expectedArtType(path: string): string | undefined {
+  if (path.endsWith('.json')) return 'application/json';
+  if (path.endsWith('.ktx2')) return 'image/ktx2';
+  if (path.endsWith('.glb')) return 'model/gltf-binary';
+  return undefined;
+}
+
+/** Files an art manifest names, relative to the manifest's directory. */
+export function artManifestFiles(manifest: unknown): string[] {
+  const m = manifest as {
+    scene?: { file?: unknown }[];
+    lightmaps?: { file?: unknown }[];
+    probes?: { file?: unknown };
+    environment?: { file?: unknown };
+  };
+  const files = [
+    ...(m.scene ?? []).map((s) => s.file),
+    ...(m.lightmaps ?? []).map((l) => l.file),
+    m.probes?.file,
+    m.environment?.file,
+  ];
+  return files.filter((f): f is string => typeof f === 'string');
+}
+
+/** One `fetch` of `url`: its status and media type (parameters dropped). */
+async function headType(url: string): Promise<{ status: number; type: string }> {
+  const res = await fetch(url, { method: 'HEAD', headers: { 'Cache-Control': 'no-cache' } });
+  const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+  return { status: res.status, type };
+}
+
+/**
+ * Checks every art manifest and the files it names are served with the right
+ * status and type (see the header). Returns the failures.
+ */
+export async function checkArtAssets(
+  base: string,
+  manifests: readonly string[] = ART_MANIFESTS,
+): Promise<string[]> {
+  const failures: string[] = [];
+  for (const path of manifests) {
+    const url = `${base}${path}`;
+    let manifest: unknown;
+    try {
+      const res = await fetch(url, { headers: { 'Cache-Control': 'no-cache' } });
+      const type = (res.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase();
+      if (res.status !== 200) failures.push(`HTTP ${res.status}: ${url}`);
+      if (type !== 'application/json') {
+        failures.push(`${url} served as ${type || 'no type'}, not application/json`);
+      }
+      manifest = await res.json().catch(() => undefined);
+    } catch (err) {
+      failures.push(`${url}: ${err instanceof Error ? err.message : String(err)}`);
+      continue;
+    }
+    if (!manifest) {
+      failures.push(`${url} is not JSON`);
+      continue;
+    }
+    const dir = path.slice(0, path.lastIndexOf('/') + 1);
+    const files = artManifestFiles(manifest);
+    if (!files.length) failures.push(`${url} names no bundle files`);
+    for (const file of files) {
+      const fileUrl = `${base}${dir}${file}`;
+      try {
+        const { status, type } = await headType(fileUrl);
+        const want = expectedArtType(file);
+        if (status !== 200) failures.push(`HTTP ${status}: ${fileUrl}`);
+        if (want && type !== want) {
+          failures.push(`${fileUrl} served as ${type || 'no type'}, not ${want}`);
+        }
+      } catch (err) {
+        failures.push(`${fileUrl}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  }
+  return failures;
+}
+
+/** A page to load: a registry slug, or an `EXTRA_PAGES` entry with its query. */
+interface PageSpec {
+  readonly slug: string;
+  readonly label: string;
+  readonly query?: string;
+}
+
 async function runSlugs(
   browser: Browser,
   base: string,
-  slugs: readonly string[],
+  pages: readonly (string | PageSpec)[],
   outDir: string,
 ): Promise<DemoResult[]> {
   const results: DemoResult[] = [];
-  for (const slug of slugs) {
+  for (const entry of pages) {
+    const spec: PageSpec = typeof entry === 'string' ? { slug: entry, label: entry } : entry;
+    const art = ART_SLUGS.has(spec.label);
+    const timeout = art ? ART_READY_TIMEOUT_MS : READY_TIMEOUT_MS;
     for (const device of DEVICES) {
       // card=0 so the What-to-check card does not cover the frame.
-      const url = `${base}/demos/${slug}.html?card=0`;
-      const failures = await checkPage(browser, device, url, `${slug}-${device.name}`, outDir);
-      results.push({ slug, device: device.name, failures });
-      console.log(`${failures.length ? 'FAIL' : 'ok  '} ${slug} (${device.name})`);
+      const url = `${base}/demos/${spec.slug}.html?card=0${spec.query ? `&${spec.query}` : ''}`;
+      const failures = await checkPage(
+        browser,
+        device,
+        url,
+        `${spec.label}-${device.name}`,
+        outDir,
+        timeout,
+        art,
+      );
+      results.push({ slug: spec.label, device: device.name, failures });
+      console.log(`${failures.length ? 'FAIL' : 'ok  '} ${spec.label} (${device.name})`);
       for (const f of failures) console.log(`       ${f}`);
     }
   }
@@ -369,6 +525,30 @@ const FIXTURES: Record<string, { html: string; expectFail: boolean }> = {
   },
 };
 
+/**
+ * Art bundle fixtures: `/good/art.json` serves every file with its type;
+ * `/bad/art.json` serves its atlas as `application/octet-stream` and names an
+ * environment that is missing; `/html/art.json` is the SPA fallback's HTML.
+ */
+const GOOD_MANIFEST = JSON.stringify({
+  scene: [{ file: 'scene.glb' }],
+  lightmaps: [{ file: 'lightmaps/atlas-0.ktx2' }],
+  probes: { file: 'probes.bin' },
+  environment: { file: 'env.ktx2' },
+});
+const ART_FIXTURES: Record<string, { type: string; body: string }> = {
+  '/good/art.json': { type: 'application/json; charset=utf-8', body: GOOD_MANIFEST },
+  '/good/scene.glb': { type: 'model/gltf-binary', body: 'glTF' },
+  '/good/lightmaps/atlas-0.ktx2': { type: 'image/ktx2', body: 'KTX' },
+  '/good/probes.bin': { type: 'application/octet-stream', body: '0' },
+  '/good/env.ktx2': { type: 'image/ktx2', body: 'KTX' },
+  '/bad/art.json': { type: 'application/json', body: GOOD_MANIFEST },
+  '/bad/scene.glb': { type: 'model/gltf-binary', body: 'glTF' },
+  '/bad/lightmaps/atlas-0.ktx2': { type: 'application/octet-stream', body: 'KTX' },
+  '/bad/probes.bin': { type: 'application/octet-stream', body: '0' },
+  '/html/art.json': { type: 'text/html', body: '<!doctype html>' },
+};
+
 /** A second host that 404s everything except a script that logs a console error. */
 function startOtherServer(): Promise<{ server: Server; base: string }> {
   const server = createServer((req, res) => {
@@ -398,6 +578,12 @@ function startFixtureServer(
     if (path === '/version.json') {
       res.setHeader('Content-Type', 'application/json');
       res.end(JSON.stringify({ commit: sha }));
+      return;
+    }
+    const art = ART_FIXTURES[path];
+    if (art) {
+      res.setHeader('Content-Type', art.type);
+      res.end(req.method === 'HEAD' ? undefined : art.body);
       return;
     }
     const m = /^\/demos\/(.+)\.html$/.exec(path);
@@ -439,6 +625,27 @@ async function selfTest(browser: Browser, outDir: string): Promise<boolean> {
       }
     }
     // The wait must time out against the wrong SHA.
+    // Art bundle types: a good bundle passes; a wrong type, a 404 and HTML fail.
+    const good = await checkArtAssets(base, ['/good/art.json']);
+    if (good.length) {
+      ok = false;
+      console.error(`self-test: good art bundle failed: ${good.join('; ')}`);
+    }
+    const bad = await checkArtAssets(base, ['/bad/art.json']);
+    if (
+      !bad.some((f) => f.includes('atlas-0.ktx2 served as application/octet-stream')) ||
+      !bad.some((f) => f.startsWith('HTTP 404') && f.includes('env.ktx2'))
+    ) {
+      ok = false;
+      console.error(`self-test: bad art bundle not caught: ${bad.join('; ') || 'no failures'}`);
+    }
+    const html = await checkArtAssets(base, ['/html/art.json']);
+    if (!html.some((f) => f.includes('served as text/html'))) {
+      ok = false;
+      console.error('self-test: an HTML art.json (SPA fallback) was not caught');
+    }
+    console.log('self-test: art bundle type checks done');
+
     const timedOut = await waitForDeploy(base, 'a'.repeat(40), 0).then(
       () => false,
       () => true,
@@ -479,7 +686,12 @@ async function selfTest(browser: Browser, outDir: string): Promise<boolean> {
 
 const args = parseArgs(process.argv.slice(2));
 const outDir = resolve(args.get('out') ?? join(tmpdir(), 'ut-tiny-preview-smoke'));
-const browser = await chromium.launch({ headless: true, args: CHROMIUM_ARGS });
+// CHROMIUM_PATH runs a local Chromium when the pinned Playwright build is not installed.
+const browser = await chromium.launch({
+  headless: true,
+  args: CHROMIUM_ARGS,
+  ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}),
+});
 let failed: boolean;
 try {
   if (args.has('self-test')) {
@@ -497,10 +709,16 @@ try {
     await waitForDeploy(base, sha, Number(args.get('wait') ?? 15), () =>
       fetchDeployStatus(repo, sha),
     );
+    const artFailures = await checkArtAssets(base);
+    console.log(`${artFailures.length ? 'FAIL' : 'ok  '} art bundle types`);
+    for (const f of artFailures) console.log(`       ${f}`);
     const only = args.get('demo')?.split(',');
-    const slugs = DEMOS.map((d) => d.slug).filter((s) => !only || only.includes(s));
-    const results = await runSlugs(browser, base, slugs, outDir);
-    failed = results.some((r) => r.failures.length > 0);
+    const pages: (string | PageSpec)[] = [
+      ...DEMOS.map((d) => d.slug),
+      ...EXTRA_PAGES.map((p) => ({ ...p })),
+    ].filter((p) => !only || only.includes(typeof p === 'string' ? p : p.label));
+    const results = await runSlugs(browser, base, pages, outDir);
+    failed = artFailures.length > 0 || results.some((r) => r.failures.length > 0);
     console.log(failed ? 'preview-smoke FAILED' : 'preview-smoke ok');
   }
 } catch (err) {
