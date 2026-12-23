@@ -8,14 +8,19 @@ GLBs this script builds the whole room in one Blender scene, in real meters:
   back from game to real meters (Blender's importer has no meshopt decoder, so
   ``lib/glb-decode.ts`` first writes plain copies under ``.cache/glb-plain/``);
 - a prop whose GLB is missing (its packet has not merged) is stood in by its brush
-  boxes, and so is every brush no prop covers (the P51 catch ledges), so the scene is
+  boxes, and so is every brush no prop covers (none since P80 modelled the P51 catch ledges), so the scene is
   always complete and never fails on a missing file;
 - the lights of ``MapDef.lights`` in real units (``lib/lighting.py``): the bare bulb as a
   2700 K Cycles point light of ``BULB_LUMENS`` with the A19 globe's radius, the daylight
   slit as a 5500 K sun of ``SUN_LUX`` travelling along the MapDef direction through the
   shell's window, a weak sky fill (an area light in the window) and a sky card behind
   the glass, the world near black; the grey box's ambient entry is not a light here;
-- cameras for the six ``MapDef.cameras``.
+- cameras for the six ``MapDef.cameras``;
+- the signature detail (P74, ``detail/``): label, print and wear decals projected onto
+  the props from ``public/maps/laundry/decals/index.json``, and the seeded, instanced
+  scatter (lint, dust bunnies, socks, clothespins, detergent granules), exported again
+  as ``decals.glb`` and ``scatter.glb`` next to the index (``--no-detail`` skips it,
+  ``--no-detail-export`` keeps it in the scene only).
 
 Then it saves ``.cache/laundry-scene.blend`` for the bake packet (P70), renders each
 camera to a linear EXR, picks one exposure for the map (the stops that put the pooled
@@ -44,6 +49,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
+import detail  # noqa: E402
 from lib import brushes, export, lighting, materials, mesh, prop, render, units  # noqa: E402
 
 ROOT = export.ROOT
@@ -67,7 +73,8 @@ SKY_CARD_RADIANCE = 4.0  # W/m²/sr, camera-only: what the glass shows
 #: The dryer's drum lamp (game meters): a real dryer lights its drum when the door is open, and
 #: neither room source reaches the drum (the bulb enters the opening at 75 degrees, the sun travels
 #: away from it), so the Super Shield room reads by its own 10 W appliance bulb. Static: baked.
-DRUM_LAMP = {"position": (48.0, 28.5, -22.0), "lumens": 80.0, "kelvin": 2700.0, "radius": 0.008}
+#: It sits inside the lens dome dryer.py puts on the drum ceiling just inside the opening (P80).
+DRUM_LAMP = {"position": (48.0, 29.0, -22.0), "lumens": 80.0, "kelvin": 2700.0, "radius": 0.008}
 #: The shell's window slit (laundry_shell.WINDOW), real meters, Blender axes (+Y = back wall).
 WINDOW = {"x0": -0.45, "x1": 0.75, "z0": 1.88, "z1": 2.23}
 
@@ -79,6 +86,11 @@ def _shelf_brush(b):
     return b.material != "metal-bracket" or (abs(b.position[0]) <= 21 and b.size[0] <= 1)
 
 
+def _ledge_brush(b):
+    # Mirrors props/ledges.py: the inverse of _shelf_brush for metal-bracket (the right-wall catch ledges).
+    return b.material == "metal-bracket" and not _shelf_brush(b)
+
+
 #: Prop name -> (brush materials, filter), the same selections the prop scripts make.
 PROPS = {
     "washer": (("enamel-washer", "enamel-lid"), None),
@@ -86,12 +98,15 @@ PROPS = {
     "shelf": (("wood-shelf", "plastic-detergent", "cardboard-sheets", "plastic-bleach", "metal-bracket"), _shelf_brush),
     "table": (("wood-table", "metal-leg"), None),
     "basket": (("fabric-basket",), None),
-    "ironing_board": (("fabric-ironing-board", "metal-iron"), None),
+    # plastic-iron: P79's collision under the iron body the P67 model already draws (ironing_board.py
+    # selects only the first two; the extra id only marks those brushes covered here).
+    "ironing_board": (("fabric-ironing-board", "metal-iron", "plastic-iron"), None),
     "sink": (("porcelain-sink", "porcelain-rim", "chrome-faucet", "metal-pipe"), None),
     "hose": (("metal-hose", "metal-vent"), None),
     "clothesline": (("rubber-clothesline", "fabric-shirt", "fabric-sock", "fabric-towel"), None),
     "clothes_pile": (("fabric-clothes",), None),
     "floor_fixtures": (("steel-drain", "wood-door"), None),
+    "ledges": (("metal-bracket",), _ledge_brush),
 }
 ROOM_CAMERAS = ("overview", "machines", "table", "sink")  # the exposure is metered on these
 
@@ -110,6 +125,9 @@ def _args() -> argparse.Namespace:
     p.add_argument("--size", default="960x540")
     p.add_argument("--exposure", type=float, default=None, help="manifest exposure (linear gain) instead of auto")
     p.add_argument("--no-denoise", action="store_true")
+    p.add_argument("--no-detail", action="store_true", help="skip the decals and scatter (P74)")
+    p.add_argument("--no-detail-export", action="store_true",
+                   help="place the detail in the scene but do not rewrite decals.glb / scatter.glb")
     p.add_argument("--look", default=None, metavar="EYE:TARGET",
                    help="an extra camera `look` from game EYE to TARGET, e.g. -10,20,10:48,15,-30 (debugging)")
     return p.parse_args(argv)
@@ -341,6 +359,13 @@ def main() -> None:
     assembly = assemble(args, mapdef)
     light_list = lights(mapdef)
     dress_for_cycles()
+    detail_record = None
+    if not args.no_detail:
+        made = detail.add(mapdef)
+        detail_record = {"decals": len(made["decals"]), "seconds": made["seconds"],
+                         "scatter": {k: len(v["objects"]) for k, v in made["scatter"].items()}}
+        if not args.no_detail_export:
+            detail.export(made)
     cams = {c["name"]: render.camera_from_pose(c["pose"], name=f"cam:{c['name']}") for c in mapdef["cameras"]}
     if args.look:
         cams["look"] = render.camera_from_pose(look_pose(args.look), name="cam:look")
@@ -354,7 +379,7 @@ def main() -> None:
           f"{assembly['uncovered']} uncovered brushes; saved {blend}")
 
     record = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "assembly": assembly,
-              "assembleSeconds": round(assembled, 1), "lights": light_list, "stills": {}}
+              "assembleSeconds": round(assembled, 1), "lights": light_list, "detail": detail_record, "stills": {}}
     if args.no_stills:
         (ROOT / RECORD).write_text(json.dumps(record, indent=2) + "\n")
         return

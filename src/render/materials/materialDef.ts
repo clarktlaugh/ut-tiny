@@ -5,8 +5,9 @@
  * A `MaterialDef` says which shared texture set a `MaterialId` draws, how it
  * tiles in game meters, and the physical model of its family: roughness and
  * metalness ranges that the ORM texture is remapped into, clearcoat for
- * appliance enamel and gloss paint, sheen for fabric, transmission for glass
- * and water, and the tiling detail layer (`detailShader.ts`) that keeps a
+ * appliance enamel and gloss paint, sheen for fabric, alpha-blended opacity
+ * for glass and water (P86: not transmission, which redraws every opaque
+ * object into a transmission target each frame), and the tiling detail layer (`detailShader.ts`) that keeps a
  * surface crisp at 0.5 m when the macro texture covers tens of game meters.
  *
  * Resolution order (`resolveMaterialDef`): the exact id, then the family
@@ -36,8 +37,20 @@ export interface MaterialPhysics {
   /** `MeshPhysicalMaterial.sheen` (0 = none); the sheen color is the albedo tint. */
   sheen: number;
   sheenRoughness: number;
-  /** `MeshPhysicalMaterial.transmission` (0 = opaque). */
+  /**
+   * `MeshPhysicalMaterial.transmission` (0 = opaque). No family uses it since
+   * P86: any visible transmissive material makes three.js draw every opaque
+   * object a second time into a transmission target, which doubled the laundry
+   * room's draw calls and triangles for a few panes of glass. Glass and water
+   * use `opacity` instead.
+   */
   transmission: number;
+  /**
+   * Alpha-blended opacity (1 = opaque). Below 1 the material is drawn
+   * transparent without depth writes; its specular and environment reflection
+   * fade with it, so keep glass high enough to read as a surface.
+   */
+  opacity: number;
   /** Index of refraction, used with transmission. */
   ior: number;
   /** Volume thickness (game meters) for the transmission's absorption. */
@@ -90,6 +103,7 @@ const STANDARD: MaterialPhysics = {
   sheen: 0,
   sheenRoughness: 0.5,
   transmission: 0,
+  opacity: 1,
   ior: 1.5,
   thickness: 0,
   detailTiling: 2.5,
@@ -189,7 +203,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
   glass: {
     ...STANDARD,
     roughness: [0.0, 0.1],
-    transmission: 0.95,
+    opacity: 0.25,
     ior: 1.5,
     thickness: 0.2,
     detailTiling: 4,
@@ -199,7 +213,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
   water: {
     ...STANDARD,
     roughness: [0.02, 0.15],
-    transmission: 0.9,
+    opacity: 0.6,
     ior: 1.33,
     thickness: 2,
     detailTiling: 6,
@@ -217,6 +231,9 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     detailRoughness: 0.1,
   },
   paper: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 1.5, detailStrength: 0.8 },
+  // Projected labels, prints and wear (P81): alpha-blended over their surface, no shared
+  // set and no detail layer; the decal index gives each one its texture and roughness.
+  decal: { ...STANDARD, roughness: [0.1, 0.95], detailStrength: 0, detailRoughness: 0 },
 };
 
 /**
@@ -259,10 +276,17 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
     tintGain: 3,
   },
   'fabric-ironing-board': { tint: 0xb9c6d4, tintMode: 'recolor', tintGain: 3 },
+  // P74's scatter: lint and dust bunnies are grey fluff, detergent granules pale blue
+  // (the still colours in `tools/art/blender/detail/scatter.py`).
+  'fabric-lint': { sheen: 0.8, tint: 0xbdbfc6, tintMode: 'recolor', tintGain: 3.2 },
+  'fabric-dust': { sheen: 0.7, tint: 0x9a958c, tintMode: 'recolor', tintGain: 3.2 },
+  'plastic-granule': { roughness: [0.2, 0.5], tint: 0xa9d6e8, tintMode: 'recolor', tintGain: 2 },
   // Plastic010 is a neutral grey: bottles take their product colours.
   'plastic-detergent': { tint: 0xe87a2c, tintMode: 'recolor', tintGain: 2 },
   'plastic-bleach': { tint: 0xf1f1ee, tintMode: 'recolor', tintGain: 2 },
   'wood-table': { roughness: [0.3, 0.7] },
+  // A frosted globe: opaque, so its emissive glow (`applyGlobeGlow`) is not blended away.
+  'glass-bulb': { opacity: 1 },
 };
 
 /** Game meters per repeat for a real tile size at a map scale (0.6 m × 40 = 24 m). */

@@ -255,6 +255,22 @@ describe('parseArtManifest', () => {
     expect(zero.budget).toEqual({ bytes: 0, triangles: 0, drawCalls: 0 });
   });
 
+  it('takes an optional decals section naming the index (P81)', () => {
+    expect(parseArtManifest(fixture()).decals).toBeUndefined();
+    const parsed = parseArtManifest(withEdit((m) => (m.decals = { index: 'decals/index.json' })));
+    expect(parsed.decals).toEqual({ index: 'decals/index.json' });
+    expect(errorFor(withEdit((m) => (m.decals = 'decals/index.json'))).path).toBe('decals');
+    expect(errorFor(withEdit((m) => (m.decals = {}))).path).toBe('decals.index');
+    expect(errorFor(withEdit((m) => (m.decals = { index: '' }))).path).toBe('decals.index');
+    // A decal slot is a material id (the family is in the list), so `materials` may name one.
+    const mats = (m: Record<string, unknown>): Record<string, unknown> =>
+      m.materials as Record<string, unknown>;
+    const decal = parseArtManifest(
+      withEdit((m) => (mats(m)['decal-label-detergent'] = { set: 'fabric-087', tiling: 12 })),
+    );
+    expect(decal.materials['decal-label-detergent']).toEqual({ set: 'fabric-087', tiling: 12 });
+  });
+
   it('round-trips through JSON', () => {
     const text = JSON.stringify(fixture());
     expect(parseArtManifest(JSON.parse(text))).toEqual(fixture());

@@ -5,6 +5,37 @@
 [build.environment]
   NODE_VERSION = "22"
 
+# Deploy previews: Netlify clones `pull/<n>/head`, which GitHub moves a few
+# seconds after a push. A preview started right after a push can check out the
+# previous head (P83: PR #173 built 24f0702 for a5d35bd). `refs/heads/<branch>`
+# moves with the push itself, so when the checkout is an ancestor of the
+# branch tip, build the tip instead (reinstalling if the lockfile changed).
+# The ancestor test keeps a fork's PR from picking up an unrelated branch of
+# the same name. vite.config.ts writes the commit actually built to
+# /version.json, so a stale build is visible either way.
+[context.deploy-preview]
+  command = '''
+set -e
+here=$(git rev-parse HEAD)
+src=${REPOSITORY_URL:-origin}
+case "$src" in https://*) ;; *) src=origin ;; esac
+if [ -n "$HEAD" ] && git fetch --quiet --no-tags "$src" "refs/heads/$HEAD"; then
+  tip=$(git rev-parse FETCH_HEAD)
+  if [ "$tip" = "$here" ]; then
+    echo "preview ref check: checkout $here is the tip of $HEAD"
+  elif git merge-base --is-ancestor "$here" "$tip"; then
+    echo "preview ref check: stale checkout $here; building the tip of $HEAD, $tip"
+    git checkout --quiet --force --detach "$tip"
+    if ! git diff --quiet "$here" "$tip" -- package-lock.json; then npm ci; fi
+  else
+    echo "preview ref check: $HEAD tip $tip does not contain $here; building $here"
+  fi
+else
+  echo "preview ref check: could not fetch $HEAD; building $here"
+fi
+npm run build
+'''
+
 # Until the game menu exists (P24), the site root goes to the demo hub.
 # Forced, because a file (index.html) exists at "/".
 [[redirects]]

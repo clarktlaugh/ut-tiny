@@ -1,0 +1,462 @@
+/**
+ * Lightmapped static materials (docs/DESIGN.md §8.3 "Realistic look
+ * pipeline", docs/ART.md sections 7, 8 and 14): the mixed-lighting rule in
+ * shader form, in one place.
+ *
+ * A static material comes from P65's `ArtMaterialLibrary` by slot name and is
+ * extended so that
+ *
+ * - **direct light from every light except the bulb is zero**: the atlas
+ *   already holds the window's direct light, the sky fill, the drum lamp and
+ *   all indirect light, so the hooked `lights_fragment_begin` drops the
+ *   directional, spot, sun, rect-area, hemisphere and ambient terms and the
+ *   scene light probe, and keeps the point-light loop (the bulb, whose
+ *   direct term and shadow stay real-time, plus any transient FX flash);
+ * - `lightMap` is the atlas through the `Lightmap` UV set (`uv1`, texture
+ *   channel 1), decoded from RGBM by the manifest `range` in
+ *   `lights_fragment_maps`, with the diffuse IBL term removed (the lightmap
+ *   is the diffuse term; the environment map is for reflections only);
+ * - `envMap` is the prefiltered room environment.
+ *
+ * Only named three.js chunks are replaced, and every marker must be found
+ * exactly once, so a three.js rename fails loudly in the tests rather than
+ * silently lighting the room twice.
+ */
+import {
+  Color,
+  Mesh,
+  type Material,
+  type MeshStandardMaterial,
+  type Object3D,
+  type PointLight,
+  type Texture,
+  type IUniform,
+} from 'three';
+import type { LightDef, MaterialId } from '../../sim/types';
+import type { HookableShader } from '../materials/detailShader';
+import { kelvinToColor } from '../scene/materials';
+import type { ArtLightmap } from './manifest';
+
+/** Chunks the static extension replaces; a missing one means three.js renamed it. */
+export const STATIC_HOOK_CHUNKS = [
+  'lightmap_pars_fragment',
+  'lights_fragment_begin',
+  'lights_fragment_maps',
+] as const;
+
+/** Uniforms a lightmapped static material carries. */
+export interface StaticLightingUniforms {
+  /** RGBM decode multiplier (`ArtLightmap.range`); 1 for an HDR atlas. */
+  utLightmapRange: IUniform<number>;
+  /** 1 to decode RGBM (`rgb × a × range`), 0 to read the texel as it is. */
+  utLightmapRgbm: IUniform<number>;
+}
+
+/** `Material.userData` key of the static extension's uniforms. */
+const USER_DATA_KEY = 'utStaticLit';
+/** Bump when the GLSL changes so three.js does not reuse a stale program. */
+const CACHE_KEY = 'ut-static-1';
+
+/** Luminous efficacy Cycles assumes for a white light (lm per W), as `lib/lighting.py`. */
+export const LUMENS_PER_WATT = 683;
+
+/**
+ * The laundry room bulb (§7.1, `docs/art/laundry/README.md`): 1600 lm at
+ * 2700 K. The default when the caller does not know the map's bulb; P75 can
+ * carry a per-map figure into `MapDef` or the manifest.
+ */
+export const DEFAULT_BULB_LUMENS = 1600;
+
+/** Material slot of the bulb's glass globe, which glows instead of being lit. */
+export const BULB_SLOT: MaterialId = 'glass-bulb';
+
+/**
+ * Emissive radiance of the globe relative to the exposure's reference white:
+ * at `GLOBE_GLOW / exposure` the ACES curve puts it just past white, a warm
+ * clipped highlight like the stills.
+ */
+export const GLOBE_GLOW = 4;
+
+/**
+ * The sky the window glass shows: the bake's camera-only sky card
+ * (`rooms/laundry_scene.py`, `SKY_CARD_RADIANCE` 4 W/m²/sr at 6500 K); the
+ * world behind it is near black. The art scene has no sky geometry, so the
+ * renderer paints this as the clear color. P75 can move it into the manifest.
+ */
+export const SKY_CARD_RADIANCE = 4;
+export const SKY_CARD_KELVIN = 6500;
+
+/**
+ * The sky card as a display color: a `Scene.background` color is a clear
+ * color and skips tone mapping, so the ACES filmic curve (three.js'
+ * `ACESFilmicToneMapping`) and the sRGB transfer are applied here, at the
+ * map's exposure.
+ */
+export function skyCardColor(
+  exposure: number,
+  radiance = SKY_CARD_RADIANCE,
+  kelvin = SKY_CARD_KELVIN,
+): Color {
+  const c = kelvinToColor(kelvin).multiplyScalar(radiance * exposure);
+  return acesFilmic(c).convertLinearToSRGB();
+}
+
+/** three.js' ACES filmic approximation (Stephen Hill's fit), on a linear color in place. */
+export function acesFilmic(color: Color): Color {
+  // ACESInputMat (sRGB → ACEScg-ish), RRT+ODT fit, ACESOutputMat; `/ 0.6` as in three.
+  const r = color.r / 0.6;
+  const g = color.g / 0.6;
+  const b = color.b / 0.6;
+  const x = 0.59719 * r + 0.35458 * g + 0.04823 * b;
+  const y = 0.076 * r + 0.90834 * g + 0.01566 * b;
+  const z = 0.0284 * r + 0.13383 * g + 0.83777 * b;
+  const fit = (v: number): number =>
+    (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.432951) + 0.238081);
+  const fx = fit(x);
+  const fy = fit(y);
+  const fz = fit(z);
+  color.r = 1.60475 * fx - 0.53108 * fy - 0.07367 * fz;
+  color.g = -0.10208 * fx + 1.10813 * fy - 0.00605 * fz;
+  color.b = -0.00327 * fx - 0.07276 * fy + 1.07602 * fz;
+  color.r = Math.min(1, Math.max(0, color.r));
+  color.g = Math.min(1, Math.max(0, color.g));
+  color.b = Math.min(1, Math.max(0, color.b));
+  return color;
+}
+
+// ---------------------------------------------------------------------------
+// RGBM
+// ---------------------------------------------------------------------------
+
+/** CPU reference of the shader decode: `rgb × a × range`, linear light. */
+export function decodeRgbm(
+  r: number,
+  g: number,
+  b: number,
+  a: number,
+  range: number,
+): [number, number, number] {
+  const m = a * range;
+  return [r * m, g * m, b * m];
+}
+
+/** Decode parameters for an atlas: `range` and whether the texel is RGBM. */
+export function lightmapDecode(lightmap: Pick<ArtLightmap, 'encoding' | 'range'>): {
+  range: number;
+  rgbm: boolean;
+} {
+  if (lightmap.encoding === 'rgbm16') return { range: lightmap.range ?? 16, rgbm: true };
+  return { range: 1, rgbm: false };
+}
+
+// ---------------------------------------------------------------------------
+// Shader hooks
+// ---------------------------------------------------------------------------
+
+const PARS = /* glsl */ `
+// ut-tiny lightmapped static (P72): RGBM decode of the atlas
+uniform float utLightmapRange;
+uniform float utLightmapRgbm;
+`;
+
+/** One textual edit of a stock chunk; `find` must occur exactly once. */
+interface Edit {
+  readonly find: string | RegExp;
+  readonly replace: string;
+  readonly what: string;
+}
+
+/** Edits to `lights_fragment_begin`: every direct term but the point lights goes. */
+export const DIRECT_LIGHT_EDITS: readonly Edit[] = [
+  {
+    what: 'directional lights',
+    find: '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )',
+    replace: '#if 0 // ut-tiny: directional light is baked',
+  },
+  {
+    what: 'spot lights',
+    find: '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )',
+    replace: '#if 0 // ut-tiny: spot light is baked',
+  },
+  {
+    what: 'sun lights',
+    find: '#if ( NUM_SUN_LIGHTS > 0 ) && defined( RE_Direct )',
+    replace: '#if 0 // ut-tiny: sun light is baked',
+  },
+  {
+    what: 'rect area lights',
+    find: '#if ( NUM_RECT_AREA_LIGHTS > 0 ) && defined( RE_Direct_RectArea )',
+    replace: '#if 0 // ut-tiny: area light is baked',
+  },
+  {
+    what: 'hemisphere lights',
+    find: '#if ( NUM_HEMI_LIGHTS > 0 )',
+    replace: '#if 0 // ut-tiny: hemisphere light is baked',
+  },
+  {
+    what: 'ambient light',
+    find: 'vec3 irradiance = getAmbientLightIrradiance( ambientLightColor );',
+    replace: 'vec3 irradiance = vec3( 0.0 ); // ut-tiny: ambient light is baked',
+  },
+  {
+    what: 'scene light probe',
+    find: /#if defined\( USE_LIGHT_PROBES \)\s*irradiance \+= getLightProbeIrradiance\( lightProbe, geometryNormal \);\s*#endif/,
+    replace: '// ut-tiny: the scene probe lights dynamic objects only',
+  },
+  {
+    what: 'light probe grid',
+    find: '#ifdef USE_LIGHT_PROBES_GRID',
+    replace: '#if 0 // ut-tiny: probe grid is for dynamic objects',
+  },
+];
+
+/** Edits to `lights_fragment_maps`: RGBM decode in, diffuse IBL out. */
+export const LIGHTMAP_EDITS: readonly Edit[] = [
+  {
+    what: 'lightmap texel',
+    find: 'vec3 lightMapIrradiance = lightMapTexel.rgb * lightMapIntensity;',
+    replace:
+      'vec3 lightMapIrradiance = lightMapTexel.rgb * mix( 1.0, lightMapTexel.a * utLightmapRange, utLightmapRgbm ) * lightMapIntensity;',
+  },
+  {
+    what: 'diffuse IBL',
+    find: 'iblIrradiance += getIBLIrradiance( geometryNormal );',
+    replace: '// ut-tiny: diffuse irradiance comes from the lightmap',
+  },
+];
+
+function occurrences(source: string, find: string | RegExp): number {
+  if (typeof find === 'string') return source.split(find).length - 1;
+  const re = new RegExp(find.source, find.flags.includes('g') ? find.flags : `${find.flags}g`);
+  return (source.match(re) ?? []).length;
+}
+
+/** Apply edits to a stock chunk; throws when a marker is missing or ambiguous. */
+export function editChunk(name: string, chunk: string, edits: readonly Edit[]): string {
+  let out = chunk;
+  for (const edit of edits) {
+    const n = occurrences(out, edit.find);
+    if (n !== 1) {
+      throw new Error(`lightmapped: ${name}: ${edit.what} marker found ${n} times, expected 1`);
+    }
+    out = out.replace(edit.find, edit.replace);
+  }
+  return out;
+}
+
+/** Patch a compiled shader (the `onBeforeCompile` argument) for a lightmapped static. */
+export function applyStaticLightingHooks(
+  shader: HookableShader,
+  uniforms: StaticLightingUniforms,
+  chunks: Readonly<Record<string, string>>,
+): void {
+  const begin = chunks.lights_fragment_begin;
+  const maps = chunks.lights_fragment_maps;
+  if (!begin || !maps) throw new Error('lightmapped: three.js is missing a lights chunk');
+  shader.uniforms.utLightmapRange = uniforms.utLightmapRange;
+  shader.uniforms.utLightmapRgbm = uniforms.utLightmapRgbm;
+  shader.fragmentShader = shader.fragmentShader
+    .replace('#include <lightmap_pars_fragment>', `#include <lightmap_pars_fragment>${PARS}`)
+    .replace(
+      '#include <lights_fragment_begin>',
+      editChunk('lights_fragment_begin', begin, DIRECT_LIGHT_EDITS),
+    )
+    .replace(
+      '#include <lights_fragment_maps>',
+      editChunk('lights_fragment_maps', maps, LIGHTMAP_EDITS),
+    );
+}
+
+/** The static-lighting uniforms of an extended material, if any. */
+export function staticUniformsOf(material: Material): StaticLightingUniforms | undefined {
+  return (material.userData as Record<string, StaticLightingUniforms | undefined>)[USER_DATA_KEY];
+}
+
+export interface StaticLightingOptions {
+  /** The atlas, or none for a scene file without baked lighting. */
+  lightMap?: Texture | null;
+  /** Decode of the atlas (`lightmapDecode`). */
+  decode?: { range: number; rgbm: boolean };
+  /** Prefiltered environment for reflections. */
+  envMap?: Texture | null;
+}
+
+/**
+ * Turn a library material into a lightmapped static in place: atlas on
+ * channel 1, environment map, masked direct light, with P65's detail layer
+ * hook chained ahead of ours. Idempotent; calling again updates the maps.
+ */
+export function applyStaticLighting(
+  material: MeshStandardMaterial,
+  options: StaticLightingOptions,
+  chunks: Readonly<Record<string, string>>,
+): StaticLightingUniforms {
+  const decode = options.decode ?? { range: 1, rgbm: false };
+  let uniforms = staticUniformsOf(material);
+  if (!uniforms) {
+    uniforms = {
+      utLightmapRange: { value: decode.range },
+      utLightmapRgbm: { value: decode.rgbm ? 1 : 0 },
+    };
+    (material.userData as Record<string, unknown>)[USER_DATA_KEY] = uniforms;
+    const previous = material.onBeforeCompile;
+    const previousKey = material.customProgramCacheKey.bind(material);
+    const captured = uniforms;
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      applyStaticLightingHooks(shader as unknown as HookableShader, captured, chunks);
+    };
+    material.customProgramCacheKey = () => `${previousKey()}|${CACHE_KEY}`;
+  }
+  uniforms.utLightmapRange.value = decode.range;
+  uniforms.utLightmapRgbm.value = decode.rgbm ? 1 : 0;
+  const lightMap = options.lightMap ?? null;
+  if (lightMap) lightMap.channel = 1;
+  material.lightMap = lightMap;
+  material.lightMapIntensity = 1;
+  material.envMap = options.envMap ?? null;
+  material.envMapIntensity = 1;
+  material.needsUpdate = true;
+  return uniforms;
+}
+
+/** Make the bulb's globe glow (`BULB_SLOT`): warm emissive that clips at the map exposure. */
+export function applyGlobeGlow(
+  material: MeshStandardMaterial,
+  exposure: number,
+  temperatureK = 2700,
+): void {
+  material.emissive = kelvinToColor(temperatureK);
+  material.emissiveIntensity = GLOBE_GLOW / Math.max(1e-3, exposure);
+  material.needsUpdate = true;
+}
+
+// ---------------------------------------------------------------------------
+// Scene meshes
+// ---------------------------------------------------------------------------
+
+export interface ArtSceneOptions {
+  /** Library material for a slot name (`MaterialId`); the GLB's own material is disposed. */
+  materialFor: (slot: MaterialId) => MeshStandardMaterial;
+  /** Lighting applied to every distinct library material of the file. */
+  lighting: StaticLightingOptions;
+  /** Map exposure, for the globe glow. */
+  exposure: number;
+  chunks: Readonly<Record<string, string>>;
+}
+
+/** What `applyArtScene` did, for tests and the overlay. */
+export interface ArtSceneReport {
+  meshes: number;
+  /** Distinct library materials in use. */
+  materials: number;
+  /** Slot names in the file, sorted. */
+  slots: MaterialId[];
+}
+
+/**
+ * Prepare a loaded scene file: every mesh gets its library material by slot
+ * name, receives shadows and casts none at run time (the bulb's shadow on
+ * statics is real-time, statics on statics are baked), and the loaded GLB
+ * materials are released.
+ */
+export function applyArtScene(root: Object3D, options: ArtSceneOptions): ArtSceneReport {
+  const prepared = new Set<MeshStandardMaterial>();
+  const slots = new Set<MaterialId>();
+  const loaded = new Set<Material>();
+  let meshes = 0;
+  root.updateMatrixWorld(true);
+  root.traverse((child) => {
+    if (!(child instanceof Mesh)) return;
+    meshes++;
+    const own = child.material as Material | Material[];
+    const slot: MaterialId = Array.isArray(own) ? (own[0]?.name ?? '') : own.name;
+    for (const m of Array.isArray(own) ? own : [own]) loaded.add(m);
+    slots.add(slot);
+    const material = options.materialFor(slot);
+    if (!prepared.has(material)) {
+      applyStaticLighting(material, options.lighting, options.chunks);
+      if (slot === BULB_SLOT) applyGlobeGlow(material, options.exposure);
+      prepared.add(material);
+    }
+    child.material = material;
+    child.castShadow = false;
+    child.receiveShadow = true;
+    child.userData = { ...child.userData, art: { slot } };
+    child.matrixAutoUpdate = false;
+  });
+  for (const m of loaded) m.dispose();
+  return { meshes, materials: prepared.size, slots: [...slots].sort() };
+}
+
+// ---------------------------------------------------------------------------
+// The real-time bulb
+// ---------------------------------------------------------------------------
+
+/** Rec. 709 luminance of a linear color. */
+export function luminance(c: Color): number {
+  return 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+}
+
+/**
+ * Physical point-light intensity in the bake's units for a bulb of `lumens`
+ * in a world scaled by `scale` (game meters per real meter).
+ *
+ * Cycles lights a point of `P` watts with radiant intensity `P / 4π` W/sr, so
+ * a surface at real distance `d` receives `P / (4π d²)`; three.js with decay
+ * 2 gives `intensity / d_game²` with `d_game = scale × d`, hence the `scale²`.
+ * The bake normalizes the bulb color to luminance 1 (`lib/lighting.py`), so
+ * the intensity is divided by the luminance of the three.js color.
+ */
+export function bulbIntensity(lumens: number, scale: number, color: Color): number {
+  const watts = lumens / LUMENS_PER_WATT;
+  const radiantIntensity = watts / (4 * Math.PI);
+  return (radiantIntensity * scale * scale) / Math.max(1e-3, luminance(color));
+}
+
+/** Saved placeholder settings of a light, so art can be turned off again. */
+export interface BulbSnapshot {
+  intensity: number;
+  decay: number;
+  distance: number;
+  bias: number;
+  normalBias: number;
+}
+
+export function snapshotBulb(light: PointLight): BulbSnapshot {
+  return {
+    intensity: light.intensity,
+    decay: light.decay,
+    distance: light.distance,
+    bias: light.shadow.bias,
+    normalBias: light.shadow.normalBias,
+  };
+}
+
+export function restoreBulb(light: PointLight, snapshot: BulbSnapshot): void {
+  light.intensity = snapshot.intensity;
+  light.decay = snapshot.decay;
+  light.distance = snapshot.distance;
+  light.shadow.bias = snapshot.bias;
+  light.shadow.normalBias = snapshot.normalBias;
+}
+
+/**
+ * Drive a map's bulb in the bake's units: inverse-square falloff, the
+ * physical intensity, and a shadow bias for lightmapped walls (acne shows
+ * much more on a lit atlas than on flat placeholder grey).
+ */
+export function configureArtBulb(
+  light: PointLight,
+  def: Pick<LightDef, 'temperatureK'>,
+  scale: number,
+  lumens = DEFAULT_BULB_LUMENS,
+): void {
+  light.color = kelvinToColor(def.temperatureK);
+  light.decay = 2;
+  light.distance = 0;
+  light.intensity = bulbIntensity(lumens, scale, light.color);
+  light.shadow.bias = -0.004;
+  // Game meters: 0.25 m is 6 mm of real surface.
+  light.shadow.normalBias = 0.25;
+}

@@ -8,19 +8,23 @@
  * black. `dispose()` releases every material and texture it created.
  *
  * `get(id)` is synchronous and returns a usable material at once, in its
- * fallback look; the textures are patched in when they arrive. `load(id)` and
+ * fallback look; the textures are patched in when they arrive. `load(key)` and
  * `ready()` await that. The grey-box `MaterialLibrary`
  * (`src/render/scene/materials.ts`) stays as the no-art fallback beside this.
+ *
+ * P81 adds two things: a `decal-*` id (docs/ART.md section 4) becomes a
+ * `createDecalMaterial` textured from the bundle's decal index instead of a
+ * shared set, and `get(id, 'probe')` hands out a second instance of any id
+ * for the probe-lit detail files (one material cannot be both lightmapped and
+ * probe-lit; see `src/render/art/detail.ts`).
  */
 import type { Texture } from 'three';
 import type { MaterialId } from '../../sim/types';
+import { DECAL_FAMILY, type ResolvedDecal } from '../art/decals';
 import type { ArtMaterialRef } from '../art/manifest';
-import {
-  applyPbrTextures,
-  createPbrMaterial,
-  pbrDetailLayer,
-  type PbrMaterial,
-} from './createPbrMaterial';
+import { applyPbrTextures, createPbrMaterial, type PbrMaterial } from './createPbrMaterial';
+import { applyDecalTexture, createDecalMaterial } from './decalMaterial';
+import { detailLayerOf } from './detailShader';
 import type { TextureKind, TextureSource } from './ktx2';
 import {
   detailFamily,
@@ -28,6 +32,31 @@ import {
   type MaterialDef,
   type MaterialPhysics,
 } from './materialDef';
+
+/**
+ * Which lighting a material instance is for. `static` is the lightmapped one
+ * `applyStaticLighting` extends in place; `probe` is a second instance of the
+ * same definition for the probe-lit detail files (P81), since one material
+ * cannot carry both extensions. Decal slots only ever come in `probe`.
+ */
+export type MaterialVariant = 'static' | 'probe';
+
+/** `id` for the static variant, `id@probe` for the probe-lit one. */
+export type MaterialKey = string;
+
+const VARIANT_SEPARATOR = '@';
+
+/** The library key of a material instance. */
+export function materialKey(id: MaterialId, variant: MaterialVariant = 'static'): MaterialKey {
+  return variant === 'static' ? id : `${id}${VARIANT_SEPARATOR}${variant}`;
+}
+
+/** Split a key back into id and variant. */
+export function parseMaterialKey(key: MaterialKey): { id: MaterialId; variant: MaterialVariant } {
+  const at = key.indexOf(VARIANT_SEPARATOR);
+  if (at === -1) return { id: key, variant: 'static' };
+  return { id: key.slice(0, at), variant: key.slice(at + 1) === 'probe' ? 'probe' : 'static' };
+}
 import { neutralRoughness, noiseDetailNormal } from './procedural';
 import { sharedTextureUrl, type TextureIndex } from './textureIndex';
 
@@ -41,12 +70,15 @@ export interface ArtMaterialLibraryOptions {
   refs?: Readonly<Record<MaterialId, ArtMaterialRef>>;
   /** Exact-id physics overrides on top of the built-in table. */
   overrides?: Readonly<Record<MaterialId, Partial<MaterialPhysics>>>;
+  /** The bundle's decal index by slot (`ArtBundle.decals.byMaterial`); `decal-*` ids need it. */
+  decals?: ReadonlyMap<MaterialId, ResolvedDecal> | null;
   /** Receives one line per failed texture (default `console.warn`). */
   warn?: (message: string) => void;
 }
 
 interface Entry {
   def: MaterialDef;
+  variant: MaterialVariant;
   material: PbrMaterial;
   /** True while the macro set is not on the material. */
   fallback: boolean;
@@ -82,14 +114,18 @@ export class ArtMaterialLibrary {
     });
   }
 
-  /** The material for an id, created on first use; textures follow asynchronously. */
-  get(id: MaterialId): PbrMaterial {
-    return this.entry(id).material;
+  /**
+   * The material for an id, created on first use; textures follow
+   * asynchronously. `variant` picks the static (lightmapped) instance or the
+   * probe-lit one for a detail file; a `decal-*` id is always a decal material.
+   */
+  get(id: MaterialId, variant: MaterialVariant = 'static'): PbrMaterial {
+    return this.entry(materialKey(id, variant)).material;
   }
 
   /** The material once its textures have loaded or fallen back. Never rejects. */
-  load(id: MaterialId): Promise<PbrMaterial> {
-    return this.entry(id).done;
+  load(key: MaterialKey): Promise<PbrMaterial> {
+    return this.entry(key).done;
   }
 
   /** Resolves when every material requested so far has settled. */
@@ -97,9 +133,14 @@ export class ArtMaterialLibrary {
     await Promise.all([...this.entries.values()].map((e) => e.done));
   }
 
-  /** Ids requested so far. */
-  get ids(): MaterialId[] {
+  /** Keys requested so far (`id`, or `id@probe` for a probe-lit variant). */
+  get ids(): MaterialKey[] {
     return [...this.entries.keys()];
+  }
+
+  /** True when the id is a decal slot (its texture comes from the decal index). */
+  isDecal(id: MaterialId): boolean {
+    return id.split('-', 1)[0] === DECAL_FAMILY;
   }
 
   /** Distinct materials created. */
@@ -112,14 +153,14 @@ export class ArtMaterialLibrary {
     return this.loaded.size + 2;
   }
 
-  /** True when the id renders the procedural fallback (no macro set). */
-  isFallback(id: MaterialId): boolean {
-    return this.entries.get(id)?.fallback ?? true;
+  /** True when the key renders the procedural fallback (no macro set; a decal without its texture). */
+  isFallback(key: MaterialKey): boolean {
+    return this.entries.get(key)?.fallback ?? true;
   }
 
-  /** True when the id still uses the noise detail instead of the family's maps. */
-  isDetailFallback(id: MaterialId): boolean {
-    return this.entries.get(id)?.detailFallback ?? true;
+  /** True when the key still uses the noise detail instead of the family's maps. */
+  isDetailFallback(key: MaterialKey): boolean {
+    return this.entries.get(key)?.detailFallback ?? true;
   }
 
   get detailEnabled(): boolean {
@@ -129,7 +170,7 @@ export class ArtMaterialLibrary {
   /** Turn the detail layer on or off for every material, now and later. */
   setDetailEnabled(on: boolean): void {
     this.detailOn = on;
-    for (const e of this.entries.values()) pbrDetailLayer(e.material).setEnabled(on);
+    for (const e of this.entries.values()) detailLayerOf(e.material)?.setEnabled(on);
   }
 
   /** Release every material and texture; the library is unusable afterwards. */
@@ -147,27 +188,52 @@ export class ArtMaterialLibrary {
 
   // ---------------------------------------------------------------------------
 
-  private entry(id: MaterialId): Entry {
-    let e = this.entries.get(id);
+  private entry(key: MaterialKey): Entry {
+    let e = this.entries.get(key);
     if (e) return e;
     if (this.disposed) throw new Error('ArtMaterialLibrary is disposed');
+    const { id, variant } = parseMaterialKey(key);
     const def = this.resolve(id);
-    const material = createPbrMaterial(def, {
-      detailNormal: this.noise,
-      detailRough: this.neutral,
-    });
-    pbrDetailLayer(material).setEnabled(this.detailOn);
+    const decal = this.isDecal(id);
+    const material = decal
+      ? createDecalMaterial(def, this.options.decals?.get(id) ?? null)
+      : createPbrMaterial(def, { detailNormal: this.noise, detailRough: this.neutral });
+    detailLayerOf(material)?.setEnabled(this.detailOn);
     const created: Entry = {
       def,
+      variant,
       material,
       fallback: true,
       detailFallback: true,
       done: Promise.resolve(material),
     };
-    created.done = this.fill(created).then(() => material);
-    this.entries.set(id, created);
+    created.done = (decal ? this.fillDecal(created) : this.fill(created)).then(() => material);
+    this.entries.set(key, created);
     e = created;
     return e;
+  }
+
+  /** Load a decal's own texture; without an index entry the material stays hidden. */
+  private async fillDecal(e: Entry): Promise<void> {
+    const { def } = e;
+    const decal = this.options.decals?.get(def.id);
+    if (!decal) {
+      this.warnOnce(`materials: ${def.id}: not in the decal index; hidden`);
+      return;
+    }
+    await this.texture(decal.url, 'decal').then(
+      (texture) => {
+        if (this.disposed) return;
+        applyDecalTexture(e.material, texture);
+        e.fallback = false;
+        e.detailFallback = false;
+      },
+      (err: unknown) => {
+        this.warnOnce(
+          `materials: ${def.id}: decal "${decal.file}" failed (${message(err)}); hidden`,
+        );
+      },
+    );
   }
 
   /** Load the macro set and the detail maps for an entry; failures keep the fallback. */
@@ -217,7 +283,7 @@ export class ArtMaterialLibrary {
         ]).then(
           ([normal, rough]) => {
             if (this.disposed) return;
-            pbrDetailLayer(e.material).setMaps(normal, rough);
+            detailLayerOf(e.material)?.setMaps(normal, rough);
             e.detailFallback = false;
           },
           (err: unknown) => {

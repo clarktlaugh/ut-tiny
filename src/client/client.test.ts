@@ -1,5 +1,5 @@
 import type { Object3D } from 'three';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { AudioBackend, VoiceHandle } from '../audio';
 import type { SoundCue } from '../audio/eventSounds';
 import { MemoryStorage, SettingsStore } from '../app/settings';
@@ -14,8 +14,12 @@ import type {
   QualityPreset,
 } from '../render/post';
 import { POST_PRESETS, presetPasses } from '../render/post';
+import { LAUNDRY_ROOM } from '../maps/laundry-room';
+import { fakeArtSource } from '../render/art/fakeArtSource';
 import {
+  artQuery,
   createClient,
+  resolveArtManifest,
   type ClientFrame,
   type ClientRenderer,
   type ClientWindow,
@@ -446,3 +450,221 @@ class FakePost implements PostPipeline {
     this.disposed = true;
   }
 }
+
+class ArtFakePost implements PostPipeline {
+  enabled = true;
+  exposure = 1.1;
+  readonly preset: PostPreset = POST_PRESETS.medium;
+  readonly passes: readonly PostPassName[] = [];
+  readonly bufferSize = { width: 1, height: 1 };
+  setQuality(): void {}
+  setPassEnabled(): boolean {
+    return false;
+  }
+  resetPasses(): void {}
+  isPassEnabled(): boolean {
+    return false;
+  }
+  setSize(): void {}
+  render(): void {}
+  renderInset(): boolean {
+    return false;
+  }
+  dispose(): void {}
+}
+
+/** Enough of a document for `data-ready` and the touch path (no DOM). */
+class FakeDocument extends EventTarget {
+  body = { dataset: {} as Record<string, string> };
+  pointerLockElement = null;
+  exitPointerLock(): void {}
+}
+
+describe('client shell with art', () => {
+  const artMap = { ...LAUNDRY_ROOM, art: { manifest: '/maps/laundry/art.json' } };
+
+  async function artClient(search: string, options: { fail?: RegExp } = {}) {
+    const win = new FakeWindow() as FakeWindow & { location: { search: string } };
+    win.location = { search };
+    const doc = new FakeDocument();
+    const source = fakeArtSource(options.fail ? { fail: options.fail } : {});
+    const post = new ArtFakePost();
+    const client = await createClient({
+      canvas: {} as HTMLCanvasElement,
+      map: artMap,
+      touch: true,
+      mountInputOverlay: () => {},
+      renderer: new FakeRenderer(),
+      audio: false,
+      window: win as unknown as ClientWindow,
+      document: doc as unknown as Document,
+      settings: new SettingsStore(new MemoryStorage()),
+      scheduler: MANUAL,
+      pauseOnBlur: false,
+      post: () => post,
+      art: { source, textureIndex: null },
+    });
+    return { client, source, doc, post };
+  }
+
+  it('loads the map art, hands the manifest exposure to the post chain and sets data-ready after the first frame', async () => {
+    const { client, source, doc, post } = await artClient('');
+    expect(client.artStatus).toBe('loading');
+    expect(doc.body.dataset.ready).toBeUndefined();
+    const result = await client.artReady;
+    expect(result?.ok).toBe(true);
+    expect(client.artStatus).toBe('on');
+    expect(post.exposure).toBe(19); // the fake manifest's exposure
+    expect(source.calls[0]).toBe('/maps/laundry/art.json');
+    expect(client.view.art).not.toBeNull();
+    expect(client.view.mapView.brushes.visible).toBe(false);
+    // Not ready until a frame is drawn too.
+    await Promise.resolve();
+    expect(doc.body.dataset.ready).toBeUndefined();
+    client.session.advance(1 / 60);
+    await client.ready;
+    expect(doc.body.dataset.ready).toBe('1');
+    // A frame with the art on lights the view model from the probes and anchors the fallback.
+    client.session.advance(1 / 60);
+    const probes = client.view.art!.probes;
+    expect(probes.isAttached(client.viewModel.scene)).toBe(true);
+    client.dispose();
+    expect(client.view.art).toBeNull();
+    expect(probes.size).toBe(0);
+  });
+
+  it('falls back to the grey box on a failed bundle: one warning, default exposure, still ready', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { client, doc, post } = await artClient('', { fail: /scene\.glb/ });
+      const result = await client.artReady;
+      expect(result?.ok).toBe(false);
+      expect(client.artStatus).toBe('failed');
+      expect(post.exposure).toBe(1.1);
+      expect(client.view.mapView.brushes.visible).toBe(true);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(error).not.toHaveBeenCalled();
+      client.session.advance(1 / 60);
+      await client.ready;
+      expect(doc.body.dataset.ready).toBe('1');
+      client.dispose();
+    } finally {
+      warn.mockRestore();
+      error.mockRestore();
+    }
+  });
+
+  it('stays off with ?art=0 and when a fake renderer has no asset source', async () => {
+    const off = await artClient('?art=0');
+    expect(await off.client.artReady).toBeNull();
+    expect(off.client.artStatus).toBe('off');
+    expect(off.source.calls).toEqual([]);
+    off.client.session.advance(1 / 60);
+    await off.client.ready;
+    expect(off.doc.body.dataset.ready).toBe('1');
+    off.client.dispose();
+
+    const noSource = await createClient({
+      canvas: {} as HTMLCanvasElement,
+      map: artMap,
+      touch: false,
+      renderer: new FakeRenderer(),
+      audio: false,
+      window: new FakeWindow() as unknown as ClientWindow,
+      settings: new SettingsStore(new MemoryStorage()),
+      scheduler: MANUAL,
+      pauseOnBlur: false,
+    });
+    expect(await noSource.artReady).toBeNull();
+    expect(noSource.artStatus).toBe('off');
+    noSource.dispose();
+  });
+
+  it('resolves the manifest from the query, the option and the map', () => {
+    const map = { art: { manifest: '/m.json' } };
+    expect(resolveArtManifest(map, undefined, '')).toBe('/m.json');
+    expect(resolveArtManifest(map, true, '')).toBe('/m.json');
+    expect(resolveArtManifest(map, false, '')).toBeNull();
+    expect(resolveArtManifest(map, false, '?art=1')).toBe('/m.json');
+    expect(resolveArtManifest(map, true, '?art=0')).toBeNull();
+    expect(resolveArtManifest({}, true, '?art=1')).toBeNull();
+    expect(resolveArtManifest({}, { manifest: '/o.json' }, '')).toBe('/o.json');
+    expect(resolveArtManifest(map, { manifest: '/o.json' }, '')).toBe('/o.json');
+    expect(artQuery('?art=0')).toBe(false);
+    expect(artQuery('?x=1&art=1')).toBe(true);
+    expect(artQuery('')).toBeUndefined();
+  });
+});
+
+/** A backend with loop and reverb support, so the default ambience can be heard. */
+class LoopAudio extends FakeAudio {
+  loops: string[] = [];
+  stopped = 0;
+  reverbs: (number | null)[] = [];
+  playLoop(_b: number, cue: { sound: string }): VoiceHandle {
+    this.loops.push(cue.sound);
+    return { stop: () => void this.stopped++ };
+  }
+  setReverb(impulse: unknown, wet: number): void {
+    this.reverbs.push(impulse ? wet : null);
+  }
+}
+
+describe('client shell ambience (P75)', () => {
+  async function ambienceClient(
+    extra: { ambience?: boolean; audio?: false; map?: typeof LAUNDRY_ROOM } = {},
+  ) {
+    const audio = new LoopAudio();
+    const client = await createClient({
+      canvas: {} as HTMLCanvasElement,
+      seed: 3,
+      touch: false,
+      renderer: new FakeRenderer(),
+      audio: extra.audio ?? audio,
+      window: new FakeWindow() as unknown as ClientWindow,
+      settings: new SettingsStore(new MemoryStorage()),
+      scheduler: MANUAL,
+      pauseOnBlur: false,
+      ...(extra.ambience !== undefined ? { ambience: extra.ambience } : {}),
+      ...(extra.map ? { map: extra.map } : {}),
+    });
+    return { client, audio };
+  }
+
+  it('plays the map ambience by default once audio runs, and stops it on dispose', async () => {
+    const { client, audio } = await ambienceClient();
+    expect(audio.reverbs).toHaveLength(1);
+    expect(audio.reverbs[0]).toBeGreaterThan(0);
+    client.session.advance(1 / 60);
+    expect(audio.loops).toEqual([]);
+    await audio.resume();
+    client.session.advance(1 / 60);
+    expect([...audio.loops].sort()).toEqual(['ambDryerTumble', 'ambWasherSlosh']);
+    client.dispose();
+    expect(audio.stopped).toBe(2);
+    expect(audio.reverbs.at(-1)).toBeNull();
+  });
+
+  it('stays silent with ambience: false, without audio and on a map without loops', async () => {
+    const off = await ambienceClient({ ambience: false });
+    await off.audio.resume();
+    off.client.session.advance(1 / 60);
+    expect(off.audio.loops).toEqual([]);
+    expect(off.audio.reverbs).toEqual([]);
+    off.client.dispose();
+
+    const mute = await ambienceClient({ audio: false });
+    expect(mute.client.audio).toBeNull();
+    mute.client.dispose();
+
+    const quiet = await ambienceClient({
+      map: { ...LAUNDRY_ROOM, ambience: { ...LAUNDRY_ROOM.ambience, loops: [] } },
+    });
+    await quiet.audio.resume();
+    quiet.client.session.advance(1 / 60);
+    expect(quiet.audio.loops).toEqual([]);
+    expect(quiet.audio.reverbs).toEqual([]);
+    quiet.client.dispose();
+  });
+});

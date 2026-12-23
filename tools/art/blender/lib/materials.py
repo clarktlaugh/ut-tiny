@@ -18,7 +18,7 @@ import bpy
 FAMILIES = (
     "floor", "tile", "concrete", "wall", "drywall", "ceiling", "enamel", "metal", "chrome",
     "steel", "wood", "plastic", "fabric", "cardboard", "rubber", "glass", "water",
-    "porcelain", "paper",
+    "porcelain", "paper", "decal",
 )
 
 #: Placeholder sRGB colors by family (``PLACEHOLDER_COLORS`` in src/render/scene/materials.ts).
@@ -27,7 +27,7 @@ COLORS = {
     "drywall": 0xC4BDB0, "ceiling": 0xD6D2C8, "enamel": 0xE8E8E2, "metal": 0x8F959C,
     "chrome": 0xB8BEC4, "steel": 0x7F868D, "wood": 0x8B6A47, "plastic": 0x4F7FA8,
     "fabric": 0x9A6F8E, "cardboard": 0xA88A5F, "rubber": 0x2F3236, "glass": 0x9FC4CC,
-    "water": 0x3F6F8F, "porcelain": 0xF0EEE8, "paper": 0xE2DCCD,
+    "water": 0x3F6F8F, "porcelain": 0xF0EEE8, "paper": 0xE2DCCD, "decal": 0xB7A58C,
 }
 
 _ID = re.compile(r"^([a-z]+)(-[a-z0-9]+)+$")
@@ -73,6 +73,14 @@ def get(material_id: str) -> bpy.types.Material:
         bsdf.inputs["Sheen Weight"].default_value = 0.6
     elif fam == "rubber":
         bsdf.inputs["Roughness"].default_value = 0.8
+    elif fam == "decal":
+        # Alpha-blended projected quads (P81); ``detail/decals.py`` wires the PNG and its
+        # alpha into this material's tree, so stills show the texture over the placeholder.
+        bsdf.inputs["Roughness"].default_value = 0.5
+        if hasattr(mat, "surface_render_method"):
+            mat.surface_render_method = "BLENDED"
+        else:  # Blender < 4.2
+            mat.blend_method = "BLEND"
     else:
         bsdf.inputs["Roughness"].default_value = 0.6
     return mat

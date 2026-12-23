@@ -14,7 +14,8 @@ import {
 } from 'three';
 import { MATERIAL_FAMILIES } from '../art/manifest';
 import { placeholderColor } from '../scene/materials';
-import { ArtMaterialLibrary } from './artMaterialLibrary';
+import { ArtMaterialLibrary, materialKey, parseMaterialKey } from './artMaterialLibrary';
+import { applyDecalTexture, createDecalMaterial, isDecalMaterial } from './decalMaterial';
 import { createPbrMaterial, pbrDetailLayer } from './createPbrMaterial';
 import {
   DETAIL_FADE,
@@ -24,6 +25,7 @@ import {
   applyDetailHooks,
   detailLayerOf,
 } from './detailShader';
+import { ClampToEdgeWrapping, RepeatWrapping } from 'three';
 import {
   configureArtTexture,
   isPackedNormalKtx2,
@@ -101,9 +103,15 @@ describe('material definitions', () => {
     expect(custom.detailTiling).toBe(1);
   });
 
-  it('has a physics row for every family in the contract', () => {
+  it('has a physics row for every family in the contract, and a shared set for all but decal', () => {
     for (const family of MATERIAL_FAMILIES) {
       expect(FAMILY_PHYSICS[family], family).toBeDefined();
+      if (family === 'decal') {
+        // P81: a decal's texture is its own file in the map's decal index, not a shared set.
+        expect(INDEX.families[family]).toBeUndefined();
+        expect(INDEX.detail[family]).toBeUndefined();
+        continue;
+      }
       expect(INDEX.families[family], `${family} set`).toBeDefined();
       expect(INDEX.detail[family], `${family} detail`).toBeDefined();
     }
@@ -137,11 +145,25 @@ describe('material definitions', () => {
     expect(sixty.tiling).toBe(36);
   });
 
-  it('picks the physical model for enamel, fabric and glass but not wood', () => {
+  it('picks the physical model for enamel and fabric but not wood or glass', () => {
     expect(needsPhysical(resolveMaterialDef('enamel-washer'))).toBe(true);
     expect(needsPhysical(resolveMaterialDef('fabric-towel'))).toBe(true);
-    expect(needsPhysical(resolveMaterialDef('glass-window'))).toBe(true);
     expect(needsPhysical(resolveMaterialDef('wood-shelf'))).toBe(false);
+    // P86: glass and water blend instead of transmitting (no second opaque pass).
+    expect(needsPhysical(resolveMaterialDef('glass-window'))).toBe(false);
+  });
+
+  it('gives no material transmission; glass and water blend, the bulb globe is opaque', () => {
+    for (const family of Object.keys(FAMILY_PHYSICS)) {
+      expect(FAMILY_PHYSICS[family]!.transmission, family).toBe(0);
+    }
+    for (const id of ['glass-bulb', 'glass-display', 'glass-lens', 'glass-window', 'water-tub']) {
+      expect(resolveMaterialDef(id).transmission, id).toBe(0);
+    }
+    expect(resolveMaterialDef('glass-window').opacity).toBeLessThan(0.5);
+    expect(resolveMaterialDef('water-tub').opacity).toBeLessThan(1);
+    expect(resolveMaterialDef('glass-bulb').opacity).toBe(1);
+    expect(resolveMaterialDef('wood-shelf').opacity).toBe(1);
   });
 });
 
@@ -212,7 +234,11 @@ describe('detail shader hooks', () => {
     const washer = createPbrMaterial(resolveMaterialDef('enamel-washer'), detail);
     expect((washer as MeshPhysicalMaterial).clearcoat).toBe(1);
     const glass = createPbrMaterial(resolveMaterialDef('glass-window'), detail);
-    expect((glass as MeshPhysicalMaterial).transmission).toBeGreaterThan(0.9);
+    expect(glass.transparent).toBe(true);
+    expect(glass.depthWrite).toBe(false);
+    expect(glass.opacity).toBeCloseTo(resolveMaterialDef('glass-window').opacity);
+    expect(shelf.transparent).toBe(false);
+    expect(shelf.depthWrite).toBe(true);
     const on = pbrDetailLayer(towel);
     expect(on.enabled).toBe(true);
     on.setEnabled(false);
@@ -358,5 +384,156 @@ describe('KTX2 metadata', () => {
       expect(isPackedNormalKtx2(file(detail.normal)), `${family} detail normal`).toBe(true);
       expect(isPackedNormalKtx2(file(detail.rough)), `${family} detail rough`).toBe(false);
     }
+  });
+});
+
+describe('decal materials (P81)', () => {
+  const DECALS = new Map([
+    [
+      'decal-label-detergent',
+      {
+        name: 'label-detergent',
+        material: 'decal-label-detergent',
+        file: 'label-detergent.ktx2',
+        url: '/maps/laundry/decals/label-detergent.ktx2',
+        kind: 'label' as const,
+        roughness: 0.45,
+        size: { w: 0.124, h: 0.186 },
+        pixels: { w: 256, h: 512 },
+      },
+    ],
+  ]);
+
+  it('builds an alpha-blended, depth-read-only, polygon-offset material with the index roughness', () => {
+    const def = resolveMaterialDef('decal-label-detergent');
+    expect(def.family).toBe('decal');
+    expect(def.set).toBeNull();
+    const material = createDecalMaterial(def, { roughness: 0.45 });
+    expect(material).toBeInstanceOf(MeshStandardMaterial);
+    expect(material).not.toBeInstanceOf(MeshPhysicalMaterial);
+    expect(material.name).toBe('decal-label-detergent');
+    expect(material.transparent).toBe(true);
+    expect(material.depthWrite).toBe(false);
+    expect(material.depthTest).toBe(true);
+    expect(material.polygonOffset).toBe(true);
+    expect(material.polygonOffsetFactor).toBe(-1);
+    expect(material.polygonOffsetUnits).toBe(-4);
+    expect(material.roughness).toBe(0.45);
+    expect(material.metalness).toBe(0);
+    expect(material.color.getHex()).toBe(0xffffff);
+    expect(material.visible).toBe(false); // hidden until its texture is in
+    expect(detailLayerOf(material)).toBeUndefined(); // no detail layer on a decal
+    expect(isDecalMaterial(material)).toBe(true);
+    expect(isDecalMaterial(new MeshStandardMaterial())).toBe(false);
+    const texture = new DataTexture(new Uint8Array(4), 1, 1);
+    applyDecalTexture(material, texture);
+    expect(material.map).toBe(texture);
+    expect(material.visible).toBe(true);
+    // Without an index entry the roughness is the family's middle.
+    const orphan = createDecalMaterial(def, null);
+    expect(orphan.roughness).toBeCloseTo(
+      (FAMILY_PHYSICS.decal!.roughness[0] + FAMILY_PHYSICS.decal!.roughness[1]) / 2,
+    );
+  });
+
+  it('clamps and reads sRGB for the decal texture kind', () => {
+    const decal = new DataTexture(new Uint8Array(4), 1, 1);
+    configureArtTexture(decal, 'decal', 8);
+    expect(decal.wrapS).toBe(ClampToEdgeWrapping);
+    expect(decal.wrapT).toBe(ClampToEdgeWrapping);
+    expect(decal.colorSpace).toBe(SRGBColorSpace);
+    expect(decal.anisotropy).toBe(8);
+    const albedo = new DataTexture(new Uint8Array(4), 1, 1);
+    configureArtTexture(albedo, 'srgb', 8);
+    expect(albedo.wrapS).toBe(RepeatWrapping);
+  });
+
+  it('is textured by the library from the decal index, hidden when the index lacks the slot or the file fails', async () => {
+    const source = fakeSource(/wear-scuffs/);
+    const warn = vi.fn();
+    const decals = new Map(DECALS);
+    decals.set('decal-wear-scuffs', {
+      ...DECALS.get('decal-label-detergent')!,
+      name: 'wear-scuffs',
+      material: 'decal-wear-scuffs',
+      file: 'wear-scuffs.ktx2',
+      url: '/maps/laundry/decals/wear-scuffs.ktx2',
+      roughness: 0.7,
+    });
+    const lib = new ArtMaterialLibrary({ textures: source, index: INDEX, decals, warn });
+    const label = lib.get('decal-label-detergent', 'probe');
+    const scuffs = lib.get('decal-wear-scuffs', 'probe');
+    const orphan = lib.get('decal-print-outlet', 'probe');
+    expect(lib.isDecal('decal-label-detergent')).toBe(true);
+    expect(lib.isDecal('paper-label')).toBe(false);
+    expect(label.visible).toBe(false);
+    expect(label.roughness).toBe(0.45);
+    expect(scuffs.roughness).toBe(0.7);
+    await lib.ready();
+    expect(label.visible).toBe(true);
+    expect(label.map?.name).toBe('/maps/laundry/decals/label-detergent.ktx2');
+    expect(label.map?.wrapS).toBe(ClampToEdgeWrapping);
+    expect(label.map?.colorSpace).toBe(SRGBColorSpace);
+    expect(lib.isFallback(materialKey('decal-label-detergent', 'probe'))).toBe(false);
+    expect(scuffs.visible).toBe(false);
+    expect(lib.isFallback(materialKey('decal-wear-scuffs', 'probe'))).toBe(true);
+    expect(orphan.visible).toBe(false);
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(String(warn.mock.calls[0]![0])).toMatch(/decal-print-outlet.*not in the decal index/);
+    expect(String(warn.mock.calls[1]![0])).toMatch(/decal-wear-scuffs.*failed.*hidden/);
+    expect(source.calls).toEqual([
+      '/maps/laundry/decals/label-detergent.ktx2',
+      '/maps/laundry/decals/wear-scuffs.ktx2',
+    ]);
+    // Toggling the detail layer skips decals (they have none) without throwing.
+    lib.setDetailEnabled(false);
+    lib.dispose();
+    // Without an index at all every decal is hidden, with one warning each.
+    const bare = new ArtMaterialLibrary({ textures: fakeSource(), index: INDEX, warn: vi.fn() });
+    await bare.load(materialKey('decal-label-detergent', 'probe'));
+    expect(bare.get('decal-label-detergent', 'probe').visible).toBe(false);
+  });
+
+  it('hands out a probe-lit variant per id that shares the textures with the static one', async () => {
+    const source = fakeSource();
+    const lib = new ArtMaterialLibrary({ textures: source, index: INDEX, warn: vi.fn() });
+    const sock = lib.get('fabric-sock');
+    const sockProbe = lib.get('fabric-sock', 'probe');
+    expect(sockProbe).not.toBe(sock);
+    expect(sockProbe.name).toBe('fabric-sock');
+    expect(lib.get('fabric-sock', 'probe')).toBe(sockProbe);
+    expect(lib.get('fabric-sock', 'static')).toBe(sock);
+    expect(lib.ids.sort()).toEqual(['fabric-sock', 'fabric-sock@probe']);
+    expect(parseMaterialKey('fabric-sock@probe')).toEqual({ id: 'fabric-sock', variant: 'probe' });
+    expect(parseMaterialKey('fabric-sock')).toEqual({ id: 'fabric-sock', variant: 'static' });
+    await lib.ready();
+    expect(sockProbe.map).toBe(sock.map); // one load per URL
+    expect(source.calls).toHaveLength(5);
+    expect(lib.isFallback('fabric-sock@probe')).toBe(false);
+    // Both carry the detail layer and the same tint.
+    expect(pbrDetailLayer(sockProbe).uniforms.utTint.value).toEqual(
+      pbrDetailLayer(sock).uniforms.utTint.value,
+    );
+    lib.setDetailEnabled(false);
+    expect(pbrDetailLayer(sockProbe).enabled).toBe(false);
+  });
+
+  it('tints the P74 scatter ids: grey lint and dust, pale blue granules', () => {
+    const lint = resolveMaterialDef('fabric-lint', { index: INDEX });
+    expect(lint.tint).toBe(0xbdbfc6);
+    expect(lint.tintMode).toBe('recolor');
+    expect(lint.set).toBe(INDEX.families.fabric);
+    const dust = resolveMaterialDef('fabric-dust', { index: INDEX });
+    expect(dust.tint).toBe(0x9a958c);
+    expect(dust.tintMode).toBe('recolor');
+    const granule = resolveMaterialDef('plastic-granule', { index: INDEX });
+    expect(granule.tint).toBe(0xa9d6e8);
+    expect(granule.tintMode).toBe('recolor');
+    expect(granule.set).toBe(INDEX.families.plastic);
+    // The other scatter kinds keep the ids the clothes pile and the shelf already use.
+    expect(resolveMaterialDef('fabric-sock', { index: INDEX }).tint).toBe(
+      MATERIAL_OVERRIDES['fabric-sock']!.tint,
+    );
+    expect(resolveMaterialDef('wood-clothespin', { index: INDEX }).set).toBe(INDEX.families.wood);
   });
 });

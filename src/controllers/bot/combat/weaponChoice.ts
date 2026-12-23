@@ -9,6 +9,11 @@
  * targets or clusters and never inside the blast the shooter's own health
  * cannot take (`redeemerSafeDistance`); mines count for much more while the
  * bot retreats, so it tosses them at whoever follows.
+ *
+ * P82: below `TACTICS_LEVEL` precision weapons (sniper, scoped shock) score
+ * at `UNSKILLED_PRECISION_FACTOR` of their power, matching the pickup rating
+ * (P78): those bots never settle or scope, so a Novice holding the scoped
+ * shock fights worse than with the plain one or rockets.
  */
 import type { WeaponTable } from '../../../sim/inventory';
 import { ammoOf, hasAmmo } from '../../../sim/inventory';
@@ -17,6 +22,7 @@ import {
   REDEEMER_CLUSTER,
   REDEEMER_FAR,
   REDEEMER_RISK,
+  TACTICS_LEVEL,
   WEAPON_RANGES,
   rangeFit,
   type WeaponRange,
@@ -30,8 +36,13 @@ export const LOW_AMMO_FACTOR = 0.6;
 /** Mines score this much more while retreating: a trail for the pursuer. */
 export const RETREAT_MINES_BOOST = 4;
 
+/** Below `TACTICS_LEVEL` a precision weapon's score is scaled by this (P82). */
+export const UNSKILLED_PRECISION_FACTOR = 0.5;
+
 /** What the bot knows beyond the distance when it picks a weapon. */
 export interface ChoiceContext {
+  /** The bot's skill level; precision weapons count less below `TACTICS_LEVEL` (P82). */
+  level?: number;
   /** Enemies within `CLUSTER_RADIUS` of the target, the target included (1 when unknown). */
   cluster?: number;
   /** The bot is falling back to a pickup (goal `retreat`). */
@@ -102,7 +113,11 @@ export function weaponScore(
     if (shots < LOW_AMMO_SHOTS) ammoFactor = LOW_AMMO_FACTOR;
   }
   const boost = weapon === 'mines' && ctx.retreating ? RETREAT_MINES_BOOST : 1;
-  return range.power * rangeFit(range, dist) * ammoFactor * boost;
+  const skill =
+    range.precision && ctx.level !== undefined && ctx.level < TACTICS_LEVEL
+      ? UNSKILLED_PRECISION_FACTOR
+      : 1;
+  return range.power * rangeFit(range, dist) * ammoFactor * boost * skill;
 }
 
 /**

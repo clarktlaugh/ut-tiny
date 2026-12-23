@@ -31,6 +31,8 @@ export const PLACEHOLDER_COLORS: Readonly<Record<string, number>> = {
   water: 0x3f6f8f,
   porcelain: 0xf0eee8,
   paper: 0xe2dccd,
+  // Projected labels, prints and wear (P81); a stand-in only, decals ship textured.
+  decal: 0xb7a58c,
 };
 
 /** Fallback for an empty id. */

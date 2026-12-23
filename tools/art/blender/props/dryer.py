@@ -27,6 +27,11 @@ FRONT = -app.D / 2
 BACK = app.D / 2
 LINER = 0.004
 CORNERS = (0.04, 0.04, 0.005, 0.005)  # ceiling corners round, floor corners nearly square
+CENTER_X = 1.20  # dryer centre in room meters (game x 48), for wall fixtures given in room meters
+OUTLET_240 = {"x": 1.27, "z": 1.1}  # mirrors rooms/laundry_shell.py
+#: The drum lamp in the ceiling of the opening, under laundry_scene.DRUM_LAMP (game (48, 29, -22)):
+#: centre (x, y) and the lens' bottom; the housing is a flat bezel on the drum ceiling.
+LAMP = {"x": 0.0, "y": -0.25, "lens_r": 0.018, "lens_bottom": 0.716, "bezel": (0.064, 0.036, 0.006)}
 
 
 def profile(grow=0.0, floor_grow=False):
@@ -95,6 +100,34 @@ def door(col):
     materials.assign(hinge_obj, "metal-hinge")
     mesh.shade_smooth(hinge_obj)
     return [slab, glass, bezel, hinge_obj]
+
+
+def drum_lamp(col):
+    """The drum light every front-loader has: a lens dome in a flat bezel on the drum ceiling, just
+    inside the opening, in front of the top baffle and off the walkable floor."""
+    bw, bd, bt = LAMP["bezel"]
+    ceil = ROOM["ceil"]
+    housing = mesh.box("drumLampHousing", (bw, bd, bt), (LAMP["x"], LAMP["y"], ceil - bt / 2), col, radius=0.003)
+    seat = mesh.cylinder("lamp_seat", LAMP["lens_r"] + 0.0005, bt * 2, (LAMP["x"], LAMP["y"], ceil - bt), col, segments=32)
+    mesh.boolean(housing, seat)
+    screws = [mesh.cylinder(f"lamp_screw{i}", 0.003, 0.0015, (LAMP["x"] + sx * (bw / 2 - 0.007), LAMP["y"], ceil - bt - 0.0007),
+                            col, segments=12) for i, sx in enumerate((-1, 1))]
+    materials.assign(housing, "plastic-housing")
+    for s in screws:
+        materials.assign(s, "metal-screw")
+    housing = mesh.join([housing, *screws], "drumLampHousing")
+    mesh.shade_smooth(housing)
+    # Lens: a frosted dome from inside the bezel seat down to ``lens_bottom``.
+    r, top, bottom = LAMP["lens_r"], ceil - 0.001, LAMP["lens_bottom"]
+    h = top - bottom
+    rings = []
+    for f, k in ((0.0, 1.0), (0.35, 1.0), (0.6, 0.92), (0.8, 0.74), (0.93, 0.45), (1.0, 0.12)):
+        rings.append([Vector((LAMP["x"] + r * k * p.x, LAMP["y"] + r * k * p.y, top - f * h))
+                      for p in mesh.rounded_rect(1.0, 1.0, 1.0, 6)])
+    lens = mesh.loft("drumLamp", rings, col, cap_start=True, cap_end=True)
+    materials.assign(lens, "glass-lens")
+    mesh.shade_smooth(lens, 60)
+    return [housing, lens]
 
 
 def build(col, group, origin):
@@ -182,7 +215,10 @@ def build(col, group, origin):
     materials.assign(exhaust, "metal-exhaust")
     mesh.shade_smooth(exhaust)
     parts.append(exhaust)
-    parts.append(app.cord(col, 0.22))
+    # The cord runs to the shell's 240 V receptacle (laundry_shell.OUTLET_240, x 1.27 real,
+    # 0.07 right of the dryer centre at 1.20), left of the vent plate, with a 30 A plug.
+    parts.append(app.cord_240(col, 0.07, OUTLET_240["x"] - CENTER_X, outlet_z=OUTLET_240["z"]))
+    parts += drum_lamp(col)
     return parts
 
 

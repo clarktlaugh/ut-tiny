@@ -38,6 +38,10 @@ export const PROBE_BYTES = PROBE_FLOATS * 4;
  * materials of one family apart (`enamel-washer`, `enamel-door`). This list is
  * the one `src/render/scene/materials.ts` colors; the two are kept equal by a
  * test. Adding a family is a contracts change.
+ *
+ * `decal` (P81) is the one family without a shared texture set: a `decal-*`
+ * slot is a projected label, print or wear quad whose texture and roughness
+ * come from the map's decal index (`ArtManifest.decals`, `decals/index.json`).
  */
 export const MATERIAL_FAMILIES = [
   'floor',
@@ -59,6 +63,7 @@ export const MATERIAL_FAMILIES = [
   'water',
   'porcelain',
   'paper',
+  'decal',
 ] as const;
 
 export type MaterialFamily = (typeof MATERIAL_FAMILIES)[number];
@@ -149,6 +154,17 @@ export interface ArtEnvironment {
 }
 
 /**
+ * The map's decal index (P74's `decals/index.json`, schema in
+ * `src/render/art/decals.ts`): which KTX2 and roughness each `decal-*` slot
+ * of the scene files uses. The decal quads themselves are an ordinary
+ * `scene` file without a lightmap (`decals/decals.glb`), lit by the probes.
+ */
+export interface ArtDecalsRef {
+  /** `decals/index.json`, relative to the manifest. */
+  index: string;
+}
+
+/**
  * Which shared textures a `MaterialId` uses. Physical parameters (roughness
  * range, clearcoat, sheen, transmission) come from the material library by
  * family and id, not from the manifest.
@@ -190,9 +206,17 @@ export interface ArtManifest {
   lightmaps: ArtLightmap[];
   probes: ArtProbeGrid;
   environment: ArtEnvironment;
+  /**
+   * The decal index, when a scene file carries `decal-*` slots. Absent for a
+   * bundle without decals; a `decal-*` slot then renders nothing.
+   */
+  decals?: ArtDecalsRef;
   /** Per-map exposure applied before ACES tonemapping. */
   exposure: number;
-  /** Texture sets per material id used by the scene. */
+  /**
+   * Texture sets per material id used by the scene. `decal-*` ids are not
+   * listed here: their textures come from the decal index, not a shared set.
+   */
   materials: Record<MaterialId, ArtMaterialRef>;
   /** Hide the placeholder brush meshes once the bundle is up. Always true in M5. */
   hideBrushes: boolean;
@@ -425,6 +449,10 @@ export function parseArtManifest(json: unknown): ArtManifest {
   const environment: ArtEnvironment = {
     file: str(obj(o.environment, 'environment').file, 'environment.file'),
   };
+  const decals: ArtDecalsRef | undefined =
+    o.decals === undefined
+      ? undefined
+      : { index: str(obj(o.decals, 'decals').index, 'decals.index') };
   return {
     version: ART_MANIFEST_VERSION,
     map,
@@ -432,6 +460,7 @@ export function parseArtManifest(json: unknown): ArtManifest {
     lightmaps,
     probes: probes(o.probes, 'probes'),
     environment,
+    ...(decals ? { decals } : {}),
     exposure: positive(o.exposure, 'exposure'),
     materials: materials(o.materials, 'materials'),
     hideBrushes: bool(o.hideBrushes, 'hideBrushes'),

@@ -8,17 +8,32 @@ import { DEMOS } from './src/demos/registry';
 /** Build-time environment (Netlify sets `COMMIT_REF` and `CONTEXT`). */
 const ENV = loadEnv('production', '.', '');
 
-/** Commit being built: Netlify's `COMMIT_REF`, else `git rev-parse HEAD`, else `dev`. */
-function commitSha(): string {
-  const fromNetlify = ENV.COMMIT_REF?.trim();
-  if (fromNetlify) return fromNetlify;
+/** `git rev-parse HEAD`, or undefined outside a git checkout. */
+function gitHead(): string | undefined {
   try {
     const out: unknown = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] });
     const sha = String(out).trim();
-    return /^[0-9a-f]{7,64}$/.test(sha) ? sha : 'dev';
+    return /^[0-9a-f]{7,64}$/.test(sha) ? sha : undefined;
   } catch {
-    return 'dev';
+    return undefined;
   }
+}
+
+/** The commit Netlify asked for (`COMMIT_REF`), if any. */
+const REQUESTED = ENV.COMMIT_REF?.trim() || undefined;
+
+/**
+ * Commit being built: the checked-out tree (`git rev-parse HEAD`), else Netlify's
+ * `COMMIT_REF`, else `dev`. The tree wins because a deploy preview can check out
+ * another commit than `COMMIT_REF` names (netlify.toml moves a stale checkout to
+ * the branch tip, P83); `/version.json` must say what was really built.
+ */
+function commitSha(): string {
+  const head = gitHead();
+  if (head && REQUESTED && head !== REQUESTED) {
+    console.warn(`[version.json] building ${head}; Netlify's COMMIT_REF is ${REQUESTED}`);
+  }
+  return head ?? REQUESTED ?? 'dev';
 }
 
 const COMMIT = commitSha();
@@ -32,6 +47,7 @@ function versionJson(): Plugin {
     JSON.stringify(
       {
         commit: COMMIT,
+        ...(REQUESTED && REQUESTED !== COMMIT ? { commitRef: REQUESTED } : {}),
         context: ENV.CONTEXT || 'local',
         builtAt: new Date().toISOString(),
       },

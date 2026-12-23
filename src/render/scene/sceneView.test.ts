@@ -648,3 +648,83 @@ describe('debug camera', () => {
     }
   });
 });
+
+describe('MapView art layer', () => {
+  const lit: MapDef = {
+    ...LAUNDRY_SKETCH,
+    lights: [
+      { kind: 'ambient', temperatureK: 6500, intensity: 0.3 },
+      { kind: 'point', position: { x: 10, y: 50, z: 0 }, temperatureK: 2700, intensity: 1.4 },
+      {
+        kind: 'point',
+        position: { x: 0, y: 90, z: 0 },
+        temperatureK: 2700,
+        intensity: 1.4,
+        castShadow: true,
+      },
+      { kind: 'directional', direction: { x: 0, y: -1, z: 0.5 }, temperatureK: 5500, intensity: 1 },
+    ],
+  };
+
+  it('hides the brushes and shows the art root, leaving the markers alone', () => {
+    const view = new MapView(lit, { showMarkers: true });
+    expect(view.art.visible).toBe(false);
+    expect(view.artVisible).toBe(false);
+    const root = new Mesh(new BufferGeometry(), new MeshStandardMaterial());
+    view.addArt(root);
+    expect(view.art.children).toEqual([root]);
+    view.setArtVisible(true);
+    expect(view.artVisible).toBe(true);
+    expect(view.art.visible).toBe(true);
+    expect(view.brushes.visible).toBe(false);
+    expect(view.props.visible).toBe(false);
+    expect(view.markers.visible).toBe(true);
+    view.setMarkersVisible(false);
+    expect(view.markers.visible).toBe(false);
+    expect(view.brushes.visible).toBe(false);
+    view.setArtVisible(false);
+    expect(view.brushes.visible).toBe(true);
+    expect(view.art.visible).toBe(false);
+    // The manifest can keep the grey box under the art.
+    view.setArtVisible(true, { hideBrushes: false });
+    expect(view.brushes.visible).toBe(true);
+    expect(view.art.visible).toBe(true);
+    view.dispose();
+  });
+
+  it('reduces the real-time lights to the shadow-casting bulb in physical units, and back', () => {
+    const view = new MapView(lit);
+    const bulb = view.bulb!;
+    expect(bulb.castShadow).toBe(true);
+    expect(bulb.position.y).toBe(90);
+    expect(bulb.decay).toBe(0);
+    view.setArtVisible(true, { bulbLumens: 800 });
+    const visible = view.lights.children.filter((l) => l.visible);
+    expect(visible).toEqual([bulb]);
+    expect(bulb.decay).toBe(2);
+    expect(bulb.intensity).toBeGreaterThan(100); // 800 lm at 40× is hundreds of three.js candela
+    const half = bulb.intensity;
+    view.setArtVisible(true, { bulbLumens: 1600 });
+    expect(bulb.intensity).toBeCloseTo(half * 2, 6);
+    view.setArtVisible(false);
+    expect(view.lights.children.every((l) => l.visible)).toBe(true);
+    expect(bulb.decay).toBe(0);
+    expect(bulb.intensity).toBe(1.4);
+    view.dispose();
+  });
+
+  it('picks the first point light as the bulb when none casts a shadow, and none without point lights', () => {
+    const noShadow = new MapView({ ...lit, lights: lit.lights.filter((l) => !l.castShadow) });
+    expect(noShadow.bulb?.position.y).toBe(50);
+    noShadow.setArtVisible(true);
+    expect(noShadow.lights.children.filter((l) => l.visible)).toHaveLength(1);
+    noShadow.dispose();
+    const dark = new MapView({ ...lit, lights: [lit.lights[0]!] });
+    expect(dark.bulb).toBeNull();
+    dark.setArtVisible(true);
+    expect(dark.lights.children.filter((l) => l.visible)).toHaveLength(0);
+    dark.setArtVisible(false);
+    expect(dark.lights.children.filter((l) => l.visible)).toHaveLength(dark.lights.children.length);
+    dark.dispose();
+  });
+});
