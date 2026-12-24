@@ -29,12 +29,20 @@ export interface DemoEntry {
   readonly whatToCheck: string;
   /** Three to five items for the demo's What-to-check card. */
   readonly checklist: readonly string[];
+  /**
+   * Key of the registered map (`src/maps/index.ts`) the demo plays on and dresses with
+   * that map's art bundle, if it has one (P96). The preview smoke derives its art pages,
+   * timeouts and manifest checks from it. Leave it out for benches and for demos that
+   * draw a map without its art (the stopgap `playable`, the sketch `scene`).
+   */
+  readonly map?: string;
 }
 
 export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'laundry-art-tour',
     title: 'Laundry art tour',
+    map: 'laundry-room',
     milestone: 'M5',
     status: 'signoff',
     packet: 'P76',
@@ -69,6 +77,7 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'arsenal-sandbox',
     title: 'Arsenal sandbox',
+    map: 'laundry-room',
     milestone: 'M4',
     status: 'signoff',
     packet: 'P49',
@@ -86,6 +95,7 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'bot-deathmatch',
     title: 'Bot deathmatch',
+    map: 'laundry-room',
     milestone: 'M3',
     status: 'signoff',
     packet: 'P33',
@@ -103,6 +113,7 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'combat-sandbox',
     title: 'Combat sandbox',
+    map: 'laundry-room',
     milestone: 'M2',
     status: 'signoff',
     packet: 'P32',
@@ -120,6 +131,7 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'laundry-walkabout',
     title: 'Laundry walkabout',
+    map: 'laundry-room',
     milestone: 'M1',
     status: 'signoff',
     packet: 'P99',

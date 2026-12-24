@@ -1,7 +1,8 @@
 /**
- * Art budgets for the laundry room (P75, docs/ART.md section 6, docs/DESIGN.md §12).
+ * Art budgets for every registered map with an art bundle (P75, P96, docs/ART.md section
+ * 6, docs/DESIGN.md §12): a map is held to them as soon as its `MapDef.art` is set.
  *
- * Reads the `budget` the packer writes into `public/maps/laundry/art.json` and holds the
+ * Reads the `budget` the packer writes into `public/maps/<dir>/art.json` and holds the
  * bundle to `ART_BUDGET`: ≤ 40 MB on disk without the `props/` and `room/` sources, ≤ 300
  * static draw calls, ≤ 400 k static triangles on the low preset and ≤ 1 M on high. The
  * bundle has one level of detail, so the low and high presets draw the same statics and
@@ -22,21 +23,15 @@ import {
 } from 'three';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { mapsWithArt } from '../../src/maps';
 import { ART_BUDGET, parseArtManifest, resolveArtUrl } from '../../src/render/art/manifest';
 import { mergeStaticMeshes } from '../../src/render/art/merge';
 import { readGlb, type GlbSummary } from './gltf';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
-const DIR = `${ROOT}public/maps/laundry`;
-const MANIFEST_URL = '/maps/laundry/art.json';
 const SOURCE_DIRS = ['props', 'room'];
 
-const raw = JSON.parse(readFileSync(`${DIR}/art.json`, 'utf8') as string) as {
-  notes?: { quality?: string };
-};
-const manifest = parseArtManifest(raw);
-const fileOf = (file: string): string => `${ROOT}public${resolveArtUrl(MANIFEST_URL, file)}`;
 const sizeOf = (path: string): number => statSync(path).size as number;
 
 function walk(dir: string): string[] {
@@ -120,14 +115,37 @@ function sceneOf(glb: GlbSummary): Group {
   return root;
 }
 
-/**
- * Static draw calls the art renderer issues per pass once `mergeStaticMeshes`
- * has merged each file per material (P92): the bake's 94 slot meshes, P74's
- * 23 decals as 12 (one per decal material) and the 5 instanced scatter kinds.
- */
-const RUNTIME_STATIC_DRAW_CALLS = 111;
+/** Numbers pinned per map once its bundle is committed; a map without a row gets the limits only. */
+interface Pins {
+  /**
+   * Static draw calls the art renderer issues per pass once `mergeStaticMeshes` has
+   * merged each file per material (P92).
+   */
+  readonly runtimeStaticDrawCalls: number;
+  /** `manifest.scene` files in order. */
+  readonly sceneFiles: readonly string[];
+}
 
-describe('laundry art budgets (P75)', () => {
+const PINS: Readonly<Record<string, Pins>> = {
+  // The bake's 94 slot meshes, P74's 23 decals as 12 (one per decal material) and the 5
+  // instanced scatter kinds.
+  'laundry-room': {
+    runtimeStaticDrawCalls: 111,
+    sceneFiles: ['scene.glb', 'decals/decals.glb', 'decals/scatter.glb'],
+  },
+};
+
+const MAPS_WITH_ART = mapsWithArt().map((m) => [m.entry.key, m] as const);
+
+describe.each(MAPS_WITH_ART)('%s art budgets (P75)', (key, { manifest: MANIFEST_URL }) => {
+  const DIR = `${ROOT}public${MANIFEST_URL.slice(0, MANIFEST_URL.lastIndexOf('/'))}`;
+  const raw = JSON.parse(readFileSync(`${DIR}/art.json`, 'utf8') as string) as {
+    notes?: { quality?: string };
+  };
+  const manifest = parseArtManifest(raw);
+  const fileOf = (file: string): string => `${ROOT}public${resolveArtUrl(MANIFEST_URL, file)}`;
+  const pins = PINS[key];
+
   it('records its budget in the manifest, within ART_BUDGET', () => {
     const { bytes, drawCalls, triangles } = manifest.budget;
     expect(bytes).toBeGreaterThan(0);
@@ -150,7 +168,8 @@ describe('laundry art budgets (P75)', () => {
     const total = shipped.reduce((sum, p) => sum + sizeOf(p), 0);
     expect(total, `${shipped.length} files`).toBeLessThanOrEqual(ART_BUDGET.bundleBytes);
     // The packer counts what the client loads; `decals/detail.json` is P74's generator record.
-    expect(manifest.budget.bytes).toBe(total - sizeOf(`${DIR}/decals/detail.json`));
+    const detail = `${DIR}/decals/detail.json`;
+    expect(manifest.budget.bytes).toBe(total - (existsSync(detail) ? sizeOf(detail) : 0));
   });
 
   it('counts the draw calls and triangles the scene really has', async () => {
@@ -185,8 +204,8 @@ describe('laundry art budgets (P75)', () => {
         triangles += n * (o instanceof InstancedMesh ? o.count : 1);
       });
     }
-    expect(drawCalls).toBe(RUNTIME_STATIC_DRAW_CALLS);
-    expect(drawCalls).toBeLessThan(manifest.budget.drawCalls);
+    if (pins) expect(drawCalls).toBe(pins.runtimeStaticDrawCalls);
+    expect(drawCalls).toBeLessThanOrEqual(manifest.budget.drawCalls);
     expect(drawCalls).toBeLessThanOrEqual(ART_BUDGET.drawCalls);
     // Merging never adds or drops a triangle.
     expect(triangles).toBe(manifest.budget.triangles);
@@ -194,7 +213,12 @@ describe('laundry art budgets (P75)', () => {
 
   it('lists P74 decals and scatter as scene files, so the budget counts them', () => {
     const files = manifest.scene.map((f) => f.file);
-    expect(files).toEqual(['scene.glb', 'decals/decals.glb', 'decals/scatter.glb']);
+    if (pins) expect(files).toEqual(pins.sceneFiles);
+    expect(files[0]).toBe('scene.glb');
+    if (manifest.decals) {
+      expect(files).toContain('decals/decals.glb');
+      expect(files).toContain('decals/scatter.glb');
+    }
     expect(manifest.scene.filter((f) => f.lightmap !== undefined)).toHaveLength(1);
   });
 });

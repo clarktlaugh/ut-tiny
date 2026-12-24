@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MAPS } from '../maps';
 import { DEMOS, demosNewestFirst, findDemo, type DemoEntry } from './registry';
 
 /** Page and entry sources, keyed by root-relative path (`/demos/scene.html`). */
@@ -42,6 +43,20 @@ describe('demo registry', () => {
     expect(html).toContain(`src="/src/demos/${slug}/main.ts"`);
     // The module must create the shell with its own slug.
     expect(entry).toContain(`slug: '${slug}'`);
+  });
+
+  it('names only registered maps (P96)', () => {
+    for (const d of DEMOS) {
+      if (d.map !== undefined) expect(Object.keys(MAPS), d.slug).toContain(d.map);
+    }
+    // Every createClient demo on the laundry room plays on it (and so loads its art).
+    expect(DEMOS.filter((d) => d.map === 'laundry-room').map((d) => d.slug)).toEqual([
+      'laundry-art-tour',
+      'arsenal-sandbox',
+      'bot-deathmatch',
+      'combat-sandbox',
+      'laundry-walkabout',
+    ]);
   });
 
   it('registers every demo page in demos/', () => {

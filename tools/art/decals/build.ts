@@ -1,13 +1,17 @@
 /**
- * Rasterises the laundry decals (P74) and packs them to KTX2.
+ * Rasterises one map's decals (P74, P96) and packs them to KTX2.
  *
- *   bash tools/art/decals/run.sh [--only <name>]   (P75 can alias it as `npm run art:decals`)
+ *   bash tools/art/decals/run.sh [<dir>] [--only <name>]   (npm run art:decals -- <dir>)
  *
- * For each entry of `spec.ts`: SVG (real millimetres) → `sharp` PNG at the
+ * `<dir>` is the map's art directory (default `laundry`); its spec module is
+ * `tools/art/decals/<dir>.ts` (`MAP`, `DECALS`; types in `spec.ts`).
+ * For each entry: SVG (real millimetres) → `sharp` PNG at the
  * entry's pixel size → colour bled under transparent texels (so mipmaps of an
  * alpha-blended decal do not fringe dark) → `toktx` ETC1S RGBA with mipmaps,
- * sRGB → `public/maps/laundry/decals/<name>.ktx2`. The SVG and PNG stay in
- * `.cache/decals/` for Blender (it cannot read KTX2) and for inspection.
+ * sRGB → `public/maps/<dir>/decals/<name>.ktx2`. The SVG and PNG stay in
+ * `.cache/decals/<dir>/` (the laundry room's in `.cache/decals/`, where
+ * `tools/art/blender/detail/decals.py` reads them) for Blender (it cannot read
+ * KTX2) and for inspection.
  * Finally `index.json`: file, size in real meters, pixels, material id,
  * roughness and placement hints, which `tools/art/blender/detail/decals.py`
  * reads. Deterministic: seeded marks, single-threaded encoder.
@@ -21,7 +25,7 @@ import { mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs
 import { fileURLToPath } from 'node:url';
 // @ts-expect-error -- sharp ships its own types but is installed under tools/art only.
 import sharp from 'sharp';
-import { DECALS, materialId, type DecalSpec } from './spec.ts';
+import { materialId, type DecalModule, type DecalSpec } from './spec.ts';
 import { FONT } from './svg.ts';
 
 declare const process: {
@@ -31,8 +35,16 @@ declare const process: {
 };
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url)) as string;
-const OUT = `${ROOT}public/maps/laundry/decals`;
-const CACHE = `${ROOT}.cache/decals`;
+/** The map's art directory: the first argument that is not an option or its value. */
+const DIR =
+  process.argv.slice(2).find((a, i, all) => !a.startsWith('--') && all[i - 1] !== '--only') ??
+  'laundry';
+if (!/^[a-z][a-z0-9]*$/.test(DIR)) throw new Error(`bad map directory ${DIR}`);
+const { MAP, DECALS } = (await import(`./${DIR}.ts`).catch(() => {
+  throw new Error(`no decal spec tools/art/decals/${DIR}.ts`);
+})) as DecalModule;
+const OUT = `${ROOT}public/maps/${DIR}/decals`;
+const CACHE = DIR === 'laundry' ? `${ROOT}.cache/decals` : `${ROOT}.cache/decals/${DIR}`;
 /** Hard cap from the issue: the whole decals directory. */
 const BUDGET_BYTES = 3_000_000;
 
@@ -169,7 +181,7 @@ async function main(): Promise<void> {
   }
   const index = {
     version: 1,
-    map: 'laundry-room',
+    map: MAP,
     generator: 'tools/art/decals/build.ts',
     font: FONT,
     note: 'Sizes are real meters; placement `at` is game meters (MapDef frame). Material slots are `decal-<name>`, alpha-blended with a polygon offset.',

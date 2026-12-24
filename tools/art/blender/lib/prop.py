@@ -5,9 +5,13 @@ computes the placement, calls ``build(col, group, origin)`` for the parts,
 renders a still when asked (``--still <camera>``, ``--greybox`` for the
 brushes instead of the model), and exports the GLB and bounds sidecar.
 
-    run.sh props/washer.py                      # export only
-    run.sh props/washer.py --still machines     # export and a Cycles still
-    run.sh props/washer.py --still machines --greybox --no-export
+    run.sh props/laundry/washer.py              # export only (or: run.sh washer, laundry/washer)
+    run.sh washer --still machines              # export and a Cycles still
+    run.sh washer --still machines --greybox --no-export
+
+The map (P96) comes from ``--map <key|dir>``, else the script's folder
+(``props/<dir>/``), else the first registered map (``lib/maps.py``): its MapDef JSON is
+``.cache/<key>.mapdef.json`` and the GLBs go to ``public/maps/<dir>/props/``.
 """
 
 from __future__ import annotations
@@ -18,16 +22,20 @@ from pathlib import Path
 
 import bpy
 
-from . import brushes, export, materials, mesh, render
+from . import brushes, export, maps, materials, mesh, render
 
-DEFAULT_OUT = "public/maps/laundry/props"
+
+def map_dir(explicit: str | None = None) -> str:
+    """Repo-relative ``public/maps/<dir>`` of this run's map (see the module docstring)."""
+    return f"public/maps/{maps.current(explicit)['dir']}"
 
 
 def _args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     p = argparse.ArgumentParser(prog="run.sh <prop>.py")
-    p.add_argument("--out", default=None, help=f"GLB and sidecar directory (repo-relative; default {DEFAULT_OUT}, or the script's own)")
-    p.add_argument("--mapdef", default=None, help="MapDef JSON (default .cache/laundry-room.mapdef.json)")
+    p.add_argument("--map", default=None, help="map key or art directory (default: the script's folder, else the first registered map)")
+    p.add_argument("--out", default=None, help="GLB and sidecar directory (repo-relative; default public/maps/<dir>/props, or the script's own)")
+    p.add_argument("--mapdef", default=None, help="MapDef JSON (default .cache/<key>.mapdef.json of the map)")
     p.add_argument("--still", default=None, metavar="CAMERA", help="render a still from this MapDef camera, or `prop` for a three-quarter view")
     p.add_argument("--still-out", default=None, help="image path for --still (default tools/art/blender/renders/<name>-<camera>[-greybox].jpg)")
     p.add_argument("--greybox", action="store_true", help="with --still: render the brushes, not the model")
@@ -57,12 +65,12 @@ def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, flo
     a material is shared with brushes elsewhere in the map (``metal-bracket``).
     ``origin`` (game meters) overrides the computed placement, for a prop such as the
     clothesline whose brushes float far above the floor. ``out`` is the script's default
-    output directory (the room shell writes to ``public/maps/laundry/room``); ``--out`` wins.
+    output directory (the room shell writes to ``map_dir() + "/room"``); ``--out`` wins.
     """
     args = _args()
     root = export.ROOT
     reset_scene()
-    mapdef = brushes.load_mapdef(args.mapdef)
+    mapdef = brushes.load_mapdef(args.mapdef, args.map)
     group = [b for b in brushes.by_material(mapdef, *brush_materials) if where is None or where(b)]
     if not group:
         raise SystemExit(f"{name}: no brushes with materials {brush_materials}")
@@ -86,4 +94,4 @@ def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, flo
         render.still(mapdef, args.still, still_out, origin=origin, samples=args.samples)
 
     if not args.no_export:
-        export.export_prop(name, parts, origin, root / (args.out or out or DEFAULT_OUT), mapdef, tiles=tiles)
+        export.export_prop(name, parts, origin, root / (args.out or out or f"{map_dir(args.map)}/props"), mapdef, tiles=tiles)

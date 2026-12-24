@@ -1,11 +1,14 @@
 /**
  * Writes a PNG per camera of a demo (docs/DESIGN.md §18.3, §18.8).
  *
- *   node scripts/screenshot.ts [--demo scene|<slug>] [--out dir]
+ *   node scripts/screenshot.ts [--demo scene|<slug>] [--map <key> [--art]] [--out dir]
  *                              [--camera name[,name]] [--width 1280] [--height 720] [--phone]
  *
  * `--demo scene` (the default, what the smoke job runs) loads the scene demo
- * frozen at tick 0 at each named map camera. `--demo <slug>` works for any
+ * frozen at tick 0 at each named map camera. `--map <key>` (P96) shoots any
+ * registered map (`src/maps/index.ts`) instead of the laundry sketch, through
+ * `demos/scene.html?map=<key>` with its cameras; add `--art` to load its art
+ * bundle. `--demo <slug>` works for any
  * hub demo that exposes `window.__tour` (P99: every art tour and layout
  * demo, such as `laundry-art-tour` and `laundry-walkabout`): it loads the
  * page once at its first stop (`?tour=0&card=0`; an art tour sets
@@ -39,6 +42,8 @@ const width = Number(args.get('width') ?? 1280);
 const height = Number(args.get('height') ?? 720);
 const only = args.get('camera')?.split(',');
 const phone = args.has('phone');
+const mapKey = args.get('map');
+const withArt = args.has('art');
 
 /** Frames after a stop change: an art tour holds a fixed camera; a layout demo teleports a pawn. */
 const STOP_SETTLE_FRAMES = 8;
@@ -75,7 +80,30 @@ try {
   );
   const page = await context.newPage();
 
-  if (demo === 'scene') {
+  if (demo === 'scene' && mapKey) {
+    // A registered map: its cameras come from the registry the demo reads.
+    const base = `${harness.baseUrl}${demoPath('scene')}?card=0&map=${encodeURIComponent(mapKey)}${withArt ? '&art=1' : ''}`;
+    await page.goto(base);
+    await waitForReady(page, withArt ? ART_READY_TIMEOUT_MS : undefined);
+    const names = await page.evaluate(async (key) => {
+      const mod = await import('/src/maps/index.ts');
+      return mod.mapByKey(key)?.cameras.map((c: { name: string }) => c.name) ?? null;
+    }, mapKey);
+    if (!names) throw new Error(`--map ${mapKey}: not a registered map (src/maps/index.ts)`);
+    for (const name of filterNames(names)) {
+      const errors = collectPageErrors(page);
+      await page.goto(`${base}&camera=${encodeURIComponent(name)}`);
+      await waitForReady(page, withArt ? ART_READY_TIMEOUT_MS : undefined);
+      await settle(page, withArt ? 3 : 2);
+      const file = join(outDir, `${mapKey}-${name}.png`);
+      await page.screenshot({ path: file });
+      console.log(file);
+      if (errors.length) {
+        failed = true;
+        console.error(`${name}: ${errors.join('; ')}`);
+      }
+    }
+  } else if (demo === 'scene') {
     // Camera names are read from the same fixture the demo renders.
     await page.goto(`${harness.baseUrl}${DEMO_PATH}`);
     await waitForReady(page);

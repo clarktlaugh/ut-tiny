@@ -13,13 +13,13 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the repo
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import bmesh  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402
 
 from lib import materials, mesh, prop  # noqa: E402
-from props import _appliance as app  # noqa: E402
+from props.laundry import _appliance as app  # noqa: E402
 
 ROOM = {"hx": 0.15, "floor": 0.15, "ceil": 0.75, "back": 0.20}  # DRYER_ROOM at 1/40
 DOOR = {"rise": 0.15, "run": 0.1875, "thick": 0.025}  # the enamel-door ramp brush

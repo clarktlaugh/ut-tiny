@@ -9,6 +9,7 @@
  */
 import { QUALITY_PRESETS, SETTING_RANGES, type SettingsStore } from '../settings';
 import { END_SCREEN_SECONDS, sanitizeSetup, type MatchFlow, type MatchSetup } from '../matchFlow';
+import { DEFAULT_MAP_KEY } from '../../maps';
 import type { UiDocument, UiNode } from './dom';
 import {
   DEFAULT_MAPS,
@@ -53,7 +54,7 @@ export class MenuUi {
     this.store = opts.settings;
     this.maps = opts.maps ?? DEFAULT_MAPS;
     this.localPlayer = opts.localPlayer;
-    this.form = setupFromSettings(this.store.get(), this.maps[0]?.key ?? 'laundry-room');
+    this.form = setupFromSettings(this.store.get(), this.maps[0]?.key ?? DEFAULT_MAP_KEY);
     root.className = 'menu';
     this.unsubscribe = this.flow.onChange(() => this.render());
     this.render();
@@ -305,7 +306,8 @@ export class MenuUi {
   private loadingScreen(): UiNode {
     const panel = this.panel();
     panel.appendChild(this.text('h2', 'Loading…'));
-    panel.appendChild(this.text('div', this.flow.setup.map, 'sub'));
+    const map = this.flow.setup.map;
+    panel.appendChild(this.text('div', this.maps.find((m) => m.key === map)?.name ?? map, 'sub'));
     return panel;
   }
 
