@@ -612,9 +612,9 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
     instead of 18×.
 
 Cost (P89): the three new detail pairs (enamel, porcelain, metal) replace old ones at the same 512 px, and `glaze` adds
-one pair: `public/maps/shared/` grows from 6.47 to 6.56 MB of 8 MB. The three paper decals go
+one pair: `public/maps/shared/` grows by about 0.1 MB (7.26 MB of 8 MB with P90's towel set). The three paper decals go
 from 256 × 512 / 512 × 256 to 1024 × 2048 / 1024 × 512: 139 KB of KTX2 on disk (was 39 KB),
-`decals/` 385 KB of 3 MB, the laundry bundle 9.39 MB of 40 MB. On the GPU, where ETC1S
+`decals/` 398 KB of 3 MB, the laundry bundle 9.40 MB of 40 MB. On the GPU, where ETC1S
 transcodes to a 1 byte/texel RGBA format (BC7, BC3, ETC2 or ASTC), the three decals take
 about 6.3 MB with mipmaps (was 0.5 MB), and the `glaze` pair about 0.5 MB. That is +6.3 MB
 against the 192 MB low and 512 MB high limits. Where the device cannot take a compressed
