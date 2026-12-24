@@ -2,8 +2,17 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { createMovementConfig } from './movement/config';
 import { CharacterMover, createMoverState, feetPosition, pawnCapsule } from './movement/mover';
 import { PhysicsWorld, type SensorEvent } from './physics/physicsWorld';
-import { NULL_INPUT, NO_ENTITY, type MapDef, type SimEvent } from './types';
-import { DEFAULT_KILL_MESSAGE, VolumeSystem, launchVelocityTo } from './volumes';
+import {
+  NULL_INPUT,
+  NO_ENTITY,
+  TICK_RATE,
+  type MapDef,
+  type ScheduleDef,
+  type SimEvent,
+  type VolumeDef,
+  type VolumeKind,
+} from './types';
+import { DEFAULT_KILL_MESSAGE, VolumeSystem, launchVelocityTo, scheduleActive } from './volumes';
 
 const PAWN = 5;
 
@@ -235,5 +244,273 @@ describe('damage and water volumes', () => {
     r.mover.teleport(PAWN, r.state, { x: 0, y: 2, z: 10 });
     r.step();
     expect(r.volumes.inWater(PAWN)).toBe(false);
+  });
+});
+
+// -- M6 (P98): schedules, push and slippery ----------------------------------
+
+const UNIT = { min: { x: 0, y: 0, z: 0 }, max: { x: 2, y: 2, z: 2 } };
+const enterVol = (actor: number, index: number): SensorEvent => ({
+  type: 'enter',
+  actor,
+  sensor: 10 + index,
+  tag: { kind: 'volume', placementIndex: index },
+});
+const exitVol = (actor: number, index: number): SensorEvent => ({
+  ...enterVol(actor, index),
+  type: 'exit',
+});
+const enterPad = (actor: number, index: number): SensorEvent => ({
+  type: 'enter',
+  actor,
+  sensor: 50 + index,
+  tag: { kind: 'jumpPad', placementIndex: index },
+});
+const alive = { isAlive: () => true };
+const FEET_IN = { x: 1, y: 0.01, z: 1 };
+
+describe('scheduleActive', () => {
+  it('is always true without a schedule or with active ≥ period', () => {
+    for (const tick of [0, 1, 59, 60, 1e6]) {
+      expect(scheduleActive(undefined, tick)).toBe(true);
+      expect(scheduleActive({ period: 1, active: 1 }, tick)).toBe(true);
+      expect(scheduleActive({ period: 1, active: 3 }, tick)).toBe(true);
+    }
+  });
+
+  it('treats a non-positive period as always active', () => {
+    expect(scheduleActive({ period: 0, active: 1 }, 5)).toBe(true);
+    expect(scheduleActive({ period: -1, active: 1 }, 5)).toBe(true);
+  });
+
+  it('switches on the first tick whose time reaches each boundary', () => {
+    // 1 s on, 1 s off: ticks 0..59 on, 60..119 off, 120.. on.
+    const s: ScheduleDef = { period: 2, active: 1 };
+    const on = (t: number): boolean => scheduleActive(s, t);
+    expect([0, 59, 60, 119, 120, 179, 180].map(on)).toEqual([
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+    ]);
+    // The same 100 cycles later, where floating-point time has drifted.
+    const base = 100 * 2 * TICK_RATE;
+    expect([base, base + 59, base + 60, base + 119].map(on)).toEqual([true, true, false, false]);
+  });
+
+  it('shifts the window earlier by phase', () => {
+    const s: ScheduleDef = { period: 1, active: 0.25, phase: 0.75 };
+    // Active when (t + 0.75) mod 1 < 0.25: t in [0.25, 0.5).
+    expect(scheduleActive(s, 14)).toBe(false);
+    expect(scheduleActive(s, 15)).toBe(true);
+    expect(scheduleActive(s, 29)).toBe(true);
+    expect(scheduleActive(s, 30)).toBe(false);
+  });
+
+  it('agrees with a tick-counting reference on awkward periods', () => {
+    // 0.7 s = 42 ticks, 0.3 s = 18 ticks, 0.1 s = 6 ticks: exact in ticks.
+    const s: ScheduleDef = { period: 0.7, active: 0.3, phase: 0.1 };
+    for (let tick = 0; tick < 5000; tick++) {
+      expect(scheduleActive(s, tick), `tick ${tick}`).toBe((tick + 6) % 42 < 18);
+    }
+  });
+});
+
+describe('scheduled volumes', () => {
+  const sched: ScheduleDef = { period: 1, active: 0.5 };
+  const kinds: VolumeKind[] = ['kill', 'damage', 'water', 'push', 'slippery'];
+  const def = (kind: VolumeKind, schedule?: ScheduleDef): VolumeDef => ({
+    kind,
+    box: UNIT,
+    damagePerSecond: 60,
+    push: { x: 5, y: 0, z: 0 },
+    frictionScale: 0.5,
+    ...(schedule ? { schedule } : {}),
+  });
+
+  it('reports every kind active without a schedule and per tick with one', () => {
+    const v = new VolumeSystem({
+      jumpPads: [],
+      volumes: [...kinds.map((k) => def(k)), ...kinds.map((k) => def(k, sched))],
+    });
+    for (let tick = 0; tick < 120; tick++) {
+      v.beginTick(tick);
+      for (let i = 0; i < kinds.length; i++) {
+        expect(v.volumeActive(i)).toBe(true);
+        expect(v.volumeActive(i + kinds.length), `${kinds[i]} tick ${tick}`).toBe(tick % 60 < 30);
+      }
+    }
+  });
+
+  it('kills only on an active tick, the pawn having entered while it was off', () => {
+    const v = new VolumeSystem({
+      jumpPads: [],
+      volumes: [def('kill', { period: 1, active: 0.5, phase: 0.5 })],
+    });
+    let killedAt = -1;
+    for (let tick = 0; tick < 60 && killedAt < 0; tick++) {
+      const out = v.update(tick, tick === 0 ? [enterVol(1, 0)] : [], alive);
+      if (out.kills.length) killedAt = tick;
+    }
+    expect(killedAt).toBe(30);
+  });
+
+  it('damages only while active, 1 point a tick at 60 dps, and with no schedule every tick', () => {
+    const v = new VolumeSystem({ jumpPads: [], volumes: [def('damage', sched), def('damage')] });
+    const per = [0, 0];
+    for (let tick = 0; tick < 120; tick++) {
+      const out = v.update(tick, tick === 0 ? [enterVol(1, 0), enterVol(1, 1)] : [], alive);
+      for (const d of out.damage) per[d.placementIndex]! += d.amount;
+    }
+    expect(per).toEqual([60, 120]);
+  });
+
+  it('reports water only while active', () => {
+    const v = new VolumeSystem({ jumpPads: [], volumes: [def('water', sched)] });
+    v.update(0, [enterVol(1, 0)], alive);
+    expect(v.inWater(1)).toBe(true);
+    v.update(30, [], alive);
+    expect(v.inWater(1)).toBe(false);
+    expect(v.volumesContaining(1)).toEqual([0]);
+    v.update(60, [], alive);
+    expect(v.inWater(1)).toBe(true);
+  });
+});
+
+describe('moveEnvironment', () => {
+  it('is empty outside every volume and in kill, damage and water volumes', () => {
+    const v = new VolumeSystem({
+      jumpPads: [],
+      volumes: [
+        { kind: 'kill', box: UNIT },
+        { kind: 'damage', box: UNIT, damagePerSecond: 1 },
+        { kind: 'water', box: UNIT },
+      ],
+    });
+    expect(v.moveEnvironment(1, FEET_IN)).toEqual({});
+    v.update(0, [enterVol(2, 1), enterVol(2, 2)], alive);
+    expect(v.moveEnvironment(2, FEET_IN)).toEqual({});
+  });
+
+  it('sums the pushes of every active push volume the pawn is inside', () => {
+    const v = new VolumeSystem({
+      jumpPads: [],
+      volumes: [
+        { kind: 'push', box: UNIT, push: { x: 1, y: 20, z: 0 } },
+        { kind: 'push', box: UNIT, push: { x: 2, y: 0, z: -3 } },
+        {
+          kind: 'push',
+          box: UNIT,
+          push: { x: 100, y: 0, z: 0 },
+          schedule: { period: 1, active: 0.5 },
+        },
+      ],
+    });
+    v.update(0, [enterVol(1, 0), enterVol(1, 1), enterVol(1, 2)], alive);
+    expect(v.moveEnvironment(1, FEET_IN)).toEqual({ push: { x: 103, y: 20, z: -3 } });
+    v.beginTick(30);
+    expect(v.moveEnvironment(1, FEET_IN)).toEqual({ push: { x: 3, y: 20, z: -3 } });
+    v.update(31, [exitVol(1, 0), exitVol(1, 1)], alive);
+    expect(v.moveEnvironment(1, FEET_IN)).toEqual({});
+  });
+
+  it('takes the slipperiest active slippery volume the feet are inside', () => {
+    const v = new VolumeSystem({
+      jumpPads: [],
+      volumes: [
+        { kind: 'slippery', box: UNIT, frictionScale: 0.4 },
+        { kind: 'slippery', box: UNIT, frictionScale: 0.1, schedule: { period: 1, active: 0.5 } },
+        { kind: 'slippery', box: UNIT },
+      ],
+    });
+    v.update(0, [enterVol(1, 0), enterVol(1, 1), enterVol(1, 2)], alive);
+    expect(v.moveEnvironment(1, FEET_IN)).toEqual({ frictionScale: 0.1 });
+    v.beginTick(45);
+    // A slippery volume without a scale changes nothing (scale 1).
+    expect(v.moveEnvironment(1, FEET_IN)).toEqual({ frictionScale: 0.4 });
+  });
+
+  it('counts slippery only while the feet are inside the box, not just the capsule', () => {
+    const v = new VolumeSystem({
+      jumpPads: [],
+      volumes: [
+        {
+          kind: 'slippery',
+          box: { min: { x: 0, y: -1, z: 0 }, max: { x: 2, y: 0.1, z: 2 } },
+          frictionScale: 0.3,
+        },
+      ],
+    });
+    v.update(0, [enterVol(1, 0)], alive);
+    expect(v.moveEnvironment(1, { x: 1, y: 0.01, z: 1 })).toEqual({ frictionScale: 0.3 });
+    // Mid-jump above the spill, or the capsule's edge over it with the feet beside it.
+    expect(v.moveEnvironment(1, { x: 1, y: 0.8, z: 1 })).toEqual({});
+    expect(v.moveEnvironment(1, { x: 2.3, y: 0.01, z: 1 })).toEqual({});
+  });
+});
+
+describe('scheduled jump pads', () => {
+  const pad = (schedule?: ScheduleDef): MapDef['jumpPads'][number] => ({
+    position: { x: 0, y: 0, z: 0 },
+    size: { x: 1, y: 1, z: 1 },
+    launch: { x: 0, y: 10, z: 0 },
+    ...(schedule ? { schedule } : {}),
+  });
+
+  it('launches on entry only while active, and reports its state', () => {
+    const v = new VolumeSystem({ jumpPads: [pad({ period: 1, active: 0.5 }), pad()], volumes: [] });
+    expect(v.padActive(0)).toBe(true);
+    expect(
+      v.update(5, [enterPad(1, 0), enterPad(2, 1)], alive).launches.map((l) => l.pawn),
+    ).toEqual([1, 2]);
+    const off = v.update(40, [enterPad(3, 0), enterPad(4, 1)], alive);
+    expect(v.padActive(0)).toBe(false);
+    expect(v.padActive(1)).toBe(true);
+    expect(off.launches.map((l) => l.pawn)).toEqual([4]);
+    expect(off.events.filter((e) => e.type === 'jumpPad')).toHaveLength(1);
+  });
+
+  it('queues nothing for a pawn that entered while it was off', () => {
+    const v = new VolumeSystem({
+      jumpPads: [pad({ period: 1, active: 0.5, phase: 0.5 })],
+      volumes: [],
+    });
+    let launches = 0;
+    for (let tick = 0; tick < 120; tick++) {
+      launches += v.update(tick, tick === 2 ? [enterPad(1, 0)] : [], alive).launches.length;
+    }
+    expect(launches).toBe(0);
+  });
+});
+
+describe('push and slippery through the mover', () => {
+  it('a rig pawn in a push volume is lifted; on a slippery floor it accelerates slower', async () => {
+    const physics = await PhysicsWorld.fromMap(map());
+    worlds.push(physics);
+    const cfg = createMovementConfig();
+    const mover = new CharacterMover(physics, cfg);
+    const cap = pawnCapsule(false, cfg);
+    const lifted = createMoverState({ x: 30, y: cap.radius + cap.halfHeight + 0.02, z: 30 });
+    const slid = createMoverState({ x: 30, y: cap.radius + cap.halfHeight + 0.02, z: -30 });
+    mover.addPawn(1, lifted);
+    mover.addPawn(2, slid);
+    for (let t = 0; t < 3; t++) {
+      mover.step(1, lifted, NULL_INPUT, t);
+      mover.step(2, slid, NULL_INPUT, t);
+      physics.step();
+    }
+    for (let t = 3; t < 13; t++) {
+      mover.step(1, lifted, NULL_INPUT, t, { push: { x: 0, y: 40, z: 0 } });
+      mover.step(2, slid, { ...NULL_INPUT, moveY: 1 }, t, { frictionScale: 0.5 });
+      physics.step();
+    }
+    expect(lifted.grounded).toBe(false);
+    expect(feetPosition(lifted, cfg).y).toBeGreaterThan(0.01);
+    expect(slid.grounded).toBe(true);
+    // 10 ticks at half of 58.7 m/s² ≈ 4.9 m/s, short of the 8.8 a dry floor gives.
+    expect(Math.hypot(slid.velocity.x, slid.velocity.z)).toBeCloseTo(8.8 * 0.5 * (10 / 9), 1);
   });
 });
