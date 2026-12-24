@@ -2,7 +2,9 @@
  * Static part of the scene built from a `MapDef` (docs/DESIGN.md §8.3, §8.5):
  * brushes as placeholder-material meshes, props as placeholder boxes, map
  * lights plus a basic directional + ambient rig, and debug markers for spawns,
- * pickups, jump pads, kill/damage/water volumes and nav links.
+ * pickups, jump pads, kill/damage/water volumes, nav links and movers (the
+ * path a mover travels, or its spin axis; P97). Movers themselves are entity
+ * views (`entityViews.ts`): the sim moves them.
  */
 import {
   AmbientLight,
@@ -16,6 +18,7 @@ import {
   HemisphereLight,
   Line,
   LineBasicMaterial,
+  LineLoop,
   Mesh,
   MeshBasicMaterial,
   MeshStandardMaterial,
@@ -45,6 +48,8 @@ export const MARKER_COLORS = {
   jumpPad: 0x33c3ff,
   prop: 0xff00ff,
   navLink: 0xffd23a,
+  /** Mover paths and spin axes (P97). */
+  mover: 0xff5fd2,
   volume: {
     kill: 0xff3030,
     damage: 0xff9a2e,
@@ -431,6 +436,40 @@ export class MapView {
       mesh.position.copy(center);
       this.markers.add(mesh);
     });
+
+    const movers = map.movers ?? [];
+    if (movers.length > 0) {
+      const moverMat = this.markerMaterial(new LineBasicMaterial({ color: MARKER_COLORS.mover }));
+      movers.forEach((mover, i) => {
+        const m = mover.motion;
+        if (m.kind === 'path') {
+          const points = m.waypoints.map(toV3);
+          const geo = new BufferGeometry().setFromPoints(points);
+          const line = m.mode === 'loop' ? new LineLoop(geo, moverMat) : new Line(geo, moverMat);
+          line.name = `mover:${i}:path`;
+          this.markers.add(line);
+        } else {
+          const axis = toV3(m.axis);
+          if (axis.lengthSq() === 0) return;
+          axis.normalize();
+          // Long enough to read past the brush on both sides.
+          const half = Math.max(
+            1,
+            Math.hypot(mover.brush.size.x, mover.brush.size.y, mover.brush.size.z),
+          );
+          const pivot = toV3(m.pivot);
+          const line = new Line(
+            new BufferGeometry().setFromPoints([
+              pivot.clone().addScaledVector(axis, -half),
+              pivot.clone().addScaledVector(axis, half),
+            ]),
+            moverMat,
+          );
+          line.name = `mover:${i}:axis`;
+          this.markers.add(line);
+        }
+      });
+    }
 
     if (map.navLinks.length > 0) {
       const lineMat = this.markerMaterial(new LineBasicMaterial({ color: MARKER_COLORS.navLink }));

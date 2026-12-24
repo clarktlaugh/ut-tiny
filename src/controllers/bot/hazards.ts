@@ -5,13 +5,23 @@
  * room's machine pads, entered from the side, throw a pawn into the machine's
  * front face and down 40 m). A hazard is an expanded horizontal box with the
  * height band it applies to.
+ *
+ * Movers (P97) are hazards too: boxes round everything a mover's brush sweeps
+ * through in a cycle (one per segment of the train's track, the fan's disc),
+ * over the feet heights at which a standing pawn would be in its way. Bots
+ * do not ride movers in M6; routes pay the hazard penalty to cross a band and
+ * the path follower walks round it, or straight across when there is no way
+ * round (a track that loops round the room must not wall off its middle).
  */
+import { MoverSystem } from '../../sim/movers';
 import { PAWN_CAPSULE } from '../../sim/physics';
-import type { JumpPadDef, MapDef, Vec3 } from '../../sim/types';
+import type { JumpPadDef, MapDef, MoverDef, Vec3 } from '../../sim/types';
 
 export interface Hazard {
-  /** `MapDef.jumpPads` index, so a link that uses the pad can exempt it. */
+  /** `MapDef.jumpPads` index, so a link that uses the pad can exempt it; −1 for a mover. */
   pad: number;
+  /** `MapDef.movers` index for a mover's swept band (P97); absent for a pad. */
+  mover?: number;
   minX: number;
   maxX: number;
   minZ: number;
@@ -82,9 +92,43 @@ export function hazardAt(p: Readonly<Vec3>, hazards: readonly Hazard[]): Hazard 
   return firstHit(p, p, hazards);
 }
 
-/** Hazards for every jump pad of a map. */
-export function padHazards(map: Readonly<Pick<MapDef, 'jumpPads'>>): Hazard[] {
-  return map.jumpPads.map((pad, i) => padHazard(pad, i));
+/** Pawn height for a mover band: a standing pawn's feet to the top of its head, m. */
+const PAWN_HEIGHT = 2 * (PAWN_CAPSULE.radius + PAWN_CAPSULE.halfHeight);
+
+/** Clearance above and below a mover's swept box for its band, m. */
+export const MOVER_BAND_MARGIN = 0.2;
+
+/**
+ * The hazard bands of every mover of a map, in mover order: its swept boxes
+ * (`MoverSystem.sweptBoxes`), grown by a capsule and a margin.
+ */
+export function moverHazards(movers: readonly MoverDef[]): Hazard[] {
+  if (movers.length === 0) return [];
+  const system = new MoverSystem(movers);
+  const grow = PAWN_CAPSULE.radius + HAZARD_MARGIN;
+  return movers.flatMap((_, i) =>
+    system.sweptBoxes(i).map(({ min, max }) => ({
+      pad: -1,
+      mover: i,
+      minX: min.x - grow,
+      maxX: max.x + grow,
+      minZ: min.z - grow,
+      maxZ: max.z + grow,
+      // Feet heights at which a standing pawn overlaps the swept box.
+      minY: min.y - PAWN_HEIGHT - MOVER_BAND_MARGIN,
+      maxY: max.y + MOVER_BAND_MARGIN,
+      entries: [],
+    })),
+  );
+}
+
+/**
+ * Hazards for every jump pad of a map, then one band per mover (P97). The
+ * pads keep their indices, so `hazards[i].pad === i` for the first
+ * `jumpPads.length` entries.
+ */
+export function padHazards(map: Readonly<Pick<MapDef, 'jumpPads' | 'movers'>>): Hazard[] {
+  return [...map.jumpPads.map((pad, i) => padHazard(pad, i)), ...moverHazards(map.movers ?? [])];
 }
 
 /** True when the horizontal segment a→b crosses the hazard at a height it applies to. */
@@ -120,7 +164,7 @@ export function segmentHits(a: Readonly<Vec3>, b: Readonly<Vec3>, h: Readonly<Ha
   return t0 <= t1;
 }
 
-/** The first hazard the segment crosses, ignoring `exempt`, or null. */
+/** The first hazard the segment crosses, ignoring the pad `exempt` (−1: none), or null. */
 export function firstHit(
   a: Readonly<Vec3>,
   b: Readonly<Vec3>,
@@ -128,7 +172,7 @@ export function firstHit(
   exempt = -1,
 ): Hazard | null {
   for (const h of hazards) {
-    if (h.pad === exempt) continue;
+    if (exempt >= 0 && h.pad === exempt) continue;
     if (segmentHits(a, b, h)) return h;
   }
   return null;
@@ -139,7 +183,8 @@ export function firstHit(
  * the first corner of a way round the expanded box, by one corner or two
  * adjacent ones, whose legs avoid every hazard and whose corners `onMesh`
  * accepts. Null when no such way exists (the goal is inside the box, or the
- * box is hemmed in).
+ * box is hemmed in), except for a mover band: there the answer is `goal`
+ * itself, so the bot crosses rather than giving up.
  */
 export function detourAround(
   from: Readonly<Vec3>,
@@ -182,5 +227,6 @@ export function detourAround(
       }
     }
   }
+  if (!best && h.mover !== undefined) return { ...goal };
   return best;
 }

@@ -7,6 +7,9 @@
  *   (`PAWN_CAPSULE`: 1.8 m tall, radius 0.4 m, §3).
  * - Yaw 0 faces −Z; positive yaw turns toward −X (right-handed about +Y), the
  *   same as a Three.js camera with `rotation.y = yaw`.
+ * - A mover (P97) is a group at the brush centre holding the brush mesh
+ *   (`brush`, placeholder material); the group follows `MoverState`, so an
+ *   art prop parented to it moves with the mover.
  */
 import {
   BoxGeometry,
@@ -17,11 +20,22 @@ import {
   OctahedronGeometry,
   SphereGeometry,
   type BufferGeometry,
+  type Material,
   Quaternion,
   Vector3,
   type Object3D,
 } from 'three';
-import type { EntityState, PickupType, ProjectileType, Vec3, WeaponId } from '../../sim/types';
+import type {
+  Brush,
+  EntityState,
+  MaterialId,
+  MoverDef,
+  PickupType,
+  ProjectileType,
+  Vec3,
+  WeaponId,
+} from '../../sim/types';
+import { brushGeometry } from './brushGeometry';
 import { pickupMotion, WorldModelLibrary } from '../viewmodel/worldModels';
 import { FlatPbrMaterial, bakeFlatModel } from './flatModel';
 import { hashString } from './materials';
@@ -34,10 +48,22 @@ export const PAWN_HEIGHT = 1.8;
 export const PAWN_EYE_HEIGHT = 1.6;
 
 /** Entity kinds that get a dynamic view; jump pads and volumes are drawn from the `MapDef`. */
-export type ViewedKind = 'pawn' | 'projectile' | 'mine' | 'pickup';
+export type ViewedKind = 'pawn' | 'projectile' | 'mine' | 'pickup' | 'mover';
 
 export function isViewedKind(kind: EntityState['kind']): kind is ViewedKind {
-  return kind === 'pawn' || kind === 'projectile' || kind === 'mine' || kind === 'pickup';
+  return (
+    kind === 'pawn' ||
+    kind === 'projectile' ||
+    kind === 'mine' ||
+    kind === 'pickup' ||
+    kind === 'mover'
+  );
+}
+
+/** What a mover view needs from the map: its defs and the placeholder brush materials. */
+export interface MoverViewSource {
+  movers: readonly MoverDef[];
+  material: (id: MaterialId) => Material;
 }
 
 /** Linear interpolation. */
@@ -121,6 +147,18 @@ export class EntityAssets {
   private readonly materials = new Map<string, MeshStandardMaterial>();
   /** Merged pickup geometry per weapon, or null where the parts cannot merge. */
   private readonly flatPickups = new Map<WeaponId, BufferGeometry | null>();
+  /** Brush geometry per `MapDef.movers` index (P97). */
+  private readonly moverGeometries = new Map<number, BufferGeometry>();
+
+  /** A mover's brush geometry in brush-local space, built once per mover. */
+  moverGeometry(index: number, brush: Brush): BufferGeometry {
+    let geometry = this.moverGeometries.get(index);
+    if (!geometry) {
+      geometry = brushGeometry(brush);
+      this.moverGeometries.set(index, geometry);
+    }
+    return geometry;
+  }
 
   /**
    * A weapon pickup as one mesh (one draw call per pass, P92): the world
@@ -161,6 +199,8 @@ export class EntityAssets {
     this.flatMaterial.dispose();
     for (const g of this.flatPickups.values()) g?.dispose();
     this.flatPickups.clear();
+    for (const g of this.moverGeometries.values()) g.dispose();
+    this.moverGeometries.clear();
     this.world.dispose();
     for (const m of this.materials.values()) m.dispose();
     this.materials.clear();
@@ -174,12 +214,31 @@ export interface EntityView {
   readonly object: Object3D;
 }
 
-/** Build the placeholder object for an entity. Returns undefined for kinds without a view. */
+/**
+ * Build the placeholder object for an entity. Returns undefined for kinds
+ * without a view, and for a mover when `movers` does not describe it.
+ */
 export function createEntityView(
   entity: EntityState,
   assets: EntityAssets,
+  movers?: MoverViewSource,
 ): EntityView | undefined {
   switch (entity.kind) {
+    case 'mover': {
+      const def = movers?.movers[entity.placementIndex];
+      if (!def || !movers) return undefined;
+      const root = new Group();
+      root.name = `mover:${entity.id}:${entity.placementIndex}`;
+      const mesh = new Mesh(
+        assets.moverGeometry(entity.placementIndex, def.brush),
+        movers.material(def.brush.material),
+      );
+      mesh.name = 'brush';
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+      return { id: entity.id, kind: 'mover', object: root };
+    }
     case 'pawn': {
       const root = new Group();
       root.name = `pawn:${entity.id}:${entity.playerId}`;
@@ -243,6 +302,7 @@ function renderSeconds(): number {
 
 const IDENTITY = new Quaternion();
 const scratch: Vec3 = { x: 0, y: 0, z: 0 };
+const toQuat = new Quaternion();
 
 /**
  * Place a view between the previous and current state of its entity. `time` (seconds) drives weapon pickup spin and bob. `prev`
@@ -289,6 +349,13 @@ export function placeEntityView(
     case 'mine':
       obj.position.y -= MINE_REST_DROP;
       break;
+    case 'mover': {
+      const a = from.kind === 'mover' ? from.rotation : curr.rotation;
+      const b = curr.rotation;
+      obj.quaternion.set(a.x, a.y, a.z, a.w);
+      obj.quaternion.slerp(toQuat.set(b.x, b.y, b.z, b.w), alpha);
+      break;
+    }
     case 'pickup':
       obj.visible = curr.available;
       if (curr.type === 'weapon' && curr.weapon) {

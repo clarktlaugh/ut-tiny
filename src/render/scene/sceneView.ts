@@ -50,6 +50,7 @@ import {
   isViewedKind,
   placeEntityView,
   type EntityView,
+  type MoverViewSource,
 } from './entityViews';
 import { MapView } from './mapView';
 import { MaterialLibrary } from './materials';
@@ -111,6 +112,8 @@ export class SceneView {
   private readonly background: Color;
   private readonly placeholderFog: Fog;
   private artState: ArtState | null = null;
+  /** Mover defs and brush materials for mover views (P97). */
+  private readonly moverSource: MoverViewSource;
   private artLoading = false;
   private disposed = false;
 
@@ -118,6 +121,10 @@ export class SceneView {
     readonly map: MapDef,
     options: SceneViewOptions = {},
   ) {
+    this.moverSource = {
+      movers: map.movers ?? [],
+      material: (id) => this.materials.get(id),
+    };
     const background = options.background ?? 0x1a1f26;
     this.background = new Color(background);
     this.scene.background = this.background.clone();
@@ -328,7 +335,7 @@ export class SceneView {
         view = undefined;
       }
       if (!view) {
-        view = createEntityView(entity, this.assets);
+        view = createEntityView(entity, this.assets, this.moverSource);
         if (!view) continue;
         this.views.set(entity.id, view);
         this.scene.add(view.object);

@@ -566,3 +566,50 @@ describe('view and launch', () => {
     expect(p?.z).toBeCloseTo(r.state.position.z, 5);
   });
 });
+
+describe('standing on a mover (P97)', () => {
+  it('records the mover under the pawn while grounded on it, and −1 elsewhere', async () => {
+    const r = await rig({ x: 0, y: 0, z: 5 });
+    expect(r.state.groundMover).toBe(-1);
+    // A 4 × 0.4 m slab mover just ahead (−Z), its top 0.3 m up: a step.
+    r.physics.addMover(
+      {
+        brush: box({ x: 0, y: 0.1, z: 2 }, { x: 4, y: 0.4, z: 4 }),
+        motion: { kind: 'spin', pivot: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 1, z: 0 }, rate: 0 },
+      },
+      3,
+    );
+    r.physics.step();
+    r.run(20, FORWARD);
+    expect(r.state.grounded).toBe(true);
+    expect(r.state.groundMover).toBe(3);
+    expect(r.feetY()).toBeCloseTo(0.3, 1);
+    r.one(JUMP);
+    expect(r.state.groundMover).toBe(-1);
+    r.run(60);
+    expect(r.state.grounded).toBe(true);
+  });
+
+  it('a teleport clears it; a launch leaves it for the world to see', async () => {
+    const r = await rig();
+    r.physics.addMover(
+      {
+        brush: box({ x: 0, y: 0.1, z: 0 }, { x: 4, y: 0.4, z: 4 }),
+        motion: { kind: 'spin', pivot: { x: 0, y: 0, z: 0 }, axis: { x: 0, y: 1, z: 0 }, rate: 0 },
+      },
+      0,
+    );
+    r.physics.step();
+    r.mover.teleport(PAWN, r.state, { x: 0, y: 1.3, z: 0 });
+    r.run(10);
+    expect(r.state.groundMover).toBe(0);
+    r.mover.launch(r.state, { x: 0, y: 5, z: 0 });
+    expect(r.state.groundMover).toBe(0);
+    r.one();
+    expect(r.state.groundMover).toBe(-1);
+    r.run(60);
+    expect(r.state.groundMover).toBe(0);
+    r.mover.teleport(PAWN, r.state, { x: 0, y: 1.3, z: 20 });
+    expect(r.state.groundMover).toBe(-1);
+  });
+});

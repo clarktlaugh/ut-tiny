@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import type { JumpPadDef, Vec3 } from '../../sim/types';
-import { detourAround, firstHit, padHazard, segmentHits } from './hazards';
+import type { JumpPadDef, MoverDef, Vec3 } from '../../sim/types';
+import {
+  detourAround,
+  firstHit,
+  moverHazards,
+  padHazard,
+  padHazards,
+  segmentHits,
+} from './hazards';
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
@@ -61,5 +68,66 @@ describe('pad hazards', () => {
     const from = v(-6, 0, 0);
     expect(detourAround(from, v(0, 0, 0), h, hazards, () => true)).toBeNull();
     expect(detourAround(from, v(6, 0, 0), h, hazards, () => false)).toBeNull();
+  });
+});
+
+describe('mover hazards (P97)', () => {
+  /** A 1 × 1 × 2 m train on a 20 m square loop round the origin, on the floor. */
+  const train: MoverDef = {
+    brush: { shape: 'box', position: v(-10, 0.5, -10), size: v(1, 1, 2), material: 't' },
+    motion: {
+      kind: 'path',
+      waypoints: [v(-10, 0.5, -10), v(10, 0.5, -10), v(10, 0.5, 10), v(-10, 0.5, 10)],
+      speed: 4,
+      mode: 'loop',
+    },
+  };
+  /** A fan blade 8 m long turning at 3 m. */
+  const fan: MoverDef = {
+    brush: { shape: 'box', position: v(4, 3, 0), size: v(8, 0.2, 0.6), material: 't' },
+    motion: { kind: 'spin', pivot: v(0, 3, 0), axis: v(0, 1, 0), rate: 1 },
+  };
+
+  it('a path mover is a band per segment, so the loop does not cover the room it rings', () => {
+    const hs = moverHazards([train]);
+    expect(hs).toHaveLength(4);
+    for (const h of hs) expect(h).toMatchObject({ pad: -1, mover: 0, entries: [] });
+    expect(firstHit(v(0, 0, 0), v(0, 0, 0), hs)).toBeNull();
+    // Crossing the track is crossing a band.
+    expect(firstHit(v(0, 0, 0), v(0, 0, -15), hs)).not.toBeNull();
+    // Above the train (a pawn's feet higher than its roof) is clear.
+    expect(firstHit(v(0, 2, -15), v(0, 2, 0), hs)).toBeNull();
+  });
+
+  it('a spin mover is one band round its disc, at the heights a standing pawn meets it', () => {
+    const [h] = moverHazards([fan]);
+    expect(h?.maxX).toBeGreaterThan(8);
+    expect(h?.minZ).toBeLessThan(-8);
+    // Feet on the floor: head at 1.8 m, under the blade at 2.9 m.
+    expect(firstHit(v(-9, 0, 0), v(9, 0, 0), [h!])).toBeNull();
+    // Feet at 1.5 m (on a table): in the blade's way.
+    expect(firstHit(v(-9, 1.5, 0), v(9, 1.5, 0), [h!])).not.toBeNull();
+  });
+
+  it('padHazards lists the pads first, then the mover bands', () => {
+    const hs = padHazards({ jumpPads: [pad], movers: [fan] });
+    expect(hs.map((h) => [h.pad, h.mover])).toEqual([
+      [0, undefined],
+      [-1, 0],
+    ]);
+    // No movers: just the pads, as before.
+    expect(padHazards({ jumpPads: [pad] })).toHaveLength(1);
+  });
+
+  it('crosses a mover band with no way round instead of giving up', () => {
+    const hs = moverHazards([train]);
+    const crossing = hs[0]!;
+    // Corners are off the mesh: no way round the band.
+    const goal = v(0, 0, -15);
+    expect(detourAround(v(0, 0, 0), goal, crossing, hs, () => false)).toEqual(goal);
+    // A pad in the same spot is still refused.
+    expect(
+      detourAround(v(0, 0, 0), goal, { ...crossing, mover: undefined, pad: 3 }, hs, () => false),
+    ).toBeNull();
   });
 });
