@@ -215,7 +215,7 @@ in §7 build order:
 
 | Map key (`MapDef.name`) | Module `src/maps/<key>.ts` exports | Art directory `public/maps/<dir>/` | Blender scripts (`tools/art/blender/`)                                  | Hub demos                               |
 | ----------------------- | ---------------------------------- | ---------------------------------- | ----------------------------------------------------------------------- | --------------------------------------- |
-| `laundry-room`          | `LAUNDRY_ROOM`                     | `laundry`                          | `props/`, `rooms/laundry_shell.py`, `rooms/laundry_scene.py` (M5)       | `laundry-walkabout`, `laundry-art-tour` |
+| `laundry-room`          | `LAUNDRY_ROOM`                     | `laundry`                          | `props/laundry/`, `rooms/laundry_shell.py`, `rooms/laundry_scene.py`    | `laundry-walkabout`, `laundry-art-tour` |
 | `kids-bedroom`          | `KIDS_BEDROOM`                     | `bedroom`                          | `props/bedroom/`, `rooms/bedroom_shell.py`, `rooms/bedroom_scene.py`    | `bedroom-layout`, `bedroom-art-tour`    |
 | `kitchen`               | `KITCHEN`                          | `kitchen`                          | `props/kitchen/`, `rooms/kitchen_shell.py`, `rooms/kitchen_scene.py`    | `kitchen-layout`, `kitchen-art-tour`    |
 | `home-theater`          | `HOME_THEATER`                     | `theater`                          | `props/theater/`, `rooms/theater_shell.py`, `rooms/theater_scene.py`    | `theater-layout`, `theater-art-tour`    |
