@@ -17,6 +17,7 @@ Mode: **hands-off** (`docs/DESIGN.md` §18.9). No PR waits for the user; the bac
 
 ## In flight
 
+- Planner (#207): PR open, `packet/planner-next-milestone`. M6 (seven more maps) is filed as P95–P157 (#208–#270): contracts (P95), movers (P97), scheduled, push and slippery volumes (P98), multi-map plumbing (P96), shared layout-demo and art-tour modules (P99), then eight packets per map (layout with its demo, textures, props, room and lighting, detail, integration, art tour) in §7 build order, and the M6 docs refresh (P157). Rows and decisions in `docs/BACKLOG.md` "M6 — More maps".
 - P88–P92 (#190–#194) are filed and ready or in progress (see Known issues); none has a PR open yet.
 - P77 docs refresh after M5 (#150): this PR, `packet/77-docs-refresh`.
 - P90 towel weave scale and exposure (#192): PR open, `packet/90-towel-weave`. `fabric-towel` draws a new CC0 set, ambientCG Fabric020 (terry loop columns, `fabric-020`, 1 k, `tileMeters` 0.15 so a loop column is about 1.5 mm real), with its own `detail/towel` pair from the scan's high-pass; the other fabrics keep Fabric087 and the `detail/fabric` weave. The clip was the recolor: Fabric087's mean luminance is 0.45, so gain 3.2 pushed every texel past the clamp to the flat tint; the towel now uses gain 11 over Fabric020's 0.041 (albedo about 0.29, 95th percentile 0.72 before the tint) and keeps sheen 0.8. `MATERIAL_SETS` in `materialDef.ts` gives the bench the same set without a manifest; `pack.ts` writes an extra detail pair from a `sources.json` entry's `detail` name. Shared textures 6.5 → 7.2 MB (budget 8); the rest of the repack is byte-identical. Before/after stills in `tools/art/textures/screenshots/p90/`.
@@ -38,4 +39,4 @@ Filed by the P76 art tour (#149) as tuning packets, all tier:opus:
 ## Next
 
 1. Land the five P76 tuning packets (P88–P92, #190–#194).
-2. The planner files M6 (seven more maps, each copying the M5 Blender-by-script pattern from `docs/ART.md`) when the ready queue is nearly empty; M7–M9 follow, each planned one milestone ahead.
+2. M6 (seven more maps, P95–P157, #208–#270) is filed: P95 contracts first, P96–P99 alongside, then the Kid's Bedroom chain (P100–P107) and the other six maps in §7 build order. The planner files M7 when M6 is nearly done; M8 and M9 follow, each planned one milestone ahead.
