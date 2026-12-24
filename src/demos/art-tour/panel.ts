@@ -2,12 +2,12 @@
  * The tour's panels (P76): the left toolbar (Back, Next, Free walk / Tour,
  * Macro, Options), the caption bar under the crosshair and the Options sheet
  * with the toggles that go into Copy feedback (quality preset, Art / Grey
- * box, Detail layer, Ambience, Markers). Built on the walkabout's sheet and
+ * box, Detail layer, Ambience, Markers). Built on the layout module's sheet and
  * toolbar helpers so it looks and behaves the same on a phone.
  */
 import type { QualityPreset } from '../../render/post';
 import { QUALITY_PRESETS } from '../../render/post';
-import { createSheet, createToolbar, el, type Sheet } from '../laundry-walkabout/sheet';
+import { createSheet, createToolbar, el, type Sheet } from '../layout/sheet';
 import type { TourMode } from './query';
 import type { TourStop } from './stops';
 

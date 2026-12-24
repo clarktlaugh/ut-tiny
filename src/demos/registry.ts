@@ -134,16 +134,16 @@ export const DEMOS: readonly DemoEntry[] = [
     map: 'laundry-room',
     milestone: 'M1',
     status: 'signoff',
-    packet: 'P31',
-    updated: '2026-10-20',
+    packet: 'P99',
+    updated: '2026-12-24',
     whatToCheck:
-      'The full movement set in the grey-box laundry room: feel, dodge and double jump, every jump pad route, room scale.',
+      'The full movement set in the grey-box laundry room: feel, dodge and double jump, every jump pad route, room scale, and bots to play the layout with.',
     checklist: [
       'Movement feel: run, jump, crouch and air control; the room reads as a giant laundry room.',
       'Dodge (double-tap a direction, or flick the stick) and double jump (jump again near the top of a jump).',
       'Each jump pad route from the Go-to panel: clothespins to the machine tops, the sink pad, the washer cap to the towel, the dryer corner cap and wall dodge to the shelf.',
       'Hazards and respawn: the iron burns, the sump kills, a drop from a machine top is lethal with the §4 numbers.',
-      'Tuning: change the movement numbers in the Tuning panel; Copy feedback includes them.',
+      'Tuning and Bots: change the movement numbers in Tuning; in Bots drop one to three bots in and watch them run the routes, and show the markers by kind. Copy feedback includes both.',
     ],
   },
   {

@@ -1,17 +1,21 @@
 /**
  * Writes a PNG per camera of a demo (docs/DESIGN.md §18.3, §18.8).
  *
- *   node scripts/screenshot.ts [--demo scene|laundry-art-tour] [--map <key> [--art]] [--out dir]
+ *   node scripts/screenshot.ts [--demo scene|<slug>] [--map <key> [--art]] [--out dir]
  *                              [--camera name[,name]] [--width 1280] [--height 720] [--phone]
  *
  * `--demo scene` (the default, what the smoke job runs) loads the scene demo
  * frozen at tick 0 at each named map camera. `--map <key>` (P96) shoots any
  * registered map (`src/maps/index.ts`) instead of the laundry sketch, through
- * `demos/scene.html?map=<key>` with its cameras; add `--art` to load its art bundle. `--demo laundry-art-tour` loads
- * the art tour once at its first stop (`?tour=0`, which sets `data-ready`
- * only after the art bundle has loaded), then steps through every stop with
- * the page's `window.__artTour` and screenshots each; `--camera` limits the
- * stops. `--phone` uses an emulated landscape phone (touch, Pixel 7) instead
+ * `demos/scene.html?map=<key>` with its cameras; add `--art` to load its art
+ * bundle. `--demo <slug>` works for any
+ * hub demo that exposes `window.__tour` (P99: every art tour and layout
+ * demo, such as `laundry-art-tour` and `laundry-walkabout`): it loads the
+ * page once at its first stop (`?tour=0&card=0`; an art tour sets
+ * `data-ready` only after the art bundle has loaded), reads the stop list
+ * from the page, then steps through every stop with `__tour.goTo` and
+ * screenshots each; `--camera` limits the stops. A page whose `__tour` has
+ * `art()` must report `on`. `--phone` uses an emulated landscape phone (touch, Pixel 7) instead
  * of a `--width × --height` desktop viewport. Output defaults to
  * `$TMPDIR/ut-tiny-screenshots`. Fails on any page or console error.
  */
@@ -40,6 +44,9 @@ const only = args.get('camera')?.split(',');
 const phone = args.has('phone');
 const mapKey = args.get('map');
 const withArt = args.has('art');
+
+/** Frames after a stop change: an art tour holds a fixed camera; a layout demo teleports a pawn. */
+const STOP_SETTLE_FRAMES = 8;
 
 /** A few frames so shadows, interpolation and the new camera settle. */
 async function settle(page: Page, frames = 3): Promise<void> {
@@ -117,26 +124,30 @@ try {
         console.error(`${name}: ${errors.join('; ')}`);
       }
     }
-  } else if (demo === 'laundry-art-tour') {
+  } else {
     const errors = collectPageErrors(page);
     const url = `${harness.baseUrl}${demoPath(demo)}?tour=0&card=0`;
     console.log(`loading ${url}`);
-    await page.goto(url);
+    const response = await page.goto(url);
+    if (!response?.ok()) throw new Error(`${url}: HTTP ${response?.status() ?? 'no response'}`);
     await waitForReady(page, ART_READY_TIMEOUT_MS);
-    const info = await page.evaluate(() => ({
-      names: window.__artTour!.stops.map((s) => s.name),
-      art: window.__artTour!.client.artStatus,
-    }));
-    console.log(`art ${info.art}; ${info.names.length} stops`);
-    if (info.art !== 'on') {
+    const info = await page.evaluate(() => {
+      const tour = window.__tour;
+      if (!tour) return null;
+      return { names: tour.stops.map((s) => s.name), art: tour.art ? tour.art() : null };
+    });
+    if (!info)
+      throw new Error(`${demo} exposes no window.__tour; --demo needs a tour or layout demo`);
+    console.log(`${info.art === null ? 'no art' : `art ${info.art}`}; ${info.names.length} stops`);
+    if (info.art !== null && info.art !== 'on') {
       failed = true;
       console.error(`art did not load (status ${info.art})`);
     }
     for (const name of filterNames(info.names)) {
-      const ok = await page.evaluate((n) => window.__artTour!.goTo(n), name);
+      const ok = await page.evaluate((n) => window.__tour!.goTo(n), name);
       if (!ok) throw new Error(`goTo(${name}) failed`);
-      await settle(page, 3);
-      const file = join(outDir, `${name}.png`);
+      await settle(page, STOP_SETTLE_FRAMES);
+      const file = join(outDir, `${name.replace(/[^a-z0-9-]+/gi, '-')}.png`);
       await page.screenshot({ path: file });
       console.log(file);
     }
@@ -144,8 +155,6 @@ try {
       failed = true;
       console.error(errors.join('\n'));
     }
-  } else {
-    throw new Error(`--demo must be scene or laundry-art-tour, not ${demo}`);
   }
 } finally {
   await harness.close();
