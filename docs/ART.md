@@ -37,9 +37,9 @@ rooms, the bake); 15 is the integration and the measured budgets.
 ## 2. Workflow
 
 ```
-MapDef (TypeScript) ──art:mapdef──▶ .cache/<map>.mapdef.json
+MapDef (TypeScript) ──art:mapdef──▶ .cache/<key>.mapdef.json (+ .cache/maps.json, every map)
                                         │
-   tools/art/blender/props/*.py ────────┼──▶ public/maps/<map>/props/*.glb (+ .bounds.json)
+   tools/art/blender/props/<map>/*.py ──┼──▶ public/maps/<map>/props/*.glb (+ .bounds.json)
    tools/art/blender/rooms/<map>_shell.py ─▶ public/maps/<map>/room/shell.glb
    tools/art/blender/rooms/<map>_scene.py ─▶ .cache/<map>-scene.blend (assembly + detail)
    tools/art/blender/bake/*.py ─────────────▶ .cache/<map>/{atlas-*.exr, probes.bin, env.exr}
@@ -54,12 +54,15 @@ MapDef (TypeScript) ──art:mapdef──▶ .cache/<map>.mapdef.json
   Haven, ambientCG) with md5 checks and writes their licenses into the index.
 - `npm run art:textures` (P64) resizes, packs ORM and converts to KTX2; the material library
   (P65, section 12) reads the result through `index.json`.
-- `npm run art:props -- <name>` (P66) runs one prop script (`washer`, `dryer`; section 11);
+- `npm run art:props -- <name>` (P66) runs one prop script (`washer`, `dryer`, or `laundry/washer`
+  for `props/laundry/washer.py`; section 11);
   `tools/art/blender/run.sh rooms/laundry_shell.py` (P69, section 13) the shell and
   `rooms/laundry_scene.py` the assembly, lights and reference stills (P74 adds decals and
-  scatter; P70 adds the `art:room` / `art:scene` aliases with `package.json`).
+  scatter; P70 adds the `art:room` / `art:scene` aliases with `package.json`; since P96 they take
+  the map: `npm run art:room -- kitchen`, `npm run art:scene -- kitchen --no-stills`).
 - `npm run art:bake -- <map> --quality preview|production` (P70) bakes and packs.
-- `tools/art/build/build-<map>.sh` (P75) runs the whole chain; M6 maps copy it.
+- `tools/art/build/build-map.sh <map>` (P75, generic since P96) runs the whole chain;
+  `build-laundry.sh` is the laundry room's one-line wrapper.
 
 Iterate against renders, not against intuition: every Blender script can write a still
 (`--still <camera>`), and the `scene` and `materials` hub demos take `?camera=<name>` from
@@ -194,6 +197,42 @@ root in dev and preview; Netlify serves it in production with `.ktx2` as `image/
 `.glb` as `model/gltf-binary` (`netlify.toml`). The art loader fetches every file from the
 root, so the bundle works on the hub, on a deploy preview and under `npm run preview` alike.
 Only the committed files above ship; `.cache/` and `.tools/` are ignored.
+
+### The map registry (P96)
+
+Every map is registered once in `src/maps/index.ts`: its `MapDef` in `MAPS` under its key and
+a row `{ key, name, dir }` in `MAP_LIST` (§7 build order). The key is `MapDef.name`
+(`laundry-room`), `name` the menu label, `dir` the art directory above and the map's tool
+folder (`laundry`), from the map table in this section. A registered map is in the bot
+deathmatch menu at once, grey box or art, and `scene.html?map=<key>` shows it. When its
+`MapDef.art` is set (it must be `/maps/<dir>/art.json`), `tests/art/budget.test.ts` and
+`tests/art/bundle.test.ts` hold it to the budgets (a `describe.each` over the maps with art;
+the laundry room's own counts are pinned in `PINS`), and the preview smoke checks its manifest
+and gives every demo whose registry entry names the map (`map` in `src/demos/registry.ts`)
+the art timeout.
+
+The art tools take a map by key or directory, default `laundry`:
+
+| Step                 | Command                                                   | Reads / writes                                                              |
+| -------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------- |
+| MapDef JSON          | `npm run art:mapdef [-- --map <map>] [--verify]`          | `.cache/<key>.mapdef.json` per map, `.cache/maps.json` (the registry)       |
+| Props                | `npm run art:props -- <name>` or `-- <dir>/<name>`        | `tools/art/blender/props/<dir>/<name>.py` → `public/maps/<dir>/props/`      |
+| Room shell, assembly | `npm run art:room -- <map>`, `npm run art:scene -- <map>` | `tools/art/blender/rooms/<dir>_shell.py`, `<dir>_scene.py`                  |
+| Decals               | `npm run art:decals -- <map> [--only <name>]`             | `tools/art/decals/<dir>.ts` (`MAP`, `DECALS`) → `public/maps/<dir>/decals/` |
+| Bake and pack        | `npm run art:bake -- <map> --quality <q>`                 | `.cache/bake/<dir>/` → `public/maps/<dir>/`                                 |
+| Everything           | `bash tools/art/build/build-map.sh <map>`                 | the steps above in order (`build-laundry.sh` = `build-map.sh laundry`)      |
+
+`.cache/maps.json` is what the Blender library (`lib/maps.py`) and the shell scripts
+(`lib/maps.sh`) read; `run.sh` and the other entry points rewrite it when a file in
+`src/maps/` is newer. A Blender script picks its map from `--map`, else its own folder
+(`props/<dir>/`, `rooms/<dir>_*.py`), else the first registered map, so `prop.run` exports to
+`public/maps/<dir>/props/` and `brushes.load_mapdef()` reads `.cache/<key>.mapdef.json`
+without being told. A bare prop name that two maps share needs `--map` or the `<dir>/<name>`
+form. The bake scripts' exposure table is `EXPOSURE` in `bake/common.py` (one row per map,
+added by its room packet). Shared prop helpers stay in `props/` (`_place.py`); a map's own
+helpers live in its folder (`props/laundry/_appliance.py`). The laundry room's decal PNGs stay
+in `.cache/decals/`, where `blender/detail/decals.py` reads them; other maps write
+`.cache/decals/<dir>/`.
 
 ## 6. Budgets
 
@@ -373,7 +412,7 @@ a bigger glow should make the source brighter on screen, not raise the bloom; th
 
 ## 11. The prop pattern (P66)
 
-A prop is one Python script under `tools/art/blender/props/` that builds named parts with the
+A prop is one Python script under `tools/art/blender/props/<dir>/` (P96: `props/laundry/`) that builds named parts with the
 library in `tools/art/blender/lib/`, and one call to `prop.run`. Blender runs it headless:
 
 ```
@@ -884,9 +923,10 @@ bake.
 
 ### The production bake
 
-`bash tools/art/build/build-laundry.sh` runs the whole chain: `setup`, `fetch`, `textures`,
-`props`, `room`, `details`, `bake` (`--only`, `--from`, `--quality`, `--stills`; default
-production). M6 maps copy it and change `MAP` and the script names. On a 4-core container
+`bash tools/art/build/build-laundry.sh` (since P96 `build-map.sh laundry`) runs the whole
+chain: `setup`, `fetch`, `textures`, `props`, `room`, `details`, `bake` (`--only`, `--from`,
+`--quality`, `--stills`; default production). An M6 map runs `build-map.sh <map>` once its
+scripts exist (section 5, "The map registry"). On a 4-core container
 (Blender 4.5.18, 2026-12-23; re-baked by P87, and by P94 on 2026-12-24 with the same result apart from the atlas encoding; its lightmap step took 99 min with the screenshot runs sharing the cores):
 
 | Step        | Result                                                                                                            | Time    |
@@ -998,11 +1038,12 @@ frame is shadow (9) + main pass + GTAO normal pass + 22 post quads.
 
 ### Smoke
 
-`scripts/preview-smoke.ts` checks, before the demos, that `/maps/laundry/art.json` is served
-as `application/json` and parses, and that each file it names is served with its type (`.ktx2`
+`scripts/preview-smoke.ts` checks, before the demos, that every art manifest is served (since
+P96 the list is derived: each registered map with `art` that a demo's `map` names, today
+`/maps/laundry/art.json`) as `application/json` and parses, and that each file it names is served with its type (`.ktx2`
 as `image/ktx2`, `.glb` as `model/gltf-binary`, from `netlify.toml`). The SPA fallback answers
 a missing file with `index.html` and a 200, so the type is what proves the file is there. Art
-demos get 150 s to become ready instead of 60 s. They also wait for the client's
+demos (those whose registry `map` has `art`; P96) get 150 s to become ready instead of 60 s. They also wait for the client's
 `.ut-art-loading` bar to go, because some demos set `data-ready` after their first frame.
 They fail on the loader's "placeholder brushes stay" warning. `scene.html?art=1` runs as an
 extra page (`scene-art`). Screenshots get 90 s.

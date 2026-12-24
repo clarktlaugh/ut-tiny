@@ -89,6 +89,24 @@ export function collectPageErrors(page: Page): string[] {
   return errors;
 }
 
+/**
+ * Loads a source module through Vite's SSR loader (no browser), for the scripts that
+ * read the map or demo registries; `path` is root-relative, such as `/src/maps/index.ts`.
+ */
+export async function ssrLoad<T>(path: string): Promise<T> {
+  const server = await createServer({
+    root: ROOT,
+    logLevel: 'warn',
+    server: { middlewareMode: true },
+    appType: 'custom',
+  });
+  try {
+    return (await server.ssrLoadModule(path)) as T;
+  } finally {
+    await server.close();
+  }
+}
+
 /** Wait for the demo's first rendered frame (`body[data-ready="1"]`). */
 export async function waitForReady(page: Page, timeoutMs = 30_000): Promise<void> {
   await page.waitForFunction(() => document.body.dataset.ready === '1', undefined, {

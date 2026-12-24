@@ -19,7 +19,7 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the repo
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import bmesh  # noqa: E402
 from mathutils import Matrix, Vector  # noqa: E402

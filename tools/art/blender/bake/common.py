@@ -3,7 +3,7 @@
 The three bake scripts (``lightmaps.py``, ``probes.py``, ``environment.py``) open the
 assembled scene P69 saved (``.cache/<map>-scene.blend``), render with Cycles on the CPU and
 write their results under ``.cache/bake/<map>/`` for the packer (``tools/art/pack/pack-bundle.ts``).
-What they share lives here: the map table, the quality presets, the argument parser, the
+What they share lives here: the map lookup (the registry, ``lib/maps.py``), the quality presets, the argument parser, the
 static-mesh selection, bake plumbing (target image, pass filters, pixels in and out of
 numpy, the compositor denoiser), EXR output and the inside-geometry test.
 
@@ -24,22 +24,30 @@ import bpy
 import numpy as np
 from mathutils import Vector
 
-from lib import units, uv
+from lib import maps, units, uv
 
 ROOT = Path(__file__).resolve().parents[4]
 
-#: Short map name -> what the chain needs to know about it (M6 maps add a row).
-MAPS = {
-    "laundry": {
-        "name": "laundry-room",
-        "mapdef": ".cache/laundry-room.mapdef.json",
-        "scene": ".cache/laundry-scene.blend",
-        "record": ".cache/laundry-scene.json",
-        #: P69 metered this from the reference stills (docs/ART.md section 13); the record
-        #: only holds it after a full stills run, so the bake carries the documented figure.
-        "exposure": 19.03,
-    },
+#: Art directory -> the map exposure P69's pattern metered from the reference stills
+#: (docs/ART.md section 13). The scene record only holds it after a full stills run, so the
+#: bake carries the documented figure; an M6 room packet adds its map's row.
+EXPOSURE = {
+    "laundry": 19.03,
 }
+
+
+def map_info(key_or_dir: str) -> dict:
+    """What the chain needs to know about a registered map (``lib/maps.py``, P96)."""
+    row = maps.resolve(key_or_dir)
+    d = row["dir"]
+    return {
+        "dir": d,
+        "name": row["key"],
+        "mapdef": row["mapdef"],
+        "scene": f".cache/{d}-scene.blend",
+        "record": f".cache/{d}-scene.json",
+        "exposure": EXPOSURE.get(d),
+    }
 
 #: The quality knobs (docs/ART.md section 14). ``atlas`` is the lightmap edge in texels,
 #: ``samples`` the Cycles samples per lightmap pass, ``probe_samples`` per probe sphere texel,
@@ -68,7 +76,8 @@ def parse_args(prog: str, add=None) -> argparse.Namespace:
     """``run.sh bake/<script>.py -- [map] [--quality q] [...]``; ``add(parser)`` adds extras."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     p = argparse.ArgumentParser(prog=f"run.sh bake/{prog}")
-    p.add_argument("map", nargs="?", default="laundry", choices=sorted(MAPS))
+    p.add_argument("map", nargs="?", default="laundry",
+                   type=lambda m: maps.resolve(m)["dir"], help="map key or art directory (default laundry)")
     p.add_argument("--quality", default="preview", choices=sorted(QUALITY))
     p.add_argument("--blend", default=None, help="assembled scene (default .cache/<map>-scene.blend)")
     p.add_argument("--out", default=None, help="bake directory (default .cache/bake/<map>)")
@@ -81,7 +90,7 @@ def parse_args(prog: str, add=None) -> argparse.Namespace:
     if args.samples:
         for k in ("samples", "probe_samples", "env_samples"):
             args.preset[k] = args.samples
-    args.map_info = MAPS[args.map]
+    args.map_info = map_info(args.map)
     args.blend_path = ROOT / (args.blend or args.map_info["scene"])
     args.out_dir = ROOT / (args.out or f".cache/bake/{args.map}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
@@ -129,6 +138,8 @@ def exposure_for(args) -> float:
         data = json.loads(record.read_text())
         if isinstance(data.get("exposure"), (int, float)) and data["exposure"] > 0:
             return float(data["exposure"])
+    if args.map_info["exposure"] is None:
+        raise SystemExit(f"no exposure for {args.map}: add it to bake/common.py EXPOSURE or run the stills")
     return float(args.map_info["exposure"])
 
 

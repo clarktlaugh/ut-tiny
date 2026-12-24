@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # The whole bake chain for one map (issue #143, docs/ART.md "The bake pattern"):
 #
-#   npm run art:bake -- laundry --quality preview|production [--only lightmaps,probes,environment,pack,sheet]
+#   npm run art:bake -- <key|dir> --quality preview|production [--only lightmaps,probes,environment,pack,sheet]
 #                                                          [--atlas 2048] [--samples N] [--force-scene]
 #
+# Any registered map (src/maps/index.ts) by key or art directory (laundry-room or laundry;
+# default laundry): the directory names the scene script and the output, the key the MapDef.
 # 1. MapDef JSON (art:mapdef) and the assembled scene (rooms/<map>_scene.py --no-stills
 #    --no-detail: P74's decals and scatter ship in their own GLBs and stay out of the bake),
 #    rebuilt when the sources are newer;
@@ -18,6 +20,8 @@ ROOT="$(cd "$HERE/../../.." && pwd)"
 # shellcheck source=../env.sh
 source "$ROOT/tools/art/env.sh"
 RUN="$ROOT/tools/art/blender/run.sh"
+# shellcheck source=../blender/lib/maps.sh
+source "$ROOT/tools/art/blender/lib/maps.sh"
 
 map=""
 quality="preview"
@@ -48,18 +52,13 @@ t_start=$(date +%s)
 lap() { echo "[art:bake] $1 ($(( $(date +%s) - t_start )) s elapsed)"; }
 
 cd "$ROOT"
-# Map table: short name -> MapDef name (the scene script and the mapdef JSON follow it).
-case "$map" in
-  laundry) mapname="laundry-room" ;;
-  *) echo "unknown map $map (add it to art-bake.sh and bake/common.py)" >&2; exit 2 ;;
-esac
+# The registry (.cache/maps.json from src/maps/index.ts): key or dir -> dir and MapDef JSON.
+art_maps_refresh
+map="$(art_map "$map" dir)" || exit 2
+mapdef="$(art_map "$map" mapdef)"
 scene_py="tools/art/blender/rooms/${map}_scene.py"
 blend=".cache/${map}-scene.blend"
-mapdef=".cache/${mapname}.mapdef.json"
-src="src/maps/${mapname}.ts"
-if [ ! -f "$mapdef" ] || [ "$src" -nt "$mapdef" ]; then
-  npm run -s art:mapdef -- "$src" "$(node -e "console.log(require('path').basename('$src','.ts').replace(/-/g,'_').toUpperCase())")" "$mapdef" >/dev/null
-fi
+[ -f "$scene_py" ] || { echo "no scene script $scene_py for map $map" >&2; exit 2; }
 stale=0
 if [ "$force_scene" = 1 ] || [ ! -f "$blend" ]; then stale=1; fi
 for f in "$scene_py" "$mapdef" public/maps/"$map"/room/*.glb public/maps/"$map"/props/*.glb tools/art/blender/lib/*.py; do

@@ -14,9 +14,10 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import units
+from . import maps, units
 
 ROOT = Path(__file__).resolve().parents[4]
+#: The laundry room's JSON, kept for scripts that name it; ``load_mapdef`` picks the map (P96).
 DEFAULT_MAPDEF = ROOT / ".cache" / "laundry-room.mapdef.json"
 
 
@@ -48,9 +49,14 @@ class Brush:
         return (px - ex, py - sy / 2, pz - ez), (px + ex, py + sy / 2, pz + ez)
 
 
-def load_mapdef(path: os.PathLike | str | None = None) -> dict:
-    """Read the MapDef JSON written by ``npm run art:mapdef`` (``run.sh`` keeps it fresh)."""
-    p = Path(path) if path else DEFAULT_MAPDEF
+def load_mapdef(path: os.PathLike | str | None = None, map_key: str | None = None) -> dict:
+    """Read the MapDef JSON written by ``npm run art:mapdef`` (``run.sh`` keeps it fresh).
+
+    ``path`` wins; otherwise the map is ``map_key`` (a key or art directory), ``--map``, the
+    running script's folder (``props/<dir>/``, ``rooms/<dir>_*.py``) or the first registered
+    map, as ``maps.current`` decides, and its ``.cache/<key>.mapdef.json`` is read.
+    """
+    p = Path(path) if path else maps.mapdef_path(maps.current(map_key))
     if not p.exists():
         raise FileNotFoundError(f"{p} missing; run `npm run art:mapdef` (or tools/art/blender/run.sh)")
     return json.loads(p.read_text())

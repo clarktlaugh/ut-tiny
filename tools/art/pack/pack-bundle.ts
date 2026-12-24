@@ -1,8 +1,11 @@
 /**
  * Packs a map's bake into its committed bundle (issue #143, docs/ART.md "The bake pattern").
  *
- *   node tools/art/pack/pack-bundle.ts [laundry] [--in .cache/bake/laundry] [--out public/maps/laundry]
+ *   node tools/art/pack/pack-bundle.ts [<key|dir>] [--in .cache/bake/<dir>] [--out public/maps/<dir>]
  *
+ * The map is any registered map (`src/maps/index.ts`), by key or art directory (P96;
+ * default `laundry`); `.cache/maps.json` (`npm run art:mapdef`, which `art-bake.sh` keeps
+ * fresh) turns a key into its directory, and the bake must be of that map.
  * Reads what the Blender bake scripts left under `.cache/bake/<map>/`:
  *   bake.json, atlas-0.exr, scene-raw.glb   (bake/lightmaps.py)
  *   probes.json, probes.bin                 (bake/probes.py)
@@ -678,9 +681,34 @@ async function readDetail(outDir: string, mods: ArtModules): Promise<DetailSumma
 // Main
 // ---------------------------------------------------------------------------
 
+/** A row of `.cache/maps.json` (`tools/art/mapdef-json.ts`). */
+interface MapRow {
+  key: string;
+  dir: string;
+}
+
+/**
+ * The art directory and MapDef key for a map named by key or directory, from the
+ * registry table; without the table (a bake copied in by hand) the name is the directory.
+ */
+function resolveMap(name: string): { dir: string; key?: string } {
+  const table = `${ROOT}.cache/maps.json`;
+  if (!existsSync(table)) return { dir: name };
+  const rows = readJson<MapRow[]>(table);
+  const row = rows.find((m) => m.key === name || m.dir === name);
+  if (!row) {
+    throw new Error(
+      `no registered map ${name}; have ${rows.map((m) => `${m.key} (${m.dir})`).join(', ')}`,
+    );
+  }
+  return { dir: row.dir, key: row.key };
+}
+
 async function main(): Promise<number> {
   const t0 = Date.now();
-  const map = process.argv.slice(2).find((a) => !a.startsWith('--') && !isValueOf(a)) ?? 'laundry';
+  const named =
+    process.argv.slice(2).find((a) => !a.startsWith('--') && !isValueOf(a)) ?? 'laundry';
+  const { dir: map, key: mapKey } = resolveMap(named);
   const inDir = `${ROOT}${arg('in') ?? `.cache/bake/${map}`}`;
   const outDir = `${ROOT}${arg('out') ?? `public/maps/${map}`}`;
   const work = `${inDir}/pack`;
@@ -701,6 +729,9 @@ async function main(): Promise<number> {
       throw new Error(`${inDir}/${f} missing; run the bake scripts first`);
   }
   const bake = readJson<BakeRecord>(`${inDir}/bake.json`);
+  if (mapKey && bake.mapName !== mapKey) {
+    throw new Error(`${inDir}/bake.json is a bake of ${bake.mapName}, not ${mapKey}`);
+  }
   const probes = readJson<ProbeRecord>(`${inDir}/probes.json`);
   const env = readJson<EnvRecord>(`${inDir}/env.json`);
   mkdirSync(outDir, { recursive: true });

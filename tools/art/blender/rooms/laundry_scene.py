@@ -114,7 +114,7 @@ ROOM_CAMERAS = ("overview", "machines", "table", "sink")  # the exposure is mete
 def _args() -> argparse.Namespace:
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     p = argparse.ArgumentParser(prog="run.sh rooms/laundry_scene.py")
-    p.add_argument("--mapdef", default=None, help="MapDef JSON (default .cache/laundry-room.mapdef.json)")
+    p.add_argument("--mapdef", default=None, help="MapDef JSON (default .cache/<key>.mapdef.json of the map this script names)")
     p.add_argument("--props", default=str(PROPS_DIR), help="prop GLB directory (repo-relative)")
     p.add_argument("--shell", default=str(SHELL_GLB), help="shell GLB (repo-relative)")
     p.add_argument("--blend", default=str(BLEND), help="where to save the .blend")

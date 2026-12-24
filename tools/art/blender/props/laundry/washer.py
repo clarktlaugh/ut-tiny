@@ -12,12 +12,12 @@ import sys
 from pathlib import Path
 
 sys.dont_write_bytecode = True  # keep __pycache__ out of the repo
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from mathutils import Matrix, Vector  # noqa: E402
 
 from lib import materials, mesh, prop  # noqa: E402
-from props import _appliance as app  # noqa: E402
+from props.laundry import _appliance as app  # noqa: E402
 
 OPENING = 0.30  # square tub opening (12 m game), corners rounded 15 mm
 TUB_FLOOR = 0.50  # drum floor (20 m game)

@@ -517,4 +517,4 @@ def build(col, group, origin):
 TILES = {"floor-vinyl": TILE["pitch"], "floor-grout": TILE["pitch"]}
 
 if __name__ == "__main__":
-    prop.run("shell", SHELL_MATERIALS, build, tiles=TILES, origin=(0.0, 0.0, 0.0), out="public/maps/laundry/room")
+    prop.run("shell", SHELL_MATERIALS, build, tiles=TILES, origin=(0.0, 0.0, 0.0), out=f"{prop.map_dir()}/room")
