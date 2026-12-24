@@ -16,7 +16,7 @@ import {
 } from '../types';
 import { anglesFromDirection, eyePosition } from '../weapons/core';
 import { createWorld, type SimWorld } from '../world';
-import { TEST_WORLD_RULES, flatMap, worldOptions } from './testing';
+import { TEST_WORLD_RULES, flatMap, scriptedInput, worldOptions } from './testing';
 
 const worlds: SimWorld[] = [];
 afterEach(() => {
@@ -227,5 +227,108 @@ describe('World wiring', () => {
     expect(Number.isFinite(s.position.x + s.position.y + s.position.z + s.yaw + s.pitch)).toBe(
       true,
     );
+  });
+});
+
+describe('World wiring: movers (P97)', () => {
+  /** One path mover (a platform on a loop) and one spin mover (a low sweeping bar). */
+  const moverTestMap = (): MapDef =>
+    flatMap({
+      movers: [
+        {
+          brush: {
+            shape: 'box',
+            position: { x: -8, y: 0.25, z: -8 },
+            size: { x: 4, y: 0.5, z: 4 },
+            material: 'grey',
+          },
+          motion: {
+            kind: 'path',
+            waypoints: [
+              { x: -8, y: 0.25, z: -8 },
+              { x: 8, y: 0.25, z: -8 },
+              { x: 8, y: 0.25, z: 8 },
+              { x: -8, y: 0.25, z: 8 },
+            ],
+            speed: 3,
+            mode: 'loop',
+          },
+        },
+        {
+          brush: {
+            shape: 'box',
+            position: { x: 4, y: 1, z: 0 },
+            size: { x: 8, y: 0.4, z: 0.6 },
+            material: 'grey',
+          },
+          motion: {
+            kind: 'spin',
+            pivot: { x: 0, y: 1, z: 0 },
+            axis: { x: 0, y: 1, z: 0 },
+            rate: 1.5,
+          },
+          contactDamage: 10,
+          knockback: 10,
+        },
+      ],
+      spawns: [-6, -2, 2, 6].map((x) => ({ position: { x, y: 0, z: 12 }, yaw: 0, pitch: 0 })),
+    });
+
+  /** Paths of every non-finite number inside `value`. */
+  function nonFinite(value: unknown, path = '$', out: string[] = []): string[] {
+    if (typeof value === 'number') {
+      if (!Number.isFinite(value)) out.push(`${path}=${value}`);
+    } else if (Array.isArray(value)) {
+      value.forEach((x, i) => nonFinite(x, `${path}[${i}]`, out));
+    } else if (value && typeof value === 'object') {
+      for (const [k, x] of Object.entries(value)) nonFinite(x, `${path}.${k}`, out);
+    }
+    return out;
+  }
+
+  async function scriptedRun(
+    ticks: number,
+    check?: (w: SimWorld, events: readonly SimEvent[]) => void,
+  ) {
+    const w = await world(moverTestMap(), 2);
+    const ids = [0, 1, 2, 3].map((n) => w.addPlayer(`bot:${n}`, { name: `B${n}`, isBot: true }));
+    const log: string[] = [];
+    for (let t = 1; t <= ticks; t++) {
+      const inputs = new Map<PawnId, InputCommand>();
+      ids.forEach((id, n) => inputs.set(id, scriptedInput(n, t)));
+      const events = w.step(inputs);
+      log.push(JSON.stringify(events));
+      check?.(w, events);
+    }
+    return { w, log };
+  }
+
+  it('runs 30 s headless with a path mover, a spin mover and four scripted pawns: no NaNs', async () => {
+    let damage = 0;
+    await scriptedRun(30 * TICK_RATE, (w, events) => {
+      const bad = nonFinite(w.getState());
+      if (bad.length) throw new Error(`tick ${w.tick}: ${bad.slice(0, 5).join(', ')}`);
+      expect(nonFinite(events)).toEqual([]);
+      damage += events.filter((e) => e.type === 'damage' && e.damageType === 'mover').length;
+    });
+    // The sweeping bar met somebody.
+    expect(damage).toBeGreaterThan(0);
+  }, 60_000);
+
+  it('is deterministic with movers: identical states and events for 600 ticks', async () => {
+    const a = await scriptedRun(600);
+    const b = await scriptedRun(600);
+    expect(b.log).toEqual(a.log);
+    expect(JSON.stringify(b.w.getState())).toBe(JSON.stringify(a.w.getState()));
+  }, 60_000);
+
+  it('allocates mover ids after the map entities and reports them spawned on the first tick', async () => {
+    const w = await world(moverTestMap());
+    const first = w.step(new Map());
+    const movers = w.getState().entities.filter((e) => e.kind === 'mover');
+    expect(movers.map((m) => (m.kind === 'mover' ? m.placementIndex : -1))).toEqual([0, 1]);
+    for (const m of movers) {
+      expect(first).toContainEqual({ type: 'entitySpawned', tick: 1, id: m.id, kind: 'mover' });
+    }
   });
 });

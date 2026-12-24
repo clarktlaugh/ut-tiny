@@ -11,6 +11,30 @@ function rampUp(x: number, z: number, width: number, rise: number, run: number):
 }
 
 describe('bakeNavMesh', () => {
+  it('leaves mover brushes out: a map with movers bakes the same mesh as without (P97)', () => {
+    const platform = span(v(-4, 0, -4), v(4, 1, 4));
+    const movers = [
+      {
+        brush: platform,
+        motion: {
+          kind: 'path' as const,
+          waypoints: [v(0, 0.5, 0), v(5, 0.5, 0)],
+          speed: 2,
+          mode: 'loop' as const,
+        },
+      },
+      {
+        brush: { ...span(v(-6, 3, -0.5), v(6, 3.2, 0.5)) },
+        motion: { kind: 'spin' as const, pivot: v(0, 3.1, 0), axis: v(0, 1, 0), rate: 1 },
+      },
+    ];
+    const without = bakeNavMesh(testRoom());
+    const withMovers = bakeNavMesh(testRoom([], { movers }));
+    expect(withMovers).toEqual(without);
+    // The same brush as a static one does change the mesh.
+    expect(bakeNavMesh(testRoom([platform])).nodeY).not.toEqual(without.nodeY);
+  });
+
   it('covers an open floor inset by the agent radius and skips the outer roof', () => {
     const data = bakeNavMesh(testRoom());
     expect(data.nodeY.length).toBeGreaterThan(0);

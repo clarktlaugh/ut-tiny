@@ -98,6 +98,12 @@ export interface MoverState {
   jumpWasDown: boolean;
   /** Ground distance walked since the last footstep. */
   footstepMeters: number;
+  /**
+   * `MapDef.movers` index of the mover the pawn stood on at the end of its
+   * last step, or −1 (P97). A launch leaves it, so the world sees the pawn
+   * leave the mover (and keep its velocity) on the next step; a teleport clears it.
+   */
+  groundMover: number;
 }
 
 export interface MoveResult {
@@ -139,6 +145,7 @@ export function createMoverState(position: Vec3, yaw = 0): MoverState {
     dodgeReadyTick: 0,
     jumpWasDown: false,
     footstepMeters: 0,
+    groundMover: -1,
   };
 }
 
@@ -189,6 +196,7 @@ export class CharacterMover {
     state.airborne = 'fall';
     state.wallDodged = false;
     state.doubleJumped = false;
+    state.groundMover = -1;
     this.syncPhysics(pawn, state);
   }
 
@@ -303,6 +311,7 @@ export class CharacterMover {
         center = add(center, scale(UP, rise));
       }
       state.grounded = false;
+      state.groundMover = -1;
     } else {
       const drop = -rise + (wasGrounded ? cfg.groundSnap : 0);
       const hit = this.physics.castShape(
@@ -327,6 +336,7 @@ export class CharacterMover {
           state.doubleJumped = false;
         }
         state.grounded = true;
+        state.groundMover = hit.collider.kind === 'mover' ? hit.collider.index : -1;
       } else if (hit) {
         // Too steep to stand on: stop at the surface and slide along it.
         center = add(center, scale(DOWN, clampMove(hit.distance, drop)));
@@ -423,6 +433,7 @@ export class CharacterMover {
 
   private leaveGround(state: MoverState, wasGrounded: boolean): void {
     state.grounded = false;
+    state.groundMover = -1;
     if (wasGrounded) {
       state.airborne = 'fall';
       state.wallDodged = false;

@@ -776,3 +776,109 @@ describe('MapView art layer', () => {
     dark.dispose();
   });
 });
+
+describe('movers (P97)', () => {
+  const MOVER_MAP: MapDef = {
+    ...EMPTY_MAP,
+    movers: [
+      {
+        brush: {
+          shape: 'box',
+          position: { x: 0, y: 1, z: 0 },
+          size: { x: 4, y: 0.5, z: 2 },
+          material: 'wood',
+        },
+        motion: {
+          kind: 'path',
+          waypoints: [
+            { x: 0, y: 1, z: 0 },
+            { x: 10, y: 1, z: 0 },
+            { x: 10, y: 1, z: 10 },
+          ],
+          speed: 2,
+          mode: 'loop',
+        },
+      },
+      {
+        brush: {
+          shape: 'cylinder',
+          position: { x: 3, y: 5, z: 0 },
+          size: { x: 1, y: 0.2, z: 0 },
+          material: 'metal',
+        },
+        motion: {
+          kind: 'spin',
+          pivot: { x: 0, y: 5, z: 0 },
+          axis: { x: 0, y: 1, z: 0 },
+          rate: 1,
+        },
+      },
+    ],
+  };
+
+  function moverState(
+    id: number,
+    placementIndex: number,
+    position: { x: number; y: number; z: number },
+    yaw = 0,
+  ): EntityState {
+    return {
+      id,
+      kind: 'mover',
+      placementIndex,
+      position,
+      rotation: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },
+      velocity: { x: 0, y: 0, z: 0 },
+      angularVelocity: { x: 0, y: 0, z: 0 },
+    };
+  }
+
+  it('draws each mover with its brush geometry and placeholder material, interpolated', () => {
+    const view = new SceneView(MOVER_MAP);
+    const a = state(1, [
+      moverState(5, 0, { x: 0, y: 1, z: 0 }),
+      moverState(6, 1, { x: 3, y: 5, z: 0 }),
+    ]);
+    const b = state(2, [
+      moverState(5, 0, { x: 2, y: 1, z: 0 }),
+      moverState(6, 1, { x: 0, y: 5, z: -3 }, Math.PI / 2),
+    ]);
+    view.sync(null, a, 1);
+    view.sync(a, b, 0.5);
+    const platform = view.objectFor(5)!;
+    expect(platform.name).toBe('mover:5:0');
+    const mesh = platform.getObjectByName('brush') as Mesh;
+    expect(mesh).toBeInstanceOf(Mesh);
+    expect((mesh.material as MeshStandardMaterial).color.getHex()).toBe(placeholderColor('wood'));
+    expectVecClose(worldBox(platform).getSize(new Vector3()), { x: 4, y: 0.5, z: 2 });
+    expectVecClose(platform.position, { x: 1, y: 1, z: 0 });
+    // Half way through a quarter turn.
+    const disc = view.objectFor(6)!;
+    expect(disc.rotation.y).toBeCloseTo(Math.PI / 4, 5);
+    expect(view.entityCount).toBe(2);
+    view.dispose();
+  });
+
+  it('skips a mover state the map does not describe', () => {
+    const view = new SceneView(EMPTY_MAP);
+    view.sync(null, state(1, [moverState(5, 0, { x: 0, y: 1, z: 0 })]), 1);
+    expect(view.entityCount).toBe(0);
+    view.dispose();
+  });
+
+  it('marks a path with a line through its waypoints and a spin with its axis', () => {
+    const mv = new MapView(MOVER_MAP);
+    const path = mv.markers.getObjectByName('mover:0:path') as Mesh;
+    expect(path?.type).toBe('LineLoop');
+    expect((path.geometry as BufferGeometry).getAttribute('position').count).toBe(3);
+    const axis = mv.markers.getObjectByName('mover:1:axis') as Mesh;
+    expect(axis?.type).toBe('Line');
+    const box = new Box3().setFromObject(axis);
+    expect(box.min.x).toBeCloseTo(0);
+    expect(box.max.x).toBeCloseTo(0);
+    expect(box.max.y - box.min.y).toBeGreaterThan(1);
+    // Movers are entities, not static brushes.
+    expect(mv.stats.brushes).toBe(0);
+    mv.dispose();
+  });
+});

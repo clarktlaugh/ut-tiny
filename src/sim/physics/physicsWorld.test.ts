@@ -414,3 +414,107 @@ describe('map loading', () => {
     expect(hit?.point.y).toBeCloseTo(2);
   });
 });
+
+describe('movers (P97)', () => {
+  /** The box world plus a 4 × 1 × 4 platform mover at (0, 5, 0) and a spinning bar. */
+  function moverMap(): MapDef {
+    return {
+      ...boxMap(),
+      movers: [
+        {
+          brush: box({ x: 0, y: 5, z: 0 }, { x: 4, y: 1, z: 4 }),
+          motion: {
+            kind: 'path',
+            waypoints: [
+              { x: 0, y: 5, z: 0 },
+              { x: 0, y: 8, z: 0 },
+            ],
+            speed: 1,
+            mode: 'pingPong',
+          },
+        },
+        {
+          brush: box({ x: -4, y: 2, z: -4 }, { x: 4, y: 0.5, z: 0.5 }),
+          motion: {
+            kind: 'spin',
+            pivot: { x: -6, y: 2, z: -4 },
+            axis: { x: 0, y: 1, z: 0 },
+            rate: 1,
+          },
+        },
+      ],
+    };
+  }
+
+  it('loads movers as kinematic colliders that traces hit at their brush pose', async () => {
+    const pw = await makeWorld(moverMap());
+    expect(pw.moverCount).toBe(2);
+    const hit = pw.raycast({ x: 0, y: 20, z: 0 }, DOWN, 100);
+    expect(hit?.collider).toEqual({ kind: 'mover', index: 0 });
+    expect(hit?.point.y).toBeCloseTo(5.5);
+    // In the World group (HIT_SOLID and HitMask.World hit it) and in Movers alone.
+    expect(pw.raycast({ x: 0, y: 20, z: 0 }, DOWN, 100, { mask: HitMask.World })?.collider).toEqual(
+      {
+        kind: 'mover',
+        index: 0,
+      },
+    );
+    expect(
+      pw.raycast({ x: 0, y: 20, z: 0 }, DOWN, 100, { mask: HitMask.Movers })?.collider,
+    ).toEqual({ kind: 'mover', index: 0 });
+    // A mover-only trace ignores the floor.
+    expect(pw.raycast({ x: 8, y: 20, z: 8 }, DOWN, 100, { mask: HitMask.Movers })).toBeNull();
+  });
+
+  it('setMoverPose moves the collider for queries after step()', async () => {
+    const pw = await makeWorld(moverMap());
+    pw.setMoverPose(0, { x: 5, y: 7, z: 0 }, yawQuat(0));
+    pw.step();
+    expect(pw.raycast({ x: 5, y: 20, z: 0 }, DOWN, 100)?.point.y).toBeCloseTo(7.5);
+    expect(pw.raycast({ x: 0, y: 20, z: 0 }, DOWN, 100)?.collider).toEqual({
+      kind: 'brush',
+      index: 0,
+    });
+    // Turned a quarter about +Y, the 4 m bar about its pivot now runs along z.
+    const q = { x: 0, y: Math.SQRT1_2, z: 0, w: Math.SQRT1_2 };
+    pw.setMoverPose(1, { x: -6, y: 2, z: -2 }, q);
+    pw.step();
+    expect(pw.raycast({ x: -6, y: 20, z: -0.5 }, DOWN, 100)?.collider).toEqual({
+      kind: 'mover',
+      index: 1,
+    });
+    expect(pw.moverPose(1)).toEqual({ position: { x: -6, y: 2, z: -2 }, rotation: q });
+  });
+
+  it('contacts() reports overlaps with a negative distance and near colliders within the margin', async () => {
+    const pw = await makeWorld(moverMap());
+    const shape = { type: 'sphere', radius: 0.5 } as const;
+    const inside = pw.contacts(shape, { x: 0, y: 5.8, z: 0 }, { mask: HitMask.Movers });
+    expect(inside).toHaveLength(1);
+    expect(inside[0]?.collider).toEqual({ kind: 'mover', index: 0 });
+    expect(inside[0]?.distance).toBeCloseTo(-0.2, 3);
+    expect(inside[0]?.normal.y).toBeCloseTo(1, 3);
+    const clear = { x: 0, y: 6.1, z: 0 };
+    expect(pw.contacts(shape, clear, { mask: HitMask.Movers })).toHaveLength(0);
+    const near = pw.contacts(shape, clear, { mask: HitMask.Movers, margin: 0.2 });
+    expect(near).toHaveLength(1);
+    expect(near[0]?.distance).toBeCloseTo(0.1, 3);
+  });
+
+  it('a rebuild after a Rapier failure restores movers at their last pose', async () => {
+    const pw = await makeWorld(moverMap());
+    pw.setMoverPose(0, { x: 5, y: 7, z: 0 }, yawQuat(0));
+    (pw as unknown as { rebuild(): void }).rebuild();
+    expect(pw.raycast({ x: 5, y: 20, z: 0 }, DOWN, 100)?.collider).toEqual({
+      kind: 'mover',
+      index: 0,
+    });
+    expect(pw.raycast({ x: 5, y: 20, z: 0 }, DOWN, 100)?.point.y).toBeCloseTo(7.5);
+  });
+
+  it('rejects a mover brush with non-positive size', async () => {
+    const map = moverMap();
+    map.movers![0]!.brush = box({ x: 0, y: 0, z: 0 }, { x: 1, y: 0, z: 1 });
+    await expect(PhysicsWorld.fromMap(map)).rejects.toThrow(/Mover 0/);
+  });
+});
