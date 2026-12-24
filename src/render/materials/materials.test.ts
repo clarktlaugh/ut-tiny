@@ -105,12 +105,35 @@ describe('material definitions', () => {
   });
 
   it('has a physics row for every family in the contract, and a shared set for all but decal', () => {
+    // M6 families (P95) whose CC0 set has not landed yet: each map's textures packet
+    // (P101, P109, P118, P126, P134, P142, P150) adds the set and removes the family here.
+    const awaitingSet = new Set([
+      'carpet',
+      'leather',
+      'foam',
+      'felt',
+      'stone',
+      'laminate',
+      'emissive',
+      'mirror',
+      'food',
+    ]);
     for (const family of MATERIAL_FAMILIES) {
       expect(FAMILY_PHYSICS[family], family).toBeDefined();
       if (family === 'decal') {
         // P81: a decal's texture is its own file in the map's decal index, not a shared set.
         expect(INDEX.families[family]).toBeUndefined();
         expect(INDEX.detail[family]).toBeUndefined();
+        continue;
+      }
+      if (awaitingSet.has(family)) {
+        // Until its set lands the family resolves to the procedural fallback. Once the
+        // set is in the index this fails, so the list above shrinks with each packet.
+        expect(
+          INDEX.families[family],
+          `${family} set landed: drop it from awaitingSet`,
+        ).toBeUndefined();
+        expect(resolveMaterialDef(`${family}-test`, { index: INDEX }).set).toBeNull();
         continue;
       }
       expect(INDEX.families[family], `${family} set`).toBeDefined();

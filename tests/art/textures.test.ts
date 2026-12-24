@@ -1,11 +1,30 @@
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { ART_BUDGET } from '../../src/render/art/manifest';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const DIR = `${ROOT}public/maps/shared/textures`;
 const MAGIC = [0xab, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a, 0x1a, 0x0a];
-const BUDGET_BYTES = 8 * 1024 * 1024;
+/** docs/ART.md section 6: 8 MB for the laundry room, 24 MB since P95 (seven M6 maps share it). */
+const BUDGET_BYTES = ART_BUDGET.sharedTextureBytes;
+
+/**
+ * M6 families (P95) whose CC0 set has not been packed yet. Each map's textures packet
+ * (P101, P109, P118, P126, P134, P142, P150) adds the set to the index and removes the
+ * family from this list; a family left here once its set exists fails the test below.
+ */
+const AWAITING_SET = new Set([
+  'carpet',
+  'leather',
+  'foam',
+  'felt',
+  'stone',
+  'laminate',
+  'emissive',
+  'mirror',
+  'food',
+]);
 
 interface Index {
   sets: Record<
@@ -46,13 +65,21 @@ function walk(dir: string): string[] {
 
 describe('shared CC0 textures', () => {
   it('reads the family list from docs/ART.md', () => {
-    expect(artFamilies().length).toBeGreaterThanOrEqual(19);
+    expect(artFamilies().length).toBeGreaterThanOrEqual(29);
+    for (const family of AWAITING_SET) expect(artFamilies()).toContain(family);
   });
 
   it('has a set and detail maps for every family', () => {
     for (const family of artFamilies()) {
       // `decal` (P81) is textured per decal from the map's decal index, never from a shared set.
       if (family === 'decal') continue;
+      if (AWAITING_SET.has(family)) {
+        expect(
+          index.families[family],
+          `${family} set landed: drop it from AWAITING_SET`,
+        ).toBeUndefined();
+        continue;
+      }
       const set = index.families[family] as string;
       expect(set, `family ${family} has no set`).toBeDefined();
       expect(index.sets[set], `set ${set}`).toBeDefined();
@@ -82,7 +109,7 @@ describe('shared CC0 textures', () => {
     }
   });
 
-  it('keeps the whole shared directory within 8 MB with no source images', () => {
+  it('keeps the whole shared directory within the shared budget with no source images', () => {
     const files = walk(`${ROOT}public/maps/shared`);
     const total = files.reduce((sum, f) => sum + statSync(f).size, 0);
     expect(total).toBeLessThanOrEqual(BUDGET_BYTES);

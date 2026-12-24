@@ -45,10 +45,14 @@ export const MARKER_COLORS = {
   jumpPad: 0x33c3ff,
   prop: 0xff00ff,
   navLink: 0xffd23a,
-  volume: { kill: 0xff3030, damage: 0xff9a2e, water: 0x3a7dff } satisfies Record<
-    VolumeKind,
-    number
-  >,
+  volume: {
+    kill: 0xff3030,
+    damage: 0xff9a2e,
+    water: 0x3a7dff,
+    // M6 (P95): push volumes shove, slippery ones slow; P98 gives them behaviour.
+    push: 0x7fe0c8,
+    slippery: 0xc8e36a,
+  } satisfies Record<VolumeKind, number>,
   pickup: {
     weapon: 0xd0d0d0,
     ammo: 0x9f8f4a,

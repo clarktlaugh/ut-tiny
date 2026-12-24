@@ -25,7 +25,7 @@ rooms, the bake); 15 is the integration and the measured budgets.
 3. **Bakes are committed directly, not through Git LFS.** Enabling LFS on Netlify needs the
    user to change the site's build settings, and hands-off mode (`docs/DESIGN.md` §18.9)
    waits for nobody. The committed bundle therefore has a hard budget (§6) so the repository
-   stays clonable: 40 MB per map, 8 MB of shared textures. Blender sources (`.blend`), EXR
+   stays clonable: 40 MB per map, 24 MB of shared textures. Blender sources (`.blend`), EXR
    bakes and other intermediates go to `.cache/` and are not committed; only the final KTX2,
    GLB, `probes.bin` and `art.json` are.
 4. **The manifest is the only interface** between the bake (Python), the packer (Node) and
@@ -121,8 +121,26 @@ Families (`MATERIAL_FAMILIES` in `src/render/art/manifest.ts`, the same list
 | `porcelain` | Utility sink                                                  | clearcoat                |
 | `paper`     | Labels, notes, boxes                                          | standard                 |
 | `decal`     | Labels, prints and wear projected onto props (P74)            | standard, alpha-blended  |
+| `carpet`    | Bedroom and theater carpet, rugs, the game room floor         | sheen, coarse detail     |
+| `leather`   | Couch, stools, shoes                                          | faint clearcoat, sheen   |
+| `foam`      | Toy blocks, cushion and mattress foam                         | standard, matte          |
+| `felt`      | The pool table's baize, the dartboard surround                | sheen, nap               |
+| `stone`     | Counter tops: granite, marble, quartz                         | standard, low roughness  |
+| `laminate`  | Flat-pack furniture, laminate counters and desks              | clearcoat                |
+| `emissive`  | Screens, LED strips, neon, the pilot light, the night-light   | unlit, self-illuminated  |
+| `mirror`    | The dresser and bathroom mirrors                              | metallic, roughness 0    |
+| `food`      | Oranges, kibble, cereal, bread, popcorn, pretzels             | standard, slight sheen   |
 
 Adding a family is a contracts change (a Fable packet that edits both lists and this table).
+
+The last nine are the M6 families (P95, DESIGN §7.2–§7.8). Their shared texture sets land with
+each map's textures packet (P101, P109, P118, P126, P134, P142, P150); until then an id of such a
+family resolves to the procedural fallback and the grey-box colour, and `tests/art/textures.test.ts`
+and `src/render/materials/materials.test.ts` list the family as awaiting its set. `emissive` is
+unlit and self-illuminated: the renderer wires the glow from the albedo and may animate an
+`emissive-screen` slot (the theater's screen loop, §7.2); its row is the glass over the light.
+`mirror` is a perfect metal at roughness 0, so in M6 it reflects the environment map; a planar
+reflection (and the kitchen's wet floor) is an M7 high-preset option.
 
 `decal` (P81) is the one family without a shared texture set or detail maps: a `decal-*` slot
 is a thin quad projected onto a prop (`tools/art/blender/detail/decals.py`), and its texture
@@ -192,7 +210,23 @@ public/maps/
 ```
 
 Map directory names are the short map name (`laundry`, `kitchen`); `MapDef.name` stays
-`laundry-room` and is recorded in the manifest's `map`. Vite serves `public/` from the site
+`laundry-room` and is recorded in the manifest's `map`. The M6 maps (P95, DESIGN §7.2–§7.8),
+in §7 build order:
+
+| Map key (`MapDef.name`) | Module `src/maps/<key>.ts` exports | Art directory `public/maps/<dir>/` | Blender scripts (`tools/art/blender/`)                                  | Hub demos                               |
+| ----------------------- | ---------------------------------- | ---------------------------------- | ----------------------------------------------------------------------- | --------------------------------------- |
+| `laundry-room`          | `LAUNDRY_ROOM`                     | `laundry`                          | `props/`, `rooms/laundry_shell.py`, `rooms/laundry_scene.py` (M5)       | `laundry-walkabout`, `laundry-art-tour` |
+| `kids-bedroom`          | `KIDS_BEDROOM`                     | `bedroom`                          | `props/bedroom/`, `rooms/bedroom_shell.py`, `rooms/bedroom_scene.py`    | `bedroom-layout`, `bedroom-art-tour`    |
+| `kitchen`               | `KITCHEN`                          | `kitchen`                          | `props/kitchen/`, `rooms/kitchen_shell.py`, `rooms/kitchen_scene.py`    | `kitchen-layout`, `kitchen-art-tour`    |
+| `home-theater`          | `HOME_THEATER`                     | `theater`                          | `props/theater/`, `rooms/theater_shell.py`, `rooms/theater_scene.py`    | `theater-layout`, `theater-art-tour`    |
+| `bathroom`              | `BATHROOM`                         | `bathroom`                         | `props/bathroom/`, `rooms/bathroom_shell.py`, `rooms/bathroom_scene.py` | `bathroom-layout`, `bathroom-art-tour`  |
+| `master-bedroom`        | `MASTER_BEDROOM`                   | `master`                           | `props/master/`, `rooms/master_shell.py`, `rooms/master_scene.py`       | `master-layout`, `master-art-tour`      |
+| `game-room`             | `GAME_ROOM`                        | `gameroom`                         | `props/gameroom/`, `rooms/gameroom_shell.py`, `rooms/gameroom_scene.py` | `gameroom-layout`, `gameroom-art-tour`  |
+| `basement`              | `BASEMENT`                         | `basement`                         | `props/basement/`, `rooms/basement_shell.py`, `rooms/basement_scene.py` | `basement-layout`, `basement-art-tour`  |
+
+The manifest's `map` is the map key; `MapDef.art.manifest` is `/maps/<dir>/art.json`; the decal
+index is `public/maps/<dir>/decals/index.json`. The map key is also the name the registry (P96),
+the menus and `?map=` use. Vite serves `public/` from the site
 root in dev and preview; Netlify serves it in production with `.ktx2` as `image/ktx2` and
 `.glb` as `model/gltf-binary` (`netlify.toml`). The art loader fetches every file from the
 root, so the bundle works on the hub, on a deploy preview and under `npm run preview` alike.
@@ -243,7 +277,7 @@ live in `ART_BUDGET` (`src/render/art/manifest.ts`).
 | Budget                   | Limit                                                                                                                                                                                                                                       |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Committed bundle per map | ≤ 40 MB (`public/maps/<map>/` without the `props/` and `room/` sources; §12 allows 60 MB lazy-loaded, the repository budget is tighter)                                                                                                     |
-| Shared textures          | ≤ 8 MB for all of `public/maps/shared/`                                                                                                                                                                                                     |
+| Shared textures          | ≤ 24 MB for all of `public/maps/shared/` (8 MB through M5; raised by P95 for the seven M6 maps, §10)                                                                                                                                        |
 | Material textures        | 1 k by default; 2 k at most, for the floor and walls only                                                                                                                                                                                   |
 | Detail maps              | 1 k                                                                                                                                                                                                                                         |
 | Lightmap atlas           | 2 k RGBM16; 4 k (the §12 figure) only if the committed bundle still fits                                                                                                                                                                    |
@@ -409,6 +443,9 @@ a bigger glow should make the source brighter on screen, not raise the bloom; th
 | 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)              | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone      |
 | 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75) | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                         |
 | 2026-12-23 | The towel gets its own CC0 scan (Fabric020 loops), not a procedural loop pattern (P90)             | A photo pile holds up at 0.5 m and 5 m alike; a 0.57 MB set fits the 8 MB shared budget (now 7.2 MB)       |
+| 2026-12-24 | The shared texture budget is 24 MB, not 8 MB (P95)                                                 | Seven M6 maps share one directory with the laundry's 7.2 MB; about 2 MB of new sets a map at M5 sizes      |
+| 2026-12-24 | Nine M6 families; `emissive` is unlit, `mirror` reflects the environment map only (P95)            | The §7 rooms name them; planar reflections and wet floors cost a second pass and wait for an M7 preset     |
+| 2026-12-24 | Map keys are `MapDef.name`, art directories short names (`bedroom`, `master`, `gameroom`) (P95)    | One §5 table that P96's registry, the Blender scripts and the demos all read; the laundry already did it   |
 
 ## 11. The prop pattern (P66)
 
