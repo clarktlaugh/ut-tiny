@@ -42,6 +42,11 @@ export const PROBE_BYTES = PROBE_FLOATS * 4;
  * `decal` (P81) is the one family without a shared texture set: a `decal-*`
  * slot is a projected label, print or wear quad whose texture and roughness
  * come from the map's decal index (`ArtManifest.decals`, `decals/index.json`).
+ *
+ * `emissive` (P95) is unlit and self-illuminated: screens, LED strips, neon,
+ * the pilot light. The renderer may animate an `emissive-screen` slot (the
+ * theater's screen loop, §7.2). `mirror` reflects the environment map in M6;
+ * a planar reflection is an M7 high-preset option (§7.4, §7.6).
  */
 export const MATERIAL_FAMILIES = [
   'floor',
@@ -64,6 +69,17 @@ export const MATERIAL_FAMILIES = [
   'porcelain',
   'paper',
   'decal',
+  // M6 (P95): the families the seven §7 rooms add. Texture sets arrive with each
+  // map's textures packet; until then a family resolves to the procedural fallback.
+  'carpet',
+  'leather',
+  'foam',
+  'felt',
+  'stone',
+  'laminate',
+  'emissive',
+  'mirror',
+  'food',
 ] as const;
 
 export type MaterialFamily = (typeof MATERIAL_FAMILIES)[number];
@@ -75,8 +91,12 @@ export type MaterialFamily = (typeof MATERIAL_FAMILIES)[number];
 export const ART_BUDGET = {
   /** Committed bundle per map (`public/maps/<map>/` without the `props/` and `room/` sources). */
   bundleBytes: 40_000_000,
-  /** Everything under `public/maps/shared/`. */
-  sharedTextureBytes: 8_000_000,
+  /**
+   * Everything under `public/maps/shared/`. Raised from 8 MB to 24 MB by P95
+   * (`docs/ART.md` §6, §10): the seven M6 maps' CC0 sets share this one
+   * directory with the laundry room's 7.2 MB.
+   */
+  sharedTextureBytes: 24_000_000,
   /** Static draw calls with the bundle on. */
   drawCalls: 300,
   /** Static triangles on the low preset. */
