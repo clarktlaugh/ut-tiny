@@ -33,6 +33,18 @@ export const PLACEHOLDER_COLORS: Readonly<Record<string, number>> = {
   paper: 0xe2dccd,
   // Projected labels, prints and wear (P81); a stand-in only, decals ship textured.
   decal: 0xb7a58c,
+  // M6 families (P95, docs/ART.md section 4). Each reads apart from its neighbours in
+  // a grey-box layout demo: carpet warmer than floor, felt the pool-table green, foam
+  // pale, emissive near white so a dark screen still shows where it is.
+  carpet: 0x9c8468,
+  leather: 0x5e3b2b,
+  foam: 0xd9c98a,
+  felt: 0x2f7a4f,
+  stone: 0x9b9388,
+  laminate: 0xb08a5c,
+  emissive: 0xf2f7ff,
+  mirror: 0xd4dde3,
+  food: 0xd8923a,
 };
 
 /** Fallback for an empty id. */
@@ -102,14 +114,20 @@ export class MaterialLibrary {
     let mat = this.cache.get(id);
     if (!mat) {
       const key = id.toLowerCase();
-      const shiny = /^(enamel|chrome|metal|steel|porcelain|glass)/.test(key);
+      const shiny = /^(enamel|chrome|metal|steel|porcelain|glass|mirror|laminate|stone)/.test(key);
       mat = new MeshStandardMaterial({
         name: id,
         color: placeholderColor(id),
         roughness: shiny ? 0.35 : 0.85,
-        metalness: /^(chrome|metal|steel)/.test(key) ? 0.6 : 0,
+        metalness: /^(chrome|metal|steel|mirror)/.test(key) ? 0.6 : 0,
         flatShading: true,
       });
+      // Grey-box emissive (P95): the slot glows its placeholder colour so screens, LED
+      // strips and the pilot light read as light sources before the art lands.
+      if (/^emissive(-|$)/.test(key)) {
+        mat.emissive.set(placeholderColor(id));
+        mat.emissiveIntensity = 0.6;
+      }
       this.cache.set(id, mat);
     }
     return mat;

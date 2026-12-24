@@ -239,6 +239,81 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
   // Projected labels, prints and wear (P81): alpha-blended over their surface, no shared
   // set and no detail layer; the decal index gives each one its texture and roughness.
   decal: { ...STANDARD, roughness: [0.1, 0.95], detailStrength: 0, detailRoughness: 0 },
+  // M6 families (P95, docs/ART.md section 4). Rows are the physical model only; each
+  // map's textures packet adds the shared set and may tune the row against its scan.
+  // Pile and nap: a sheen like fabric, a coarser detail repeat.
+  carpet: {
+    ...STANDARD,
+    roughness: [0.8, 1.0],
+    sheen: 0.3,
+    sheenRoughness: 0.7,
+    detailTiling: 1.2,
+    detailStrength: 1.0,
+    detailRoughness: 0.3,
+  },
+  // Upholstery and shoes: a faint coat over grain, a little sheen on the folds.
+  leather: {
+    ...STANDARD,
+    roughness: [0.3, 0.6],
+    clearcoat: 0.15,
+    clearcoatRoughness: 0.4,
+    sheen: 0.2,
+    detailTiling: 1.5,
+    detailStrength: 0.8,
+  },
+  // Toy blocks and cushion foam: matte, open-celled, the detail is the cell texture.
+  foam: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 1.5, detailStrength: 0.6 },
+  // The pool table's baize: the sheen reads as nap under a low light.
+  felt: {
+    ...STANDARD,
+    roughness: [0.85, 1.0],
+    sheen: 0.5,
+    sheenRoughness: 0.8,
+    detailTiling: 1,
+    detailStrength: 0.6,
+    detailRoughness: 0.2,
+  },
+  // Polished counter stone: the macro set's veins, a gentle gloss.
+  stone: { ...STANDARD, roughness: [0.2, 0.6], detailTiling: 3, detailStrength: 0.4 },
+  // Laminate furniture and counters: a thin coat over a printed grain.
+  laminate: {
+    ...STANDARD,
+    roughness: [0.25, 0.55],
+    clearcoat: 0.3,
+    clearcoatRoughness: 0.2,
+    detailTiling: 2,
+    detailStrength: 0.4,
+    detailRoughness: 0.15,
+  },
+  // Screens, LED strips, neon, the pilot light: unlit and self-illuminated. The row is
+  // the glass over the light; the renderer wires the glow from the albedo and may
+  // animate an `emissive-screen` slot. No detail layer: a lit panel has no grain.
+  emissive: {
+    ...STANDARD,
+    roughness: [0.05, 0.3],
+    detailTiling: 4,
+    detailStrength: 0,
+    detailRoughness: 0,
+  },
+  // Mirror glass: a perfect metal, so the environment map is the reflection (M6);
+  // a planar reflection is an M7 high-preset option. No detail: a mirror is flat.
+  mirror: {
+    ...STANDARD,
+    roughness: [0.0, 0.05],
+    metalness: [1, 1],
+    detailTiling: 4,
+    detailStrength: 0,
+    detailRoughness: 0,
+  },
+  // Oranges, kibble, cereal, bread, popcorn, pretzels: slightly waxy or crusty.
+  food: {
+    ...STANDARD,
+    roughness: [0.3, 0.7],
+    sheen: 0.1,
+    sheenRoughness: 0.6,
+    detailTiling: 1.5,
+    detailStrength: 0.7,
+  },
 };
 
 /**

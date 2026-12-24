@@ -352,7 +352,7 @@ describe('helpers', () => {
 
   it('publishes the budget numbers and UV set name from docs/ART.md', () => {
     expect(ART_BUDGET.bundleBytes).toBe(40_000_000);
-    expect(ART_BUDGET.sharedTextureBytes).toBe(8_000_000);
+    expect(ART_BUDGET.sharedTextureBytes).toBe(24_000_000); // 8 MB until P95 (M6: seven maps share it)
     expect(ART_BUDGET.drawCalls).toBe(300);
     expect(ART_BUDGET.trianglesLow).toBe(400_000);
     expect(ART_BUDGET.trianglesHigh).toBe(1_000_000);

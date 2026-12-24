@@ -11,6 +11,10 @@
  * - Changing a contract is its own packet; implementation PRs never edit this
  *   file as a side effect.
  * - Section references (§n) point at docs/DESIGN.md.
+ *
+ * History: v1 by P2 (M0); `MapDef.art` by P62 (M5); movers, schedules and the
+ * `push` and `slippery` volumes by P95 (M6). Every M6 addition is optional on
+ * `MapDef`, so a map without them (the laundry room) is unchanged.
  */
 
 // ---------------------------------------------------------------------------
@@ -310,15 +314,55 @@ export interface PickupPlacement {
   position: Vec3;
 }
 
+/**
+ * A repeating on/off cycle driven by simulation time (M6, P95; implemented by
+ * P98 for volumes and jump pads). Nothing in the sim reads the wall clock: the
+ * window is a pure function of the tick.
+ *
+ * With `t = tick × TICK_DT` the thing is **active** exactly when
+ * `((t + phase) mod period) < active`, so a schedule is active at tick 0 when
+ * `phase` is 0, and `phase` moves the window earlier. Boundaries are evaluated
+ * once per tick on the tick's own time, never between ticks. The kitchen's
+ * burners (§7.8) cycle on and off, the toaster (§7.8) and the subwoofer (§7.2)
+ * fire on a beat, and the bathtub (§7.4) fills and drains every 60 s.
+ */
+export interface ScheduleDef {
+  /** Length of one full cycle in seconds, > 0. */
+  period: Seconds;
+  /** Seconds of each cycle the thing is active, 0 < `active` ≤ `period`. */
+  active: Seconds;
+  /** Offset into the cycle at tick 0, seconds, 0 ≤ `phase` < `period`. Default 0. */
+  phase?: Seconds;
+}
+
 export interface JumpPadDef {
   position: Vec3;
   /** Trigger extents. */
   size: Vec3;
   /** Velocity set on the pawn when it enters the pad. */
   launch: Vec3;
+  /**
+   * When set, the pad launches only while the schedule is active (the
+   * toaster, the subwoofer); a pawn entering an inactive pad is not launched
+   * and nothing is queued for when it turns on. Absent: always active (M6, P98).
+   */
+  schedule?: ScheduleDef;
 }
 
-export type VolumeKind = 'kill' | 'damage' | 'water';
+/**
+ * - `kill`: a live pawn inside dies (`killVolume` damage, `deathMessage`).
+ * - `damage`: `damagePerSecond` while inside (`damageVolume` damage).
+ * - `water`: swimming movement while inside (§4).
+ * - `push` (M6, P98): `push` is an acceleration in m/s², world space, added to
+ *   a pawn's velocity every tick it is inside, on the ground or in the air, on
+ *   top of gravity and its own movement: the kitchen's steam vent lifts, the
+ *   bathroom's running tap shoves you off the counter (§7.4, §7.8).
+ * - `slippery` (M6, P98): `frictionScale` multiplies ground acceleration and
+ *   ground friction for a grounded pawn whose feet are inside, so it takes
+ *   longer to get going and longer to stop; air movement is unchanged: the
+ *   juice spill and the damp patch (§7.7, §7.8).
+ */
+export type VolumeKind = 'kill' | 'damage' | 'water' | 'push' | 'slippery';
 
 export interface VolumeDef {
   kind: VolumeKind;
@@ -327,6 +371,99 @@ export interface VolumeDef {
   damagePerSecond?: number;
   /** Death message key for `kill` volumes (e.g. "flushed", "sumped"). */
   deathMessage?: string;
+  /** For `push` volumes: acceleration applied to a pawn inside, m/s², world space. */
+  push?: Vec3;
+  /**
+   * For `slippery` volumes: multiplier on ground acceleration and friction,
+   * 0 < `frictionScale` < 1 (a soaped floor is near 0.1, a damp patch 0.4).
+   */
+  frictionScale?: number;
+  /**
+   * When set, the volume does nothing while the schedule is inactive and its
+   * `VolumeState.active` is false. Every kind takes one: the burners are
+   * scheduled damage volumes, the bathtub a scheduled water volume, the
+   * disposal a scheduled kill volume. Absent: always active (M6, P98).
+   */
+  schedule?: ScheduleDef;
+}
+
+// ---------------------------------------------------------------------------
+// Movers (§7.3, §7.5, §7.6; M6, P95; implemented by P97)
+// ---------------------------------------------------------------------------
+
+/**
+ * Motion along a path of waypoints at a constant speed. The brush's centre
+ * travels the straight segments between consecutive waypoints; `loop` closes
+ * the path back to the first waypoint after the last, `pingPong` reverses
+ * there and at the first. The kid's bedroom train (§7.5) is a `loop`.
+ */
+export interface MoverPathMotion {
+  kind: 'path';
+  /** World-space positions of the brush centre, in travel order; at least two. */
+  waypoints: Vec3[];
+  /** Speed along the path, m/s, > 0. */
+  speed: number;
+  mode: 'loop' | 'pingPong';
+}
+
+/**
+ * Rotation about an axis through a pivot at a constant rate: the master
+ * bedroom's ceiling fan (§7.6, vertical axis) and the game room's foosball
+ * rods (§7.3, horizontal axis).
+ */
+export interface MoverSpinMotion {
+  kind: 'spin';
+  /** World-space point the axis passes through. */
+  pivot: Vec3;
+  /** Unit axis of rotation. */
+  axis: Vec3;
+  /** Angular rate in radians per second (right-hand rule about `axis`); the sign is the direction. */
+  rate: number;
+}
+
+export type MoverMotion = MoverPathMotion | MoverSpinMotion;
+
+/**
+ * A brush that moves. The sim owns the motion: every tick `MoverSystem` (P97)
+ * places the brush from the tick and the def alone (no state carries over
+ * between ticks, so two worlds agree and a late joiner can reproduce it), moves
+ * its collider, carries what stands on it and hurts what it hits. The renderer
+ * mirrors `MoverState` and interpolates between ticks; it never animates a
+ * mover itself. Mover brushes are excluded from the nav bake and from the
+ * static collision world.
+ *
+ * `brush.position` and `brush.yaw` are the pose at `phase` 0: a path mover's
+ * `brush.position` equals its first waypoint; a spin mover's is its unrotated
+ * centre, rotated about `pivot` from there.
+ */
+export interface MoverDef {
+  /** Shape, size, material and the phase-0 pose. */
+  brush: Brush;
+  motion: MoverMotion;
+  /**
+   * Fraction of one cycle, 0 ≤ `phase` < 1, the mover has completed at tick 0.
+   * A cycle is the whole loop (or there and back for `pingPong`) of a path,
+   * one full turn of a spin. Default 0.
+   */
+  phase?: number;
+  /**
+   * A pawn standing on the mover moves (and turns) with it. Default true. A
+   * spinning platform carries a pawn round and lets it slide off the edge when
+   * the pawn's own speed carries it there.
+   */
+  carry?: boolean;
+  /**
+   * Damage dealt to a pawn the moving brush strikes (not one riding it), once
+   * per contact: the pawn must leave the brush before it can be hit again.
+   * `damageType` is `'mover'`. Absent or 0: a hit only pushes.
+   */
+  contactDamage?: number;
+  /**
+   * Speed in m/s added to a struck pawn's velocity along the mover's velocity
+   * at the contact point, once per contact, with `contactDamage` if any.
+   * Absent or 0: the pawn is only displaced out of the brush.
+   */
+  knockback?: number;
 }
 
 export type LightKind = 'point' | 'spot' | 'directional' | 'ambient';
@@ -393,6 +530,12 @@ export interface MapDef {
   pickups: PickupPlacement[];
   jumpPads: JumpPadDef[];
   volumes: VolumeDef[];
+  /**
+   * Moving brushes (M6, P97). Optional: a map without any has no movers and
+   * behaves exactly as before. Their colliders are dynamic; the nav bake and
+   * `brushes` never include them.
+   */
+  movers?: MoverDef[];
   lights: LightDef[];
   navLinks: NavLinkDef[];
   cameras: CameraDef[];
@@ -421,6 +564,8 @@ export type DamageType =
   | 'fall'
   | 'killVolume'
   | 'damageVolume'
+  /** Struck by a moving brush with `contactDamage` (M6, P97). */
+  | 'mover'
   | 'suicide';
 
 /** Default and maximum pawn stats (§6). */
@@ -438,7 +583,15 @@ export const PAWN_STATS = {
 // Entity state (what the sim exposes; what the renderer reads)
 // ---------------------------------------------------------------------------
 
-export type EntityKind = 'pawn' | 'projectile' | 'mine' | 'pickup' | 'jumpPad' | 'volume';
+export type EntityKind =
+  | 'pawn'
+  | 'projectile'
+  | 'mine'
+  | 'pickup'
+  | 'jumpPad'
+  | 'volume'
+  /** A moving brush (M6, P97). */
+  | 'mover';
 
 export interface EntityBase {
   id: EntityId;
@@ -522,16 +675,49 @@ export interface PickupState extends EntityBase {
 export interface JumpPadState extends EntityBase {
   kind: 'jumpPad';
   placementIndex: number;
+  /**
+   * False while the pad's `schedule` is inactive (M6, P98), true otherwise,
+   * including for a pad without a schedule. Absent only from a world that
+   * predates schedules, which the reader treats as active.
+   */
+  active?: boolean;
 }
 
 export interface VolumeState extends EntityBase {
   kind: 'volume';
   placementIndex: number;
   volumeKind: VolumeKind;
+  /**
+   * False while the volume's `schedule` is inactive (M6, P98): it then kills,
+   * hurts, pushes, slows and wets nobody, and the renderer may show it
+   * dormant. True otherwise, including for a volume without a schedule.
+   * Absent only from a world that predates schedules, which the reader
+   * treats as active.
+   */
+  active?: boolean;
+}
+
+/**
+ * A mover's pose this tick (M6, P97), mirrored by the renderer. `position`
+ * and `rotation` are the brush centre's world transform; `velocity` and
+ * `angularVelocity` are what moved it into this tick, for interpolation and
+ * for the carry and knockback math. A pawn's own state already includes the
+ * carry, so the renderer composes nothing.
+ */
+export interface MoverState extends EntityBase {
+  kind: 'mover';
+  /** Index into `MapDef.movers`. */
+  placementIndex: number;
+  /** World rotation of the brush (a path mover keeps its `brush.yaw`). */
+  rotation: Quat;
+  /** Linear velocity of the brush centre, m/s. */
+  velocity: Vec3;
+  /** Angular velocity, radians per second, as an axis scaled by the rate; zero for a path mover. */
+  angularVelocity: Vec3;
 }
 
 export type EntityState =
-  PawnState | ProjectileState | MineState | PickupState | JumpPadState | VolumeState;
+  PawnState | ProjectileState | MineState | PickupState | JumpPadState | VolumeState | MoverState;
 
 // ---------------------------------------------------------------------------
 // Match state and rules (§6)
