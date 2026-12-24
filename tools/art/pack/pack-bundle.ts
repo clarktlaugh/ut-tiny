@@ -9,7 +9,7 @@
  *   env.json, env-<face>.exr × 6            (bake/environment.py)
  * and writes `public/maps/<map>/`:
  *   scene.glb              gltf-transform dedup, flatten, one mesh per material id, prune, weld, meshopt
- *   lightmaps/atlas-0.ktx2 RGBM16 (range = 16π / exposure) in UASTC + zstd, a full mip chain
+ *   lightmaps/atlas-0.ktx2 RGBM16 (range = 16π / exposure, multiplier √m) in UASTC + zstd, a full mip chain
  *                          built in linear light before encoding
  *   probes.bin             copied, length checked against dims × 108
  *   env.ktx2               the six cube faces resampled to an equirectangular RGBA16F 2D
@@ -277,7 +277,16 @@ function halve(img: Image): Image {
   return { width: w, height: h, data: out };
 }
 
-/** RGBM: `rgb × a × range` decodes the texel; the multiplier is quantised first. */
+/**
+ * RGBM: `rgb × a × range` decodes the texel; the multiplier is quantised first.
+ *
+ * The multiplier is `√m`, not `m` (P94), where `m` is the texel's largest channel over
+ * `range`, so `a` and `rgb` each carry about half of the value's bits. With `a = m` the
+ * reference white sits at alpha 16/255 and half the laundry atlas at 4/255 or below, and
+ * UASTC holds alpha only to about ±1 level there: ±25 % irradiance, block by block (the
+ * square blotches on the appliance fronts). With `a = √m` a quarter-white surface has alpha
+ * and rgb near 32/255, so a one-level UASTC error is about 3 % and usually less.
+ */
 function encodeRgbm(img: Image, range: number): Uint8Array {
   const out = new Uint8Array(img.width * img.height * 4);
   for (let i = 0; i < img.width * img.height; i++) {
@@ -285,7 +294,7 @@ function encodeRgbm(img: Image, range: number): Uint8Array {
     const g = Math.max(0, img.data[i * 4 + 1]!) / range;
     const b = Math.max(0, img.data[i * 4 + 2]!) / range;
     const m = Math.min(1, Math.max(r, g, b, 1e-6));
-    const a = Math.ceil(m * 255) / 255;
+    const a = Math.ceil(Math.sqrt(m) * 255) / 255;
     out[i * 4] = Math.round(Math.min(1, r / a) * 255);
     out[i * 4 + 1] = Math.round(Math.min(1, g / a) * 255);
     out[i * 4 + 2] = Math.round(Math.min(1, b / a) * 255);
