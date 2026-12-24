@@ -40,6 +40,24 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'bedroom-layout',
+    title: "Kid's Bedroom layout",
+    map: 'kids-bedroom',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P100',
+    updated: '2026-12-24',
+    whatToCheck:
+      "The grey-box Kid's Bedroom: the room read at 4.5 cm tall, every route from the Go-to sheet, the train mover, the pads and hazards, and bots roaming the layout.",
+    checklist: [
+      'Scale: the room reads as a kid’s bedroom seen by someone 4.5 cm tall: the bed plateau, the toy chest with the blocks spilled into a stair, the bookshelf, the desk with the laptop and lamp, the train on its loop.',
+      'Routes from the Go-to sheet (G) by touch: the duvet corner and the whoopee cushion up to the bed, the block stairs to the chest rim and a double jump onto the bed, the foam pad to the desk, the laptop screen to the shelves, the lamp arm and a double jump to the Redeemer, the chair down.',
+      'The train: it carries you when you double-jump onto a car, and knocks you flying (15 damage) when it hits you; the pads launch with no fall damage; the register slots kill, the laptop exhaust burns.',
+      'Bots (B): one to three bots roam, take pickups on every level, use the pads, stairs and drops, and fight; markers by kind show the pads, volumes, links and the train’s path.',
+      'Frame rate on the phone with the Perf overlay; Tuning (T) changes the movement numbers and Copy feedback includes them.',
+    ],
+  },
+  {
     slug: 'laundry-art-tour',
     title: 'Laundry art tour',
     map: 'laundry-room',
