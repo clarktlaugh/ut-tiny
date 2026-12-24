@@ -11,10 +11,20 @@
  * bytes against everything shipped, draw calls (one per primitive per node) and triangles
  * (instancing multiplied out) against every scene file, P74's decals and scatter included.
  */
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Group,
+  InstancedMesh,
+  Matrix4,
+  Mesh,
+  MeshBasicMaterial,
+} from 'three';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error -- untyped Node built-in (no @types/node in devDependencies).
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { ART_BUDGET, parseArtManifest, resolveArtUrl } from '../../src/render/art/manifest';
+import { mergeStaticMeshes } from '../../src/render/art/merge';
 import { readGlb, type GlbSummary } from './gltf';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
@@ -57,6 +67,66 @@ function drawStats(glb: GlbSummary): { drawCalls: number; triangles: number } {
   return { drawCalls, triangles };
 }
 
+/**
+ * A scene file as three.js objects, the way `GLTFLoader` builds it: a mesh per
+ * primitive per node at the node's world matrix, an `InstancedMesh` for
+ * `EXT_mesh_gpu_instancing`, one material object per glTF material (decals
+ * transparent). Only the attributes the merge compares are copied.
+ */
+function sceneOf(glb: GlbSummary): Group {
+  const root = new Group();
+  const materials = new Map<string, MeshBasicMaterial>();
+  const materialOf = (name: string): MeshBasicMaterial => {
+    let m = materials.get(name);
+    if (!m) {
+      m = new MeshBasicMaterial({ name, transparent: name.startsWith('decal-') });
+      materials.set(name, m);
+    }
+    return m;
+  };
+  const NAMES: Record<string, string> = {
+    POSITION: 'position',
+    NORMAL: 'normal',
+    TEXCOORD_0: 'uv',
+    TEXCOORD_1: 'uv1',
+  };
+  for (const node of glb.document.getRoot().listNodes()) {
+    const gmesh = node.getMesh();
+    if (!gmesh) continue;
+    const instancing = node.getExtension('EXT_mesh_gpu_instancing') as unknown as {
+      listAttributes(): { getCount(): number }[];
+    } | null;
+    for (const prim of gmesh.listPrimitives()) {
+      const geometry = new BufferGeometry();
+      for (const semantic of prim.listSemantics()) {
+        const a = prim.getAttribute(semantic)!;
+        const name = NAMES[semantic] ?? semantic;
+        geometry.setAttribute(name, new BufferAttribute(a.getArray()!, a.getElementSize()));
+      }
+      const indices = prim.getIndices();
+      if (indices) geometry.setIndex(new BufferAttribute(indices.getArray()!, 1));
+      const material = materialOf(prim.getMaterial()?.getName() ?? '');
+      const count = instancing?.listAttributes()[0]?.getCount();
+      const mesh =
+        count !== undefined
+          ? new InstancedMesh(geometry, material, count)
+          : new Mesh(geometry, material);
+      mesh.name = node.getName();
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(new Matrix4().fromArray(node.getWorldMatrix()));
+      root.add(mesh);
+    }
+  }
+  return root;
+}
+
+/**
+ * Static draw calls the art renderer issues per pass once `mergeStaticMeshes`
+ * has merged each file per material (P92): the bake's 94 slot meshes, P74's
+ * 23 decals as 12 (one per decal material) and the 5 instanced scatter kinds.
+ */
+const RUNTIME_STATIC_DRAW_CALLS = 111;
+
 describe('laundry art budgets (P75)', () => {
   it('records its budget in the manifest, within ART_BUDGET', () => {
     const { bytes, drawCalls, triangles } = manifest.budget;
@@ -92,6 +162,33 @@ describe('laundry art budgets (P75)', () => {
       triangles += d.triangles;
     }
     expect(drawCalls).toBe(manifest.budget.drawCalls);
+    expect(triangles).toBe(manifest.budget.triangles);
+  });
+
+  it('draws the statics in one call per material per file after the load merge (P92)', async () => {
+    let drawCalls = 0;
+    let triangles = 0;
+    for (const s of manifest.scene) {
+      const root = sceneOf(await readGlb(fileOf(s.file)));
+      // `SceneView.installArt` merges the probe-lit files; `scene.glb` is one mesh per slot.
+      if (s.lightmap === undefined) {
+        const before = root.children.length;
+        expect(mergeStaticMeshes(root).before).toBe(before);
+      } else {
+        expect(mergeStaticMeshes(root.clone()).after).toBe(root.children.length);
+      }
+      root.traverse((o) => {
+        if (!(o instanceof Mesh)) return;
+        drawCalls++;
+        const g = o.geometry as BufferGeometry;
+        const n = Math.floor((g.index ? g.index.count : g.getAttribute('position').count) / 3);
+        triangles += n * (o instanceof InstancedMesh ? o.count : 1);
+      });
+    }
+    expect(drawCalls).toBe(RUNTIME_STATIC_DRAW_CALLS);
+    expect(drawCalls).toBeLessThan(manifest.budget.drawCalls);
+    expect(drawCalls).toBeLessThanOrEqual(ART_BUDGET.drawCalls);
+    // Merging never adds or drops a triangle.
     expect(triangles).toBe(manifest.budget.triangles);
   });
 

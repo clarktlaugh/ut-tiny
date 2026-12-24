@@ -81,6 +81,7 @@ export {
   type StaticLightingOptions,
   type StaticLightingUniforms,
 } from './lightmapped';
+export { mergeStaticMeshes, type MergeReport } from './merge';
 export {
   PROBE_HOOK_CHUNKS,
   PROBE_IRRADIANCE_LINE,

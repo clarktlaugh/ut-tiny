@@ -150,9 +150,15 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
   wall: { ...STANDARD, roughness: [0.5, 0.95], detailTiling: 3, detailStrength: 0.7 },
   drywall: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 3, detailStrength: 0.7 },
   ceiling: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 3, detailStrength: 0.7 },
+  // PaintedMetal004 is a red paint scan (P91): paint at linear luminance 0.21-0.25, chipped
+  // bare metal 0.45-0.57. Gain 6 lifts even the 1st percentile (0.21) past the clip, so every
+  // texel is the tint: factory enamel is one flat white, and the scan's chips and scratches
+  // (P76's "grey smears" at gain 4) are gone from the albedo; its normal map keeps faint wear.
+  // The cool tint keeps the cabinets white, not beige, under the 2700 K bulb. A narrow, low
+  // roughness range keeps the chips from breaking up the clearcoat highlight.
   enamel: {
     ...STANDARD,
-    roughness: [0.12, 0.4],
+    roughness: [0.14, 0.24],
     clearcoat: 1,
     clearcoatRoughness: 0.08,
     // P89: orange peel in the coat and dust specks (`detail/enamel`), strong enough to read
@@ -162,10 +168,9 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     detailStrength: 0.7,
     detailRoughness: 0.35,
     detailAlbedo: 0.06,
-    // PaintedMetal004 is a red paint scan: keep its wear, recolor it appliance white.
-    tint: 0xf3f1ea,
+    tint: 0xf4f6fa,
     tintMode: 'recolor',
-    tintGain: 4,
+    tintGain: 6,
   },
   metal: {
     ...STANDARD,

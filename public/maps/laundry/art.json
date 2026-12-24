@@ -829,8 +829,8 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 9386821,
-    "triangles": 207929,
+    "bytes": 9399402,
+    "triangles": 207913,
     "drawCalls": 122
   },
   "notes": {

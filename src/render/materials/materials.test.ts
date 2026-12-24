@@ -197,6 +197,23 @@ describe('material definitions', () => {
     expect(towel.sheen).toBeGreaterThan(0);
   });
 
+  it('flattens the enamel scan to white: every PaintedMetal004 texel clips to the tint (P91)', () => {
+    const washer = resolveMaterialDef('enamel-washer', { index: INDEX });
+    expect(washer.tintMode).toBe('recolor');
+    // The scan's 1st percentile linear luminance is 0.212 (its red paint); chips are brighter.
+    expect(0.212 * washer.tintGain).toBeGreaterThan(1);
+    // A white tint, a touch cool so the 2700 K bulb leaves it white rather than beige.
+    const r = (washer.tint >> 16) & 0xff;
+    const b = washer.tint & 0xff;
+    expect(Math.min(r, b)).toBeGreaterThan(0xe8);
+    expect(b).toBeGreaterThanOrEqual(r);
+    // Glossy and even under the clearcoat; the lid and door stay the glossiest.
+    expect(washer.roughness[1] - washer.roughness[0]).toBeLessThanOrEqual(0.15);
+    expect(washer.clearcoat).toBe(1);
+    const lid = resolveMaterialDef('enamel-lid', { index: INDEX });
+    expect(lid.roughness[0]).toBeLessThan(washer.roughness[0]);
+  });
+
   it('picks the physical model for enamel and fabric but not wood or glass', () => {
     expect(needsPhysical(resolveMaterialDef('enamel-washer'))).toBe(true);
     expect(needsPhysical(resolveMaterialDef('fabric-towel'))).toBe(true);
