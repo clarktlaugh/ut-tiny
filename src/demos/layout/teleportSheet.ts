@@ -1,5 +1,5 @@
 /**
- * The Go-to panel (P31): every `Place` as a tap target, grouped into views
+ * The Go-to panel (P31, shared by P99): every `Place` as a tap target, grouped into views
  * (the map's named cameras), the §7.1 routes and the hazards, each with its
  * one-line hint. Picking a place closes the sheet and hands it to `onPick`.
  */
@@ -19,7 +19,7 @@ export interface TeleportSheet {
   dispose(): void;
 }
 
-const GROUP_ORDER: readonly PlaceGroup[] = ['camera', 'route', 'hazard'];
+const GROUP_ORDER: readonly PlaceGroup[] = ['camera', 'route', 'hazard', 'spot'];
 
 export function mountTeleportSheet(options: TeleportSheetOptions): TeleportSheet {
   const sheet = createSheet({ root: options.root, title: 'Go to' });

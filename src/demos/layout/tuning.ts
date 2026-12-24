@@ -1,6 +1,7 @@
 /**
- * Touch-friendly movement tuning for the walkabout (P31; docs/DESIGN.md §4,
- * §18.8). The pure part (defaults, overrides, persistence, the Copy-feedback
+ * Touch-friendly movement tuning for the layout demos (P31, shared by P99;
+ * docs/DESIGN.md §4, §18.8). Each demo keeps its overrides under its own
+ * `tuningStorageKey(slug)`. The pure part (defaults, overrides, persistence, the Copy-feedback
  * summary) is DOM-free and tested; `mountTuningSheet` builds the panel: one
  * row per `MOVEMENT_TUNABLES` entry with a wide slider and −/+ steppers, and
  * presets. Edits apply in place to the `MovementConfig` the world runs on, so
@@ -16,8 +17,13 @@ import {
 } from '../../sim/movement';
 import { createSheet, el, type Sheet } from './sheet';
 
-/** localStorage key for the demo's own overrides (kept apart from the dev panel's). */
-export const TUNING_STORAGE_KEY = 'ut-tiny.laundry-walkabout.movement.v1';
+/** localStorage key for a layout demo's own overrides (kept apart from the dev panel's). */
+export function tuningStorageKey(slug: string): string {
+  return `ut-tiny.${slug}.movement.v1`;
+}
+
+/** The laundry walkabout's key, unchanged since P31 so saved tuning survives. */
+export const TUNING_STORAGE_KEY = tuningStorageKey('laundry-walkabout');
 
 /**
  * The demo's defaults are §4 as written: `routes.test.ts` proves every §7.1
@@ -114,12 +120,16 @@ function storageOrNull(storage: Storage | null | undefined): Storage | null {
 }
 
 /** Apply saved overrides to `config`. Returns the keys that changed. */
-export function loadTuning(config: MovementConfig, storage?: Storage | null): MovementKey[] {
+export function loadTuning(
+  config: MovementConfig,
+  storage?: Storage | null,
+  key = TUNING_STORAGE_KEY,
+): MovementKey[] {
   const store = storageOrNull(storage);
   if (!store) return [];
   let json: string | null;
   try {
-    json = store.getItem(TUNING_STORAGE_KEY);
+    json = store.getItem(key);
   } catch {
     return [];
   }
@@ -127,13 +137,17 @@ export function loadTuning(config: MovementConfig, storage?: Storage | null): Mo
 }
 
 /** Save the overrides; clears the entry when the config is back at the defaults. */
-export function saveTuning(config: Readonly<MovementConfig>, storage?: Storage | null): void {
+export function saveTuning(
+  config: Readonly<MovementConfig>,
+  storage?: Storage | null,
+  key = TUNING_STORAGE_KEY,
+): void {
   const store = storageOrNull(storage);
   if (!store) return;
   const diff = overrides(config);
   try {
-    if (Object.keys(diff).length === 0) store.removeItem(TUNING_STORAGE_KEY);
-    else store.setItem(TUNING_STORAGE_KEY, JSON.stringify(diff));
+    if (Object.keys(diff).length === 0) store.removeItem(key);
+    else store.setItem(key, JSON.stringify(diff));
   } catch {
     // Storage full or disabled: the tuning still works for this session.
   }
@@ -173,6 +187,8 @@ export interface TuningSheetOptions {
   config: MovementConfig;
   /** `null` disables persistence; defaults to localStorage. */
   storage?: Storage | null;
+  /** localStorage key; defaults to the laundry walkabout's. */
+  storageKey?: string;
   onChange?: (keys: readonly MovementKey[]) => void;
 }
 
@@ -280,7 +296,7 @@ export function mountTuningSheet(options: TuningSheetOptions): TuningSheet {
   function commit(changed: readonly MovementKey[]): void {
     refresh();
     if (changed.length === 0) return;
-    saveTuning(config, storage);
+    saveTuning(config, storage, options.storageKey);
     options.onChange?.(changed);
   }
 
