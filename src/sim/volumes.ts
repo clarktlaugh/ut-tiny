@@ -14,6 +14,21 @@
  *   per tick and released in whole points, as `damageVolume` damage for the
  *   damage pipeline (P12) to apply.
  * - **Water volume**: tracked only; `inWater(pawn)` tells movement and audio.
+ * - **Push volume** (M6, P98): `moveEnvironment(pawn, feet)` hands its `push`
+ *   acceleration to `CharacterMover.step`, which adds it every tick.
+ * - **Slippery volume** (M6, P98): `moveEnvironment` hands its `frictionScale`
+ *   to the mover while the pawn's feet are inside the box.
+ *
+ * **Schedules** (M6, P98): a volume or pad with a `ScheduleDef` is active
+ * exactly when `((t + phase) mod period) < active`, `t = tick × TICK_DT`
+ * (`scheduleActive`), a pure function of the tick. `beginTick(tick)` (called
+ * by `update` too) evaluates every schedule once; an inactive volume kills,
+ * hurts, wets, pushes and slows nobody, and an inactive pad launches nobody
+ * (a pawn entering it is not queued for later: pads fire on entry). Occupancy
+ * is tracked whatever the schedule, so a pawn standing in a kill volume when
+ * it turns on dies on that tick. A damage volume's fractional carry resets
+ * while it is off. `volumeActive` and `padActive` tell the world's entity
+ * states, and through them the renderer.
  *
  * The system is pure sim code: no DOM, no wall-clock time, no randomness. It
  * holds per-pawn occupancy derived from `PhysicsWorld.step()` sensor events and
@@ -30,6 +45,7 @@
  * events.push(...out.events);
  * ```
  */
+import type { MoveEnvironment } from './movement/mover';
 import type { SensorEvent, SensorTag } from './physics/physicsWorld';
 import {
   NO_ENTITY,
@@ -38,6 +54,7 @@ import {
   type JumpPadDef,
   type MapDef,
   type PawnId,
+  type ScheduleDef,
   type SimEvent,
   type Tick,
   type Vec3,
@@ -47,6 +64,33 @@ import {
 
 /** Death message used by kill volumes that do not name one. */
 export const DEFAULT_KILL_MESSAGE = 'fell';
+
+/**
+ * Tolerance for the schedule boundary, s. A tick's time is `tick × TICK_DT`
+ * in floating point, so a boundary that falls exactly on a tick (1 s = tick
+ * 60) must not flip on rounding noise: the boundary tick is the first one
+ * whose time has reached the boundary.
+ */
+const SCHEDULE_EPSILON = 1e-9;
+
+/**
+ * True when `schedule` is active on `tick`: `((t + phase) mod period) <
+ * active` with `t = tick × TICK_DT`. No schedule: always active. A malformed
+ * schedule (period ≤ 0) is treated as always active rather than never.
+ */
+export function scheduleActive(schedule: Readonly<ScheduleDef> | undefined, tick: Tick): boolean {
+  if (!schedule) return true;
+  const { period, active } = schedule;
+  if (!(period > 0)) return true;
+  if (active >= period) return true;
+  const t = tick * TICK_DT + (schedule.phase ?? 0);
+  let x = t - Math.floor(t / period) * period;
+  if (period - x < SCHEDULE_EPSILON) x = 0;
+  return x < active - SCHEDULE_EPSILON;
+}
+
+/** How far below a slippery box's floor the feet may be and still count as inside, m. */
+const FEET_TOLERANCE = 0.05;
 
 /** A pawn to launch this tick. Apply with `CharacterMover.launch`. */
 export interface PadLaunch {
@@ -102,10 +146,42 @@ export class VolumeSystem {
   private readonly pads: readonly JumpPadDef[];
   private readonly volumes: readonly VolumeDef[];
   private readonly occupants = new Map<PawnId, Occupant>();
+  private readonly volumeOn: boolean[];
+  private readonly padOn: boolean[];
+  private readonly scheduled: boolean;
+  private currentTick: Tick = -1;
 
   constructor(map: Pick<MapDef, 'jumpPads' | 'volumes'>) {
     this.pads = map.jumpPads;
     this.volumes = map.volumes;
+    this.volumeOn = this.volumes.map(() => true);
+    this.padOn = this.pads.map(() => true);
+    this.scheduled =
+      this.volumes.some((v) => v.schedule !== undefined) ||
+      this.pads.some((p) => p.schedule !== undefined);
+    this.beginTick(0);
+  }
+
+  /**
+   * Evaluate every schedule for `tick`. The world calls it before movement so
+   * push and slippery volumes use this tick's state; `update` calls it too.
+   */
+  beginTick(tick: Tick): void {
+    if (tick === this.currentTick) return;
+    this.currentTick = tick;
+    if (!this.scheduled) return;
+    this.volumes.forEach((v, i) => (this.volumeOn[i] = scheduleActive(v.schedule, tick)));
+    this.pads.forEach((p, i) => (this.padOn[i] = scheduleActive(p.schedule, tick)));
+  }
+
+  /** True while volume `index`'s schedule is active (always, without one). */
+  volumeActive(index: number): boolean {
+    return this.volumeOn[index] ?? false;
+  }
+
+  /** True while jump pad `index`'s schedule is active (always, without one). */
+  padActive(index: number): boolean {
+    return this.padOn[index] ?? false;
   }
 
   /**
@@ -114,6 +190,7 @@ export class VolumeSystem {
    * inside one. Results are ordered by ascending pawn id.
    */
   update(tick: Tick, sensorEvents: readonly SensorEvent[], ctx: VolumeContext): VolumeUpdate {
+    this.beginTick(tick);
     const out: VolumeUpdate = { events: [], launches: [], kills: [], damage: [] };
     const entered: { pawn: PawnId; pad: number }[] = [];
 
@@ -133,7 +210,7 @@ export class VolumeSystem {
     for (const pawn of pawns) {
       const occ = this.occupants.get(pawn);
       if (!occ || !ctx.isAlive(pawn)) continue;
-      const kill = occ.volumes.find((i) => this.volumes[i]?.kind === 'kill');
+      const kill = occ.volumes.find((i) => this.volumes[i]?.kind === 'kill' && this.volumeOn[i]);
       if (kill !== undefined) {
         const message = this.volumes[kill]?.deathMessage ?? DEFAULT_KILL_MESSAGE;
         killed.add(pawn);
@@ -153,6 +230,10 @@ export class VolumeSystem {
       for (const index of occ.volumes) {
         const def = this.volumes[index];
         if (def?.kind !== 'damage') continue;
+        if (!this.volumeOn[index]) {
+          occ.damageCarry.delete(index);
+          continue;
+        }
         const perTick = Math.max(0, def.damagePerSecond ?? 0) * TICK_DT;
         const total = (occ.damageCarry.get(index) ?? 0) + perTick;
         // Round away float noise so 60 × (60/60) reaches exactly 60.
@@ -165,7 +246,7 @@ export class VolumeSystem {
     entered.sort((a, b) => a.pawn - b.pawn || a.pad - b.pad);
     for (const { pawn, pad } of entered) {
       const def = this.pads[pad];
-      if (!def || killed.has(pawn) || !ctx.isAlive(pawn)) continue;
+      if (!def || !this.padOn[pad] || killed.has(pawn) || !ctx.isAlive(pawn)) continue;
       out.launches.push({ pawn, placementIndex: pad, velocity: { ...def.launch } });
       out.events.push({
         type: 'jumpPad',
@@ -182,10 +263,39 @@ export class VolumeSystem {
     return this.isInside(pawn, 'water');
   }
 
-  /** True while the pawn is inside a volume of `kind`. */
+  /** True while the pawn is inside an active volume of `kind`. */
   isInside(pawn: PawnId, kind: VolumeKind): boolean {
     const occ = this.occupants.get(pawn);
-    return occ?.volumes.some((i) => this.volumes[i]?.kind === kind) ?? false;
+    return occ?.volumes.some((i) => this.volumes[i]?.kind === kind && this.volumeOn[i]) ?? false;
+  }
+
+  /**
+   * Push and friction for a pawn this tick, for `CharacterMover.step`: the
+   * sum of the active push volumes it is inside, and the smallest
+   * `frictionScale` of the active slippery volumes its `feet` are inside. Empty
+   * (and allocation-free) for a pawn in neither, which is every pawn in a map
+   * without push or slippery volumes.
+   */
+  moveEnvironment(pawn: PawnId, feet: Readonly<Vec3>): MoveEnvironment {
+    const occ = this.occupants.get(pawn);
+    if (!occ) return NO_ENVIRONMENT;
+    let push: Vec3 | undefined;
+    let frictionScale: number | undefined;
+    for (const i of occ.volumes) {
+      const def = this.volumes[i];
+      if (!def || !this.volumeOn[i]) continue;
+      if (def.kind === 'push' && def.push) {
+        push ??= { x: 0, y: 0, z: 0 };
+        push.x += def.push.x;
+        push.y += def.push.y;
+        push.z += def.push.z;
+      } else if (def.kind === 'slippery' && feetInside(def, feet)) {
+        const scale = clampFriction(def.frictionScale);
+        frictionScale = frictionScale === undefined ? scale : Math.min(frictionScale, scale);
+      }
+    }
+    if (!push && frictionScale === undefined) return NO_ENVIRONMENT;
+    return { ...(push ? { push } : {}), ...(frictionScale !== undefined ? { frictionScale } : {}) };
   }
 
   /** Volume placement indices the pawn is inside, in entry order. */
@@ -214,6 +324,26 @@ export class VolumeSystem {
     occ.damageCarry.delete(index);
     if (occ.volumes.length === 0) this.occupants.delete(pawn);
   }
+}
+
+const NO_ENVIRONMENT: MoveEnvironment = Object.freeze({});
+
+/** Missing or out-of-range scales fall back into (0, 1]; 1 means no change. */
+function clampFriction(scale: number | undefined): number {
+  if (scale === undefined || !Number.isFinite(scale)) return 1;
+  return Math.min(1, Math.max(0.01, scale));
+}
+
+function feetInside(def: Readonly<VolumeDef>, feet: Readonly<Vec3>): boolean {
+  const { min, max } = def.box;
+  return (
+    feet.x >= min.x &&
+    feet.x <= max.x &&
+    feet.z >= min.z &&
+    feet.z <= max.z &&
+    feet.y >= min.y - FEET_TOLERANCE &&
+    feet.y <= max.y
+  );
 }
 
 /**

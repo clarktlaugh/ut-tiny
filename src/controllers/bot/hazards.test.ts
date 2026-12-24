@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { JumpPadDef, Vec3 } from '../../sim/types';
-import { detourAround, firstHit, padHazard, segmentHits } from './hazards';
+import { LAUNDRY_ROOM } from '../../maps/laundry-room';
+import type { JumpPadDef, Vec3, VolumeDef } from '../../sim/types';
+import {
+  detourAround,
+  firstHit,
+  hazardAt,
+  isHazardVolume,
+  mapHazards,
+  padHazard,
+  padHazards,
+  segmentHits,
+  volumeHazard,
+  volumeHazards,
+} from './hazards';
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
@@ -61,5 +73,68 @@ describe('pad hazards', () => {
     const from = v(-6, 0, 0);
     expect(detourAround(from, v(0, 0, 0), h, hazards, () => true)).toBeNull();
     expect(detourAround(from, v(6, 0, 0), h, hazards, () => false)).toBeNull();
+  });
+});
+
+describe('volume hazards (P98)', () => {
+  const box = { min: v(-1, 0, -3), max: v(1, 0.5, 3) };
+  const burner: VolumeDef = {
+    kind: 'damage',
+    box,
+    damagePerSecond: 20,
+    schedule: { period: 4, active: 2 },
+  };
+
+  it('takes push volumes and scheduled damage and kill volumes, nothing else', () => {
+    expect(isHazardVolume(burner)).toBe(true);
+    expect(isHazardVolume({ kind: 'push', box, push: v(0, 30, 0) })).toBe(true);
+    expect(isHazardVolume({ kind: 'kill', box, schedule: { period: 1, active: 0.5 } })).toBe(true);
+    expect(isHazardVolume({ kind: 'damage', box, damagePerSecond: 10 })).toBe(false);
+    expect(isHazardVolume({ kind: 'kill', box })).toBe(false);
+    expect(isHazardVolume({ kind: 'water', box, schedule: { period: 1, active: 0.5 } })).toBe(
+      false,
+    );
+    expect(isHazardVolume({ kind: 'slippery', box, frictionScale: 0.3 })).toBe(false);
+  });
+
+  it('grows the box by the capsule radius and reaches a capsule height below it', () => {
+    const h = volumeHazard(burner, 3);
+    expect(h).toMatchObject({ pad: -1, volume: 3, soft: true, entries: [] });
+    expect(h.minX).toBeCloseTo(-1.4);
+    expect(h.maxZ).toBeCloseTo(3.4);
+    expect(h.maxY).toBeCloseTo(0.5);
+    expect(h.minY).toBeCloseTo(-1.8);
+  });
+
+  it('is soft: firstHit and hazardAt see it only when asked', () => {
+    const hazards = [volumeHazard(burner, 0)];
+    expect(firstHit(v(-5, 0, 0), v(5, 0, 0), hazards)).toBeNull();
+    expect(firstHit(v(-5, 0, 0), v(5, 0, 0), hazards, -1, true)).toBe(hazards[0]);
+    expect(hazardAt(v(0, 0, 0), hazards)).toBeNull();
+    // A pad exemption never exempts a volume hazard.
+    expect(firstHit(v(-5, 0, 0), v(5, 0, 0), hazards, 0, true)).toBe(hazards[0]);
+    // Hard pad hazards still count with soft ones included, and their exemption holds.
+    const both = [padHazard(pad, 0), ...hazards];
+    expect(firstHit(v(-5, 0.5, 0), v(5, 0.5, 0), both, 0, true)).toBe(hazards[0]);
+    expect(firstHit(v(-5, 0.5, 0), v(5, 0.5, 0), both)).toBe(both[0]);
+  });
+
+  it('mapHazards lists pads then hazard volumes, and equals padHazards on the laundry room', () => {
+    const map = {
+      jumpPads: [pad],
+      volumes: [
+        { kind: 'water', box } as VolumeDef,
+        burner,
+        { kind: 'push', box, push: v(4, 0, 0) } as VolumeDef,
+      ],
+    };
+    expect(mapHazards(map).map((h) => [h.pad, h.volume])).toEqual([
+      [0, undefined],
+      [-1, 1],
+      [-1, 2],
+    ]);
+    expect(volumeHazards(map)).toHaveLength(2);
+    expect(mapHazards({ jumpPads: [pad] })).toEqual(padHazards({ jumpPads: [pad] }));
+    expect(mapHazards(LAUNDRY_ROOM)).toEqual(padHazards(LAUNDRY_ROOM));
   });
 });

@@ -47,7 +47,11 @@ export interface RouteGraphOptions {
    * neighbours; the walk is still ordered and costed by area-weighted cost.
    */
   localReach?: number;
-  /** Ground hazards (jump pad triggers) routes avoid unless a link uses them. */
+  /**
+   * Ground hazards (jump pad triggers) routes avoid unless a link uses them,
+   * and soft volume hazards (push, scheduled damage and kill, P98) whose
+   * crossing edges pay `HAZARD_PENALTY` too.
+   */
   hazards?: readonly Hazard[];
   /**
    * Heuristic weight for the lattice A* (default `HEURISTIC_WEIGHT`). Above 1
@@ -369,7 +373,7 @@ export class RouteGraph implements RoutePlanner {
     let a = this.nav.position(nodes[0]!);
     for (let i = 1; i < nodes.length; i++) {
       const b = this.nav.position(nodes[i]!);
-      if (firstHit(a, b, this.hazards)) return true;
+      if (firstHit(a, b, this.hazards, -1, true)) return true;
       a = b;
     }
     return false;
@@ -837,7 +841,7 @@ export class RouteGraph implements RoutePlanner {
     if (this.hazards.length === 0) return false;
     const pa = this.nav.position(run[a]!);
     const pb = this.nav.position(run[b]!);
-    if (!firstHit(pa, pb, this.hazards)) return false;
+    if (!firstHit(pa, pb, this.hazards, -1, true)) return false;
     return !this.crossesHazard(run.slice(a, b + 1));
   }
 }
