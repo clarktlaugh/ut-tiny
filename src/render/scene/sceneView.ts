@@ -347,6 +347,7 @@ export class SceneView {
     }
     for (const id of [...this.views.keys()]) if (!this.seen.has(id)) this.removeView(id);
     this.snap.clear();
+    this.mapView.syncMarkerStates(curr.entities);
   }
 
   /** Release every GPU resource this view created. The view is unusable afterwards. */

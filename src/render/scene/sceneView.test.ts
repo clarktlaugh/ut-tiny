@@ -204,6 +204,53 @@ describe('materials', () => {
 });
 
 describe('MapView', () => {
+  it('dims scheduled volume and pad markers while inactive and draws push arrows (P98)', () => {
+    const box = { min: { x: 0, y: 0, z: 0 }, max: { x: 2, y: 2, z: 2 } };
+    const schedule = { period: 2, active: 1 };
+    const view = new MapView({
+      ...EMPTY_MAP,
+      volumes: [
+        { kind: 'damage', box, damagePerSecond: 5, schedule },
+        { kind: 'push', box, push: { x: 0, y: 30, z: 0 } },
+        { kind: 'slippery', box, frictionScale: 0.3 },
+      ],
+      jumpPads: [
+        {
+          position: { x: 5, y: 0, z: 0 },
+          size: { x: 1, y: 1, z: 1 },
+          launch: { x: 0, y: 9, z: 0 },
+          schedule,
+        },
+        {
+          position: { x: 8, y: 0, z: 0 },
+          size: { x: 1, y: 1, z: 1 },
+          launch: { x: 0, y: 9, z: 0 },
+        },
+      ],
+    });
+    const names = view.markers.children.map((c) => c.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['volume:1:push', 'volume:1:push:direction', 'volume:2:slippery']),
+    );
+    const base = { position: { x: 0, y: 0, z: 0 } };
+    const states = (active: boolean): EntityState[] => [
+      { ...base, id: 1, kind: 'volume', placementIndex: 0, volumeKind: 'damage', active },
+      { ...base, id: 2, kind: 'volume', placementIndex: 1, volumeKind: 'push', active },
+      { ...base, id: 3, kind: 'jumpPad', placementIndex: 0, active },
+      { ...base, id: 4, kind: 'jumpPad', placementIndex: 1, active },
+    ];
+    view.syncMarkerStates(states(false));
+    expect(view.markerDimmed('volume', 0)).toBe(true);
+    expect(view.markerDimmed('jumpPad', 0)).toBe(true);
+    // Unscheduled markers keep their look (the shared pad material is untouched).
+    expect(view.markerDimmed('volume', 1)).toBe(false);
+    expect(view.markerDimmed('jumpPad', 1)).toBe(false);
+    view.syncMarkerStates(states(true));
+    expect(view.markerDimmed('volume', 0)).toBe(false);
+    expect(view.markerDimmed('jumpPad', 0)).toBe(false);
+    view.dispose();
+  });
+
   it('builds one mesh per brush, placed where the brush says', () => {
     const view = new MapView(LAUNDRY_SKETCH);
     expect(view.stats.brushes).toBe(LAUNDRY_SKETCH.brushes.length);

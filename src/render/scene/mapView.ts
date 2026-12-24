@@ -2,8 +2,10 @@
  * Static part of the scene built from a `MapDef` (docs/DESIGN.md §8.3, §8.5):
  * brushes as placeholder-material meshes, props as placeholder boxes, map
  * lights plus a basic directional + ambient rig, and debug markers for spawns,
- * pickups, jump pads, kill/damage/water volumes, nav links and movers (the
- * path a mover travels, or its spin axis; P97). Movers themselves are entity
+ * pickups, jump pads, kill/damage/water/push/slippery volumes, nav links and
+ * movers (the path a mover travels, or its spin axis; P97). A scheduled
+ * volume or pad's marker dims while it is inactive (`syncMarkerStates`, fed
+ * from the snapshot by the scene view, P98). Movers themselves are entity
  * views (`entityViews.ts`): the sim moves them.
  */
 import {
@@ -30,7 +32,7 @@ import {
   type Light,
   type Material,
 } from 'three';
-import type { LightDef, MapDef, PickupType, Vec3, VolumeKind } from '../../sim/types';
+import type { EntityState, LightDef, MapDef, PickupType, Vec3, VolumeKind } from '../../sim/types';
 import { brushIsValid } from '../../sim/physics/shapes';
 import {
   DEFAULT_BULB_LUMENS,
@@ -41,6 +43,9 @@ import {
 } from '../art/lightmapped';
 import { brushGeometry } from './brushGeometry';
 import { MaterialLibrary, kelvinToColor } from './materials';
+
+/** Opacity of a volume or pad marker while its schedule is inactive, × its active opacity. */
+export const INACTIVE_MARKER_DIM = 0.25;
 
 /** Colors for debug markers. */
 export const MARKER_COLORS = {
@@ -54,7 +59,7 @@ export const MARKER_COLORS = {
     kill: 0xff3030,
     damage: 0xff9a2e,
     water: 0x3a7dff,
-    // M6 (P95): push volumes shove, slippery ones slow; P98 gives them behaviour.
+    // M6: push volumes shove (an arrow shows the push), slippery ones slow (P98).
     push: 0x7fe0c8,
     slippery: 0xc8e36a,
   } satisfies Record<VolumeKind, number>,
@@ -144,6 +149,12 @@ export class MapView {
   private readonly materials: MaterialLibrary;
   private readonly ownsMaterials: boolean;
   private readonly markerMaterials: Material[] = [];
+  /** Per-placement marker materials of scheduled volumes and pads, with their active opacity. */
+  private readonly scheduledVolumes = new Map<
+    number,
+    { mat: MeshBasicMaterial; opacity: number }
+  >();
+  private readonly scheduledPads = new Map<number, { mat: MeshBasicMaterial; opacity: number }>();
   /** The bulb's placeholder settings while art drives it. */
   private bulbSnapshot: BulbSnapshot | null = null;
   private artOn = false;
@@ -204,6 +215,35 @@ export class MapView {
   /** Show or hide spawn / pickup / pad / volume / nav-link markers. */
   setMarkersVisible(visible: boolean): void {
     this.markers.visible = visible;
+  }
+
+  /**
+   * Dim the markers of scheduled volumes and pads whose snapshot state says
+   * `active: false`, and restore them when it turns back on (P98). Entities
+   * of other kinds are ignored; a map without schedules does nothing.
+   */
+  syncMarkerStates(entities: readonly Readonly<EntityState>[]): void {
+    if (this.scheduledVolumes.size === 0 && this.scheduledPads.size === 0) return;
+    for (const e of entities) {
+      const table =
+        e.kind === 'volume'
+          ? this.scheduledVolumes
+          : e.kind === 'jumpPad'
+            ? this.scheduledPads
+            : null;
+      if (!table || (e.kind !== 'volume' && e.kind !== 'jumpPad')) continue;
+      const entry = table.get(e.placementIndex);
+      if (!entry) continue;
+      // Same rule as `entityActive` (entityViews.ts): absent means active.
+      const on = e.active !== false;
+      entry.mat.opacity = on ? entry.opacity : entry.opacity * INACTIVE_MARKER_DIM;
+    }
+  }
+
+  /** True when the marker of scheduled volume (or pad) `index` is drawn dimmed. */
+  markerDimmed(kind: 'volume' | 'jumpPad', index: number): boolean {
+    const entry = (kind === 'volume' ? this.scheduledVolumes : this.scheduledPads).get(index);
+    return entry ? entry.mat.opacity < entry.opacity : false;
   }
 
   /** True while the art layer is shown in place of the brushes. */
@@ -407,7 +447,12 @@ export class MapView {
 
     const padMat = translucent(MARKER_COLORS.jumpPad, 0.35);
     map.jumpPads.forEach((pad, i) => {
-      const mesh = new Mesh(new BoxGeometry(pad.size.x, pad.size.y, pad.size.z), padMat);
+      let mat = padMat;
+      if (pad.schedule) {
+        mat = translucent(MARKER_COLORS.jumpPad, 0.35);
+        this.scheduledPads.set(i, { mat, opacity: 0.35 });
+      }
+      const mesh = new Mesh(new BoxGeometry(pad.size.x, pad.size.y, pad.size.z), mat);
       mesh.name = `jumpPad:${i}`;
       mesh.position.copy(toV3(pad.position));
       this.markers.add(mesh);
@@ -428,13 +473,27 @@ export class MapView {
     map.volumes.forEach((vol, i) => {
       const size = toV3(vol.box.max).sub(toV3(vol.box.min));
       const center = toV3(vol.box.min).add(toV3(vol.box.max)).multiplyScalar(0.5);
+      const mat = translucent(MARKER_COLORS.volume[vol.kind], 0.3);
+      if (vol.schedule) this.scheduledVolumes.set(i, { mat, opacity: 0.3 });
       const mesh = new Mesh(
         new BoxGeometry(Math.abs(size.x), Math.abs(size.y), Math.abs(size.z)),
-        translucent(MARKER_COLORS.volume[vol.kind], 0.3),
+        mat,
       );
       mesh.name = `volume:${i}:${vol.kind}`;
       mesh.position.copy(center);
       this.markers.add(mesh);
+      const push = vol.kind === 'push' && vol.push ? toV3(vol.push) : null;
+      const len = push ? push.length() : 0;
+      if (push && len > 0) {
+        const arrow = new ArrowHelper(
+          push.clone().normalize(),
+          center,
+          Math.max(1, Math.min(10, len / 4)),
+          MARKER_COLORS.volume.push,
+        );
+        arrow.name = `volume:${i}:push:direction`;
+        this.markers.add(arrow);
+      }
     });
 
     const movers = map.movers ?? [];

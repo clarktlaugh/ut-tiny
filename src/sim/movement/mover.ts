@@ -48,6 +48,28 @@ import {
   wishDirection,
 } from './kinematics';
 
+/**
+ * What the volumes around a pawn do to its movement this tick (M6, P98),
+ * from `VolumeSystem.moveEnvironment`. Absent fields change nothing, so a
+ * step without an environment is exactly the pre-P98 step.
+ *
+ * - `push`: acceleration, m/s², world space, added to the velocity every tick
+ *   after gravity and the pawn's own acceleration. On the ground the floor
+ *   holds the pawn up, so only the part of an upward push beyond gravity
+ *   lifts it (the steam vent), and a sideways push competes with ground
+ *   acceleration and friction (`groundSpeed / groundAccelTime`, scaled by
+ *   `frictionScale`): a pawn on a dry floor resists a push weaker than that
+ *   and drifts only `push × TICK_DT` per tick, a stronger one (the running
+ *   tap) shoves it whatever its input. In the air it acts alone.
+ * - `frictionScale`: multiplies ground acceleration and ground braking (one
+ *   rate in this controller), so a pawn takes longer to get going and slides
+ *   further after letting go. Air control, jumps and dodges are unchanged.
+ */
+export interface MoveEnvironment {
+  push?: Readonly<Vec3>;
+  frictionScale?: number;
+}
+
 /** Why the pawn is off the ground. Decides what the next Jump press may do. */
 export type AirborneCause = 'none' | 'jump' | 'dodge' | 'fall' | 'launch';
 
@@ -191,8 +213,14 @@ export class CharacterMover {
     state.doubleJumped = false;
   }
 
-  /** Advance one pawn by one tick. */
-  step(pawn: EntityId, state: MoverState, input: Readonly<InputCommand>, tick: Tick): MoveResult {
+  /** Advance one pawn by one tick; `env` adds push and slippery volumes (P98). */
+  step(
+    pawn: EntityId,
+    state: MoverState,
+    input: Readonly<InputCommand>,
+    tick: Tick,
+    env?: Readonly<MoveEnvironment>,
+  ): MoveResult {
     const cfg = this.config;
     const dt = TICK_DT;
     const events: SimEvent[] = [];
@@ -252,11 +280,13 @@ export class CharacterMover {
     const maxSpeed = cfg.groundSpeed * (state.crouching ? cfg.crouchSpeedScale : 1);
     const accel = groundAcceleration(cfg) * (state.crouching ? cfg.crouchSpeedScale : 1);
     if (state.grounded) {
-      state.velocity = accelerateGround(state.velocity, wish, maxSpeed, accel, dt);
+      const friction = env?.frictionScale ?? 1;
+      state.velocity = accelerateGround(state.velocity, wish, maxSpeed, accel * friction, dt);
       state.velocity.y = 0;
     } else {
       state.velocity = accelerateAir(state.velocity, wish, maxSpeed, accel * cfg.airControl, dt);
     }
+    if (env?.push) this.applyPush(state, env.push);
 
     // Move: horizontal sweep with slide and step-up, then vertical sweep with ground snap.
     const capsule = pawnCapsule(state.crouching, cfg);
@@ -336,6 +366,25 @@ export class CharacterMover {
   }
 
   // -- Rules ----------------------------------------------------------------
+
+  /** Add a push volume's acceleration for one tick (see `MoveEnvironment`). */
+  private applyPush(state: MoverState, push: Readonly<Vec3>): void {
+    const dt = TICK_DT;
+    state.velocity.x += push.x * dt;
+    state.velocity.z += push.z * dt;
+    if (!state.grounded) {
+      state.velocity.y += push.y * dt;
+      return;
+    }
+    // The floor cancels gravity and any downward push; only the excess lifts.
+    const lift = (push.y - this.config.gravity) * dt;
+    if (lift <= 0) return;
+    state.velocity.y = lift;
+    state.grounded = false;
+    state.airborne = 'fall';
+    state.wallDodged = false;
+    state.doubleJumped = false;
+  }
 
   private canDoubleJump(state: Readonly<MoverState>, tick: Tick): boolean {
     const cfg = this.config;

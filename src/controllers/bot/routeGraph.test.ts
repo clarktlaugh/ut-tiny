@@ -8,7 +8,7 @@ import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../../maps/laundry-room';
 import { NavArea, NavMesh, bakeNavMesh, type NavPath } from '../../nav';
 import { span, testRoom, v } from '../../nav/testMaps';
 import type { Vec3 } from '../../sim/types';
-import { firstHit, padHazards } from './hazards';
+import { HAZARD_PENALTY, firstHit, mapHazards, padHazards } from './hazards';
 import { HEURISTIC_WEIGHT, RouteGraph, routeGraphFor } from './routeGraph';
 
 const L = LAUNDRY_LANDMARKS as Record<string, Vec3>;
@@ -204,6 +204,65 @@ describe('route graph across a damage floor', () => {
     // Walking along the band's edge on safe floor beats crossing a corner of it.
     const p = g.findPath(v(-9, 0, -7), v(9, 0, -7))!;
     for (const w of p.waypoints) expect(w.position.z).toBeLessThan(-4.5);
+  });
+});
+
+describe('route graph with scheduled hazards (P98)', () => {
+  // Two rooms joined by a 4 m wide corridor (x ∈ −2..2, z ∈ −3..3) with a
+  // scheduled damage strip (the burners) across it: the only way through.
+  const walls = [span(v(-11, 0, -3), v(-2, 4, 3)), span(v(2, 0, -3), v(11, 4, 3))];
+  const strip = {
+    kind: 'damage' as const,
+    box: { min: v(-2, -0.5, -0.5), max: v(2, 0.5, 0.5) },
+    damagePerSecond: 20,
+    schedule: { period: 4, active: 2 },
+  };
+  const scheduled = testRoom(walls, { volumes: [strip] });
+  const steady = testRoom(walls, { volumes: [{ ...strip, schedule: undefined }] });
+  let mesh: NavMesh;
+  let withHazards: RouteGraph;
+  let without: RouteGraph;
+  beforeAll(() => {
+    mesh = new NavMesh(bakeNavMesh(scheduled));
+    withHazards = new RouteGraph(mesh, { hazards: mapHazards(scheduled) });
+    without = new RouteGraph(mesh, { hazards: mapHazards(steady) });
+  });
+
+  it('crosses the strip, the only path, and pays the hazard penalty for it', () => {
+    expect(mapHazards(scheduled)).toHaveLength(1);
+    expect(mapHazards(steady)).toHaveLength(0);
+    const a = v(0, 0, -8);
+    const b = v(0, 0, 8);
+    const p = withHazards.findPath(a, b)!;
+    const q = without.findPath(a, b)!;
+    expect(p).not.toBeNull();
+    expect(q).not.toBeNull();
+    // Same way through (there is no other), at least one penalised edge more.
+    expect(p.cost - q.cost).toBeGreaterThanOrEqual(HAZARD_PENALTY - 1e-6);
+    expect(p.waypoints.at(-1)!.position.z).toBeCloseTo(8, 0);
+  });
+
+  it('leaves routes that do not cross it alone', () => {
+    const a = v(-8, 0, -8);
+    const b = v(8, 0, -8);
+    expect(withHazards.findPath(a, b)!.cost).toBeCloseTo(without.findPath(a, b)!.cost, 6);
+  });
+
+  it('routes round a push volume when there is room', () => {
+    const vent = {
+      kind: 'push' as const,
+      box: { min: v(-3, -0.5, -1), max: v(3, 3, 1) },
+      push: { x: 0, y: 30, z: 0 },
+    };
+    const map = testRoom([], { volumes: [vent] });
+    const g = new RouteGraph(new NavMesh(bakeNavMesh(map)), { hazards: mapHazards(map) });
+    const p = g.findPath(v(0, 0, -6), v(0, 0, 6))!;
+    const hazards = mapHazards(map);
+    for (let i = 1; i < p.waypoints.length; i++) {
+      const prev = p.waypoints[i - 1]!.position;
+      const cur = p.waypoints[i]!.position;
+      expect(firstHit(prev, cur, hazards, -1, true), `leg ${i}`).toBeNull();
+    }
   });
 });
 

@@ -21,8 +21,10 @@
  *  3. Life and movement, ascending: `tickPawn` (overheal decay, spawn
  *     protection, switching), then `CharacterMover.step`; fall damage goes
  *     through the damage pipeline.
+ *     Schedules are evaluated for the tick first (`VolumeSystem.beginTick`), and
+ *     each pawn's push and slippery volumes go to the mover (P98).
  *  4. Physics refresh → `VolumeSystem.update`: kill volumes, damage volumes,
- *     jump pad launches.
+ *     jump pad launches; `active` on every volume and pad state (P98).
  *  5. Firing, ascending: `WeaponSystem.tickPawn` (scope zoom included);
  *     zoom resets to 1 unless a scoped weapon is held and not mid-switch.
  *     While a pawn is zoomed, step 3 hides NextWeapon / PrevWeapon from the
@@ -63,6 +65,7 @@ import {
   CharacterMover,
   DEFAULT_MOVEMENT,
   createMoverState,
+  feetPosition,
   isWalkable,
   pawnCapsule,
   type MovementConfig,
@@ -244,6 +247,7 @@ export class SimWorld implements World {
         kind: 'jumpPad',
         position: { ...pad.position },
         placementIndex,
+        active: this.volumes.padActive(placementIndex),
       });
     });
     options.map.volumes.forEach((vol, placementIndex) => {
@@ -254,6 +258,7 @@ export class SimWorld implements World {
         position: { x: (min.x + max.x) / 2, y: (min.y + max.y) / 2, z: (min.z + max.z) / 2 },
         placementIndex,
         volumeKind: vol.kind,
+        active: this.volumes.volumeActive(placementIndex),
       });
     });
     this.movers = new MoverSystem(options.map.movers ?? []);
@@ -346,6 +351,7 @@ export class SimWorld implements World {
     const turns = this.movers.count > 0 ? this.stepMovers(t, ids, events) : null;
 
     // 3. Life rules and movement.
+    this.volumes.beginTick(t);
     for (const id of ids) {
       const slot = this.slots.get(id);
       const input = resolved.get(id);
@@ -361,7 +367,8 @@ export class SimWorld implements World {
           ? { ...NULL_INPUT, yaw: slot.mover.yaw, pitch: slot.mover.pitch }
           : input;
       const rideBefore = turns ? this.rideOf(slot.mover, false) : -1;
-      const moved = this.mover.step(id, slot.mover, moveInput, t);
+      const env = this.volumes.moveEnvironment(id, feetPosition(slot.mover, this.mover.config));
+      const moved = this.mover.step(id, slot.mover, moveInput, t, env);
       events.push(...moved.events);
       if (turns) this.afterMove(slot.mover, rideBefore, t, turns.get(id) ?? 0);
       this.syncPawn(slot, t);
@@ -396,6 +403,8 @@ export class SimWorld implements World {
         events,
       );
     }
+    for (const p of this.jumpPadStates) p.active = this.volumes.padActive(p.placementIndex);
+    for (const v of this.volumeStates) v.active = this.volumes.volumeActive(v.placementIndex);
     for (const launch of vol.launches) {
       const slot = this.slots.get(launch.pawn);
       if (slot?.mover && slot.rec.state.alive) this.mover.launch(slot.mover, launch.velocity);

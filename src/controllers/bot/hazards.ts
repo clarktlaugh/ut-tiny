@@ -12,16 +12,36 @@
  * do not ride movers in M6; routes pay the hazard penalty to cross a band and
  * the path follower walks round it, or straight across when there is no way
  * round (a track that loops round the room must not wall off its middle).
+ *
+ * Volume hazards (M6, P98) are **soft**: push volumes (the steam vent, the
+ * running tap) and scheduled damage and kill volumes (the burners, the
+ * disposal) add `HAZARD_PENALTY` to route-graph edges that cross them, so
+ * bots route round them when there is another way and still cross when
+ * there is none. A scheduled hazard is penalised whether or not it will be
+ * active on arrival: simpler, deterministic, and a bot never times a burner
+ * wrong. Soft hazards are invisible to `hazardAt` and to `firstHit` unless
+ * asked (`soft = true`), so the path follower's pad steering (detours, the
+ * brake before a trigger, "unreachable" for a goal inside a pad) is
+ * unchanged and a bot is never stranded in front of the only way through.
+ * Static damage volumes are not hazards: the navmesh already weights their
+ * cells (P84), and the laundry room keeps its routes.
  */
 import { MoverSystem } from '../../sim/movers';
 import { PAWN_CAPSULE } from '../../sim/physics';
-import type { JumpPadDef, MapDef, MoverDef, Vec3 } from '../../sim/types';
+import type { JumpPadDef, MapDef, MoverDef, Vec3, VolumeDef } from '../../sim/types';
 
 export interface Hazard {
-  /** `MapDef.jumpPads` index, so a link that uses the pad can exempt it; −1 for a mover. */
+  /**
+   * `MapDef.jumpPads` index, so a link that uses the pad can exempt it;
+   * −1 for a mover band or a volume hazard.
+   */
   pad: number;
-  /** `MapDef.movers` index for a mover's swept band (P97); absent for a pad. */
+  /** `MapDef.movers` index for a mover's swept band (P97); absent otherwise. */
   mover?: number;
+  /** `MapDef.volumes` index of a volume hazard (P98). */
+  volume?: number;
+  /** Route cost only (volume hazards, P98); see the file comment. */
+  soft?: boolean;
   minX: number;
   maxX: number;
   minZ: number;
@@ -131,6 +151,53 @@ export function padHazards(map: Readonly<Pick<MapDef, 'jumpPads' | 'movers'>>): 
   return [...map.jumpPads.map((pad, i) => padHazard(pad, i)), ...moverHazards(map.movers ?? [])];
 }
 
+/** True for the volumes bots treat as (soft) hazards: push, and scheduled damage or kill. */
+export function isHazardVolume(vol: Readonly<VolumeDef>): boolean {
+  if (vol.kind === 'push') return true;
+  return vol.schedule !== undefined && (vol.kind === 'damage' || vol.kind === 'kill');
+}
+
+/**
+ * Soft hazard for volume `index`: its box grown by the capsule radius, for
+ * feet from a capsule height below the box (a head inside counts) to its top.
+ */
+export function volumeHazard(vol: Readonly<VolumeDef>, index: number): Hazard {
+  const grow = PAWN_CAPSULE.radius;
+  const height = 2 * (PAWN_CAPSULE.radius + PAWN_CAPSULE.halfHeight);
+  const { min, max } = vol.box;
+  return {
+    pad: -1,
+    volume: index,
+    soft: true,
+    minX: Math.min(min.x, max.x) - grow,
+    maxX: Math.max(min.x, max.x) + grow,
+    minZ: Math.min(min.z, max.z) - grow,
+    maxZ: Math.max(min.z, max.z) + grow,
+    minY: Math.min(min.y, max.y) - height,
+    maxY: Math.max(min.y, max.y),
+    entries: [],
+  };
+}
+
+/** Soft hazards for a map's push volumes and scheduled damage and kill volumes. */
+export function volumeHazards(map: Readonly<Pick<MapDef, 'volumes'>>): Hazard[] {
+  const out: Hazard[] = [];
+  map.volumes.forEach((vol, i) => {
+    if (isHazardVolume(vol)) out.push(volumeHazard(vol, i));
+  });
+  return out;
+}
+
+/**
+ * Every hazard of a map: its pads, then its hazard volumes. Equal to
+ * `padHazards` for a map without push or scheduled volumes (the laundry room).
+ */
+export function mapHazards(
+  map: Readonly<Pick<MapDef, 'jumpPads'> & Partial<Pick<MapDef, 'volumes'>>>,
+): Hazard[] {
+  return [...padHazards(map), ...volumeHazards({ volumes: map.volumes ?? [] })];
+}
+
 /** True when the horizontal segment a→b crosses the hazard at a height it applies to. */
 export function segmentHits(a: Readonly<Vec3>, b: Readonly<Vec3>, h: Readonly<Hazard>): boolean {
   const y = Math.min(a.y, b.y);
@@ -164,15 +231,20 @@ export function segmentHits(a: Readonly<Vec3>, b: Readonly<Vec3>, h: Readonly<Ha
   return t0 <= t1;
 }
 
-/** The first hazard the segment crosses, ignoring the pad `exempt` (−1: none), or null. */
+/**
+ * The first hazard the segment crosses, ignoring the pad `exempt` (−1: none),
+ * or null. Soft hazards count only when `soft` is true.
+ */
 export function firstHit(
   a: Readonly<Vec3>,
   b: Readonly<Vec3>,
   hazards: readonly Hazard[],
   exempt = -1,
+  soft = false,
 ): Hazard | null {
   for (const h of hazards) {
     if (exempt >= 0 && h.pad === exempt) continue;
+    if (h.soft && !soft) continue;
     if (segmentHits(a, b, h)) return h;
   }
   return null;

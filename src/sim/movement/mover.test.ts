@@ -613,3 +613,94 @@ describe('standing on a mover (P97)', () => {
     expect(r.state.groundMover).toBe(-1);
   });
 });
+
+describe('move environment (push and slippery volumes, P98)', () => {
+  /** Two pawns side by side on the floor, stepped together. */
+  async function pair() {
+    const a = await rig({ x: -30, y: 0, z: 30 });
+    const b = await rig({ x: -30, y: 0, z: 30 });
+    return { a, b };
+  }
+  function stepEnv(
+    r: Rig,
+    input: Partial<InputCommand>,
+    env?: Parameters<CharacterMover['step']>[4],
+  ) {
+    const res = r.mover.step(PAWN, r.state, { ...NULL_INPUT, ...input }, r.tick++, env);
+    r.physics.step();
+    return res;
+  }
+
+  it('an empty environment is exactly no environment', async () => {
+    const { a, b } = await pair();
+    for (let i = 0; i < 90; i++) {
+      const input = { moveY: i < 40 ? 1 : 0, buttons: i === 50 ? Buttons.Jump : 0 };
+      stepEnv(a, input);
+      stepEnv(b, input, {});
+      expect(b.state).toEqual(a.state);
+    }
+  });
+
+  it('adds push × TICK_DT to an airborne pawn every tick', async () => {
+    const r = await rig({ x: -30, y: 0, z: 30 });
+    r.one(JUMP);
+    const push = { x: 6, y: 3, z: -9 };
+    for (let i = 0; i < 10; i++) {
+      const v = { ...r.state.velocity };
+      stepEnv(r, {}, { push });
+      expect(r.state.velocity.x - v.x).toBeCloseTo(push.x * TICK_DT, 12);
+      expect(r.state.velocity.y - v.y).toBeCloseTo((push.y - G) * TICK_DT, 12);
+      expect(r.state.velocity.z - v.z).toBeCloseTo(push.z * TICK_DT, 12);
+    }
+  });
+
+  it('keeps a grounded pawn down unless the upward push beats gravity, then lifts it as a fall', async () => {
+    const r = await rig({ x: -30, y: 0, z: 30 });
+    for (let i = 0; i < 30; i++) stepEnv(r, {}, { push: { x: 0, y: G - 0.1, z: 0 } });
+    expect(r.state.grounded).toBe(true);
+    stepEnv(r, {}, { push: { x: 0, y: G + 30, z: 0 } });
+    expect(r.state.grounded).toBe(false);
+    expect(r.state.airborne).toBe('fall');
+    expect(r.state.velocity.y).toBeCloseTo(30 * TICK_DT, 12);
+    for (let i = 0; i < 30; i++) stepEnv(r, {}, { push: { x: 0, y: G + 30, z: 0 } });
+    expect(r.feetY()).toBeGreaterThan(0.5);
+    // No double jump from a lift.
+    const before = r.state.velocity.y;
+    stepEnv(r, JUMP, { push: { x: 0, y: G + 30, z: 0 } });
+    expect(r.state.velocity.y).toBeCloseTo(before + 30 * TICK_DT, 9);
+  });
+
+  it('a sideways push weaker than ground friction only creeps; a stronger one shoves', async () => {
+    const weak = await rig({ x: -30, y: 0, z: 30 });
+    for (let i = 0; i < 60; i++) stepEnv(weak, {}, { push: { x: 30, y: 0, z: 0 } });
+    expect(weak.state.velocity.x).toBeCloseTo(30 * TICK_DT, 9);
+    expect(weak.state.position.x).toBeLessThan(-29.4);
+
+    const strong = await rig({ x: -30, y: 0, z: 30 });
+    for (let i = 0; i < 30; i++) stepEnv(strong, {}, { push: { x: 120, y: 0, z: 0 } });
+    expect(strong.state.position.x).toBeGreaterThan(-28);
+    expect(strong.state.grounded).toBe(true);
+  });
+
+  it('frictionScale slows ground acceleration and braking alike, and nothing in the air', async () => {
+    const r = await rig({ x: -30, y: 0, z: 30 });
+    const accel = 8.8 / 0.15;
+    stepEnv(r, FORWARD, { frictionScale: 0.2 });
+    expect(speed(r.state.velocity)).toBeCloseTo(accel * 0.2 * TICK_DT, 9);
+    for (let i = 0; i < 60; i++) stepEnv(r, FORWARD, { frictionScale: 0.2 });
+    expect(speed(r.state.velocity)).toBeCloseTo(8.8, 9);
+    stepEnv(r, {}, { frictionScale: 0.2 });
+    expect(speed(r.state.velocity)).toBeCloseTo(8.8 - accel * 0.2 * TICK_DT, 9);
+
+    // Dodges and jumps set the same speeds; air control is the same.
+    const { a, b } = await pair();
+    stepEnv(a, { buttons: Buttons.DodgeRight });
+    stepEnv(b, { buttons: Buttons.DodgeRight }, { frictionScale: 0.2 });
+    expect(b.state.velocity).toEqual(a.state.velocity);
+    for (let i = 0; i < 10; i++) {
+      stepEnv(a, FORWARD);
+      stepEnv(b, FORWARD, { frictionScale: 0.2 });
+      expect(b.state.velocity).toEqual(a.state.velocity);
+    }
+  });
+});

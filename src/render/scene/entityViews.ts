@@ -47,7 +47,11 @@ export const PAWN_HEIGHT = 1.8;
 /** Eye height above the feet (§3). */
 export const PAWN_EYE_HEIGHT = 1.6;
 
-/** Entity kinds that get a dynamic view; jump pads and volumes are drawn from the `MapDef`. */
+/**
+ * Entity kinds that get a dynamic view (movers included, P97). Jump pads and
+ * volumes are drawn from the `MapDef` as markers; their snapshot states only
+ * carry `active`, which `MapView.syncMarkerStates` follows (`entityActive`, P98).
+ */
 export type ViewedKind = 'pawn' | 'projectile' | 'mine' | 'pickup' | 'mover';
 
 export function isViewedKind(kind: EntityState['kind']): kind is ViewedKind {
@@ -64,6 +68,15 @@ export function isViewedKind(kind: EntityState['kind']): kind is ViewedKind {
 export interface MoverViewSource {
   movers: readonly MoverDef[];
   material: (id: MaterialId) => Material;
+}
+
+/**
+ * False for a jump pad or volume whose schedule is inactive this tick (P98),
+ * true for everything else, including states from before schedules.
+ */
+export function entityActive(entity: Readonly<EntityState>): boolean {
+  if (entity.kind === 'volume' || entity.kind === 'jumpPad') return entity.active !== false;
+  return true;
 }
 
 /** Linear interpolation. */
