@@ -50,6 +50,12 @@ export interface DecalSpec {
   pixels: [number, number];
   /** Roughness of the decal's surface, a hint for the stills and the renderer. */
   roughness: number;
+  /**
+   * What the print is on, when the renderer should show it (P89): `paper` gives
+   * the decal the paper detail layer under the print, so a label still shows
+   * fibre at 0.5 m. Wear and prints on enamel or plastic leave it out.
+   */
+  substrate?: 'paper';
   svg: (wMm: number, hMm: number, px: { w: number; h: number }) => string;
   placements: Placement[];
 }
@@ -579,8 +585,10 @@ export const DECALS: DecalSpec[] = [
     name: 'label-detergent',
     kind: 'label',
     size: [0.124, 0.186],
-    pixels: [256, 512],
+    // P89: 1024 wide, so the wordmark's edge holds at the 0.5 m macro distance (was 256 x 512).
+    pixels: [1024, 2048],
     roughness: 0.45,
+    substrate: 'paper',
     svg: detergentLabel,
     placements: [{ target: 'shelf:detergent', face: '+z', at: [-20, 77.5, -43] }],
   },
@@ -588,8 +596,9 @@ export const DECALS: DecalSpec[] = [
     name: 'label-bleach',
     kind: 'label',
     size: [0.104, 0.186],
-    pixels: [256, 512],
+    pixels: [1024, 2048],
     roughness: 0.45,
+    substrate: 'paper',
     svg: bleachLabel,
     placements: [{ target: 'shelf:bleach', face: '+z', at: [45, 77.5, -43] }],
   },
@@ -597,8 +606,9 @@ export const DECALS: DecalSpec[] = [
     name: 'print-sheets',
     kind: 'print',
     size: [0.2, 0.13],
-    pixels: [512, 256],
+    pixels: [1024, 512],
     roughness: 0.75,
+    substrate: 'paper',
     svg: sheetsPrint,
     placements: [{ target: 'shelf:sheets', face: '+z', at: [-4, 75.6, -42] }],
   },

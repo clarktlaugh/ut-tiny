@@ -401,7 +401,11 @@
     "water": {
       "normal": "detail/water-normal.ktx2",
       "rough": "detail/water-rough.ktx2"
+    },
+    "glaze": {
+      "normal": "detail/glaze-normal.ktx2",
+      "rough": "detail/glaze-rough.ktx2"
     }
   },
-  "detailBytes": 2046007
+  "detailBytes": 2133428
 }

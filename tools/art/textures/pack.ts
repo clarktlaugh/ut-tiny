@@ -2,7 +2,7 @@
  * Packs the CC0 texture sets listed in tools/art/sources.json into KTX2 under
  * public/maps/shared/textures/ (P64). Run with `npm run art:textures`.
  *
- *   node tools/art/textures/pack.ts [--set <id>]
+ *   node tools/art/textures/pack.ts [--set <id>] [--detail]
  *
  * Needs the sets fetched at their `res` (`npm run art:fetch -- --res 1k`, and
  * `--res 2k` for the 2 k sets) and `source tools/art/env.sh` for `toktx`
@@ -44,7 +44,7 @@ interface SetEntry {
   /** Real-world size of one repeat, meters. */
   tileMeters: number;
   /** Detail pattern when the photo has no usable high frequency: weave, brushed. */
-  detailPattern?: 'weave' | 'brushed' | 'fine-brushed';
+  detailPattern?: DetailPattern;
   /**
    * Extra detail pair `detail/<name>-*` from this set's own maps, for a set that a
    * material picks by name rather than by family (P90: `fabric-020` and `detail/towel`
@@ -52,6 +52,31 @@ interface SetEntry {
    */
   detail?: string;
 }
+
+type DetailPattern = 'weave' | 'brushed' | 'fine-brushed' | 'orange-peel' | 'crackle';
+
+/**
+ * Per-family detail pattern (P89), ahead of the set's `detailPattern` and its
+ * photo high-pass: the smooth families' photos have no structure that reads at
+ * 0.5 m (docs/ART.md section 12), so enamel gets orange peel and dust, porcelain
+ * glaze crackle, metal and chrome brushed lines.
+ */
+const FAMILY_PATTERN: Readonly<Record<string, DetailPattern>> = {
+  enamel: 'orange-peel',
+  porcelain: 'crackle',
+  metal: 'brushed',
+  chrome: 'fine-brushed',
+};
+
+/**
+ * Extra detail keys written from a set's photo high-pass, beside its families'.
+ * `glaze` keeps Porcelain001's fine glaze grain (the porcelain detail before P89)
+ * for the floor and tile families, which borrow it (`detailFamily` in
+ * `src/render/materials/materialDef.ts`) instead of the porcelain crackle.
+ */
+const EXTRA_HIGHPASS: Readonly<Record<string, readonly string[]>> = {
+  Porcelain001: ['glaze'],
+};
 
 interface ProceduralSet {
   id: string;
@@ -202,6 +227,156 @@ function periodicNoise(n: number, fx: number, fy: number, seed: number): Float32
     }
   }
   return out;
+}
+
+/**
+ * Periodic crackle (glaze crazing): distance to the nearest Voronoi cell edge,
+ * in texels, over `cells` x `cells` jittered sites.
+ */
+function crackleEdges(n: number, cells: number, seed: number): Float32Array {
+  const rand = rng(seed);
+  const sites = new Float32Array(cells * cells * 2);
+  for (let i = 0; i < cells * cells; i++) {
+    sites[i * 2] = 0.1 + rand() * 0.8;
+    sites[i * 2 + 1] = 0.1 + rand() * 0.8;
+  }
+  const cell = n / cells;
+  const out = new Float32Array(n * n);
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const gx = (x + 0.5) / cell;
+      const gy = (y + 0.5) / cell;
+      const cx = Math.floor(gx);
+      const cy = Math.floor(gy);
+      // Nearest site, then the exact distance to its cell's edge: the nearest bisector.
+      const site = (i: number, j: number): [number, number] => {
+        const sx = (((cx + i) % cells) + cells) % cells;
+        const sy = (((cy + j) % cells) + cells) % cells;
+        return [cx + i + sites[(sy * cells + sx) * 2], cy + j + sites[(sy * cells + sx) * 2 + 1]];
+      };
+      let best = Infinity;
+      let ax = 0;
+      let ay = 0;
+      for (let j = -2; j <= 2; j++) {
+        for (let i = -2; i <= 2; i++) {
+          const [px, py] = site(i, j);
+          const d = Math.hypot(px - gx, py - gy);
+          if (d < best) {
+            best = d;
+            ax = px;
+            ay = py;
+          }
+        }
+      }
+      let edge = Infinity;
+      for (let j = -2; j <= 2; j++) {
+        for (let i = -2; i <= 2; i++) {
+          const [bx, by] = site(i, j);
+          const len = Math.hypot(bx - ax, by - ay);
+          if (len < 1e-6) continue;
+          const d = ((gx - (ax + bx) / 2) * (bx - ax) + (gy - (ay + by) / 2) * (by - ay)) / len;
+          edge = Math.min(edge, Math.abs(d));
+        }
+      }
+      out[y * n + x] = edge * cell;
+    }
+  }
+  return out;
+}
+
+/** A sparse field of soft round specks in [0, 1] (dust on enamel). */
+function specks(n: number, count: number, radius: number, seed: number): Float32Array {
+  const rand = rng(seed);
+  const out = new Float32Array(n * n);
+  for (let k = 0; k < count; k++) {
+    const cx = rand() * n;
+    const cy = rand() * n;
+    const r = radius * (0.5 + rand());
+    const r0 = Math.ceil(r * 2);
+    for (let dy = -r0; dy <= r0; dy++) {
+      for (let dx = -r0; dx <= r0; dx++) {
+        const t = Math.hypot(dx, dy) / r;
+        if (t >= 1) continue;
+        const x = (((Math.floor(cx) + dx) % n) + n) % n;
+        const y = (((Math.floor(cy) + dy) % n) + n) % n;
+        const v = (1 - t * t) * (1 - t * t);
+        out[y * n + x] = Math.max(out[y * n + x], v);
+      }
+    }
+  }
+  return out;
+}
+
+/** A procedural detail pair: tangent normal (RGB) and roughness (grey, 128 = no change). */
+interface DetailPair {
+  dn: Uint8Array;
+  dr: Uint8Array;
+}
+
+/**
+ * The smooth families' detail (P89). Both are designed for the 0.5 m macro
+ * view, where the screen spans about half a detail repeat at the tiling in
+ * `materialDef.ts`, so a 512-texel map is magnified about 5x: features are
+ * soft and 4 texels or wider, so ETC1S blocks do not show as steps.
+ * The roughness map doubles as the albedo mask (`detailAlbedo`), so dust and
+ * cracks are rougher and darker.
+ */
+function smoothFamilyDetail(pattern: 'orange-peel' | 'crackle', n: number): DetailPair {
+  const h = new Float32Array(n * n);
+  const rough = new Float32Array(n * n);
+  if (pattern === 'orange-peel') {
+    // Sprayed enamel: soft dimples (40 per repeat), a slower swell under them, and dust
+    // specks that sit a little proud of the coat and kill its gloss.
+    const peel = periodicNoise(n, 40, 40, 51);
+    const peelFine = periodicNoise(n, 72, 72, 52);
+    const swell = periodicNoise(n, 7, 7, 53);
+    const dust = specks(n, 260, 3, 54);
+    const film = blurWrap(periodicNoise(n, 16, 16, 55), n, 6);
+    for (let i = 0; i < h.length; i++) {
+      h[i] = peel[i] * 0.55 + peelFine[i] * 0.25 + swell[i] * 0.4 + dust[i] * 0.3;
+      // A faint film where the coat was wiped, plus the specks.
+      rough[i] = Math.max(dust[i], 0) * 0.9 + Math.max(film[i], 0) * 0.3 - 0.1;
+    }
+  } else {
+    // Glaze crazing: a net of hairline cracks (about 11 cells per repeat) with a fainter finer net, a few texels wide so they hold up magnified; the
+    // glaze between them keeps a slow ripple.
+    const big = crackleEdges(n, 11, 61);
+    const small = crackleEdges(n, 19, 62);
+    const ripple = blurWrap(periodicNoise(n, 12, 12, 63), n, 4);
+    for (let i = 0; i < h.length; i++) {
+      const a = Math.max(0, 1 - big[i] / 3);
+      const b = Math.max(0, 1 - small[i] / 1.8) * 0.3;
+      const crack = Math.max(a * a * (3 - 2 * a), b * b * (3 - 2 * b));
+      h[i] = ripple[i] * 0.25 - crack * 1.2;
+      rough[i] = crack * 0.95 - 0.05;
+    }
+  }
+  const dn = normalFromHeight(h, n, pattern === 'orange-peel' ? 4 : 3);
+  const dr = new Uint8Array(n * n);
+  for (let i = 0; i < dr.length; i++) {
+    dr[i] = Math.max(0, Math.min(255, Math.round(128 + rough[i] * 127)));
+  }
+  return { dn, dr };
+}
+
+/** Detail maps for one family of a photo set: the family pattern, the set pattern or the high-pass. */
+function familyDetail(
+  family: string,
+  entry: Pick<SetEntry, 'detailPattern'>,
+  photo: { normal: Uint8Array; rough: Uint8Array } | null,
+  n: number,
+): DetailPair {
+  const pattern = FAMILY_PATTERN[family] ?? entry.detailPattern;
+  if (pattern === 'orange-peel' || pattern === 'crackle') return smoothFamilyDetail(pattern, n);
+  if (pattern) {
+    const h = proceduralHeight(pattern, n);
+    return {
+      dn: normalFromHeight(h, n, pattern === 'weave' ? 6 : 3),
+      dr: roughFromHeight(h, 0.35),
+    };
+  }
+  if (!photo) throw new Error(`${family}: no detail pattern and no photo`);
+  return { dn: highPassNormal(photo.normal, n, 2.5), dr: highPassGray(photo.rough, n, 1.5) };
 }
 
 /** Height field in about [-1, 1] for a procedural detail pattern. */
@@ -372,18 +547,14 @@ async function packSet(entry: SetEntry): Promise<Record<string, string>> {
   const detailN = DETAIL_SIZE;
   const srcNormal = await rgb(`${prefix}NormalGL.jpg`, detailN);
   const srcRough = await gray(`${prefix}Roughness.jpg`, detailN);
+  const photo = { normal: srcNormal, rough: srcRough };
   for (const family of [...entry.families, ...(entry.detail ? [entry.detail] : [])]) {
-    let dn: Uint8Array;
-    let dr: Uint8Array;
-    if (entry.detailPattern) {
-      const h = proceduralHeight(entry.detailPattern, detailN);
-      dn = normalFromHeight(h, detailN, entry.detailPattern === 'weave' ? 6 : 3);
-      dr = roughFromHeight(h, 0.35);
-    } else {
-      dn = highPassNormal(srcNormal, detailN, 2.5);
-      dr = highPassGray(srcRough, detailN, 1.5);
-    }
+    const { dn, dr } = familyDetail(family, entry, photo, detailN);
     await writeDetail(family, dn, dr, tmp);
+  }
+  for (const key of EXTRA_HIGHPASS[entry.id] ?? []) {
+    const { dn, dr } = familyDetail(key, {}, photo, detailN);
+    await writeDetail(key, dn, dr, tmp);
   }
   return files;
 }
@@ -469,7 +640,58 @@ const PROCEDURAL: ProceduralSet[] = [
   },
 ];
 
+const detailFiles = (key: string): { normal: string; rough: string } => ({
+  normal: `detail/${key}-normal.ktx2`,
+  rough: `detail/${key}-rough.ktx2`,
+});
+
+/** `detailBytes` of an index: every detail file, each counted once. */
+function detailBytesOf(detail: Record<string, { normal: string; rough: string }>): number {
+  const files = new Set(Object.values(detail).flatMap((d) => [d.normal, d.rough]));
+  return [...files].reduce((s, f) => s + kb(`${OUT}/${f}`), 0);
+}
+
+function writeIndex(index: Record<string, unknown>): void {
+  writeFileSync(`${OUT}/index.json`, `${JSON.stringify(index, null, 2)}\n`);
+  // The repository's format check covers index.json, so write it the way Prettier does.
+  execFileSync('npx', ['prettier', '--write', `${OUT}/index.json`], {
+    stdio: 'ignore',
+    cwd: ROOT,
+  });
+}
+
+/**
+ * `--detail`: rewrite only the procedural family detail maps (`FAMILY_PATTERN`)
+ * and the index's `detail` table, without the CC0 photos. The `glaze` key is
+ * the porcelain high-pass, so when it is missing it is copied from the
+ * porcelain maps before those are replaced. A full run produces the same files.
+ */
+async function packDetailOnly(): Promise<void> {
+  const index = JSON.parse(readFileSync(`${OUT}/index.json`, 'utf8')) as {
+    detail: Record<string, { normal: string; rough: string }>;
+    detailBytes: number;
+  };
+  const tmp = `${CACHE}/detail`;
+  mkdirSync(tmp, { recursive: true });
+  if (!index.detail.glaze) {
+    const glaze = detailFiles('glaze');
+    const porcelain = detailFiles('porcelain');
+    writeFileSync(`${OUT}/${glaze.normal}`, readFileSync(`${OUT}/${porcelain.normal}`));
+    writeFileSync(`${OUT}/${glaze.rough}`, readFileSync(`${OUT}/${porcelain.rough}`));
+    index.detail.glaze = glaze;
+  }
+  for (const family of Object.keys(FAMILY_PATTERN)) {
+    const { dn, dr } = familyDetail(family, {}, null, DETAIL_SIZE);
+    await writeDetail(family, dn, dr, tmp);
+    index.detail[family] = detailFiles(family);
+    console.log(`detail/${family}: ${FAMILY_PATTERN[family]}`);
+  }
+  index.detailBytes = detailBytesOf(index.detail);
+  writeIndex(index);
+}
+
 async function main(): Promise<void> {
+  if (process.argv.includes('--detail')) return packDetailOnly();
   const only = arg('set');
   const doc = JSON.parse(readFileSync(SOURCES, 'utf8')) as { sets: SetEntry[] };
   const entries = doc.sets.filter((s) => !only || s.id === only);
@@ -495,9 +717,7 @@ async function main(): Promise<void> {
     const bytes = Object.values(files).reduce((s, f) => s + kb(`${OUT}/${f}`), 0);
     sets[key] = { ...meta, files, bytes };
     for (const f of fam) families[f] = key;
-    for (const f of [...fam, ...(extraDetail ? [extraDetail] : [])]) {
-      detail[f] = { normal: `detail/${f}-normal.ktx2`, rough: `detail/${f}-rough.ktx2` };
-    }
+    for (const f of [...fam, ...(extraDetail ? [extraDetail] : [])]) detail[f] = detailFiles(f);
   };
 
   for (const e of entries) {
@@ -518,6 +738,8 @@ async function main(): Promise<void> {
       e.families,
       e.detail,
     );
+    // Photo high-pass keys beside the families' (`glaze`).
+    for (const k of EXTRA_HIGHPASS[e.id] ?? []) detail[k] = detailFiles(k);
     console.log(`${slug(e.id)}: ${size}px packed`);
   }
   if (!only) {
@@ -538,17 +760,7 @@ async function main(): Promise<void> {
       );
       console.log(`${p.id}: procedural`);
     }
-    const detailBytes = Object.values(detail).reduce(
-      (s, d) => s + kb(`${OUT}/${d.normal}`) + kb(`${OUT}/${d.rough}`),
-      0,
-    );
-    const index = { version: 1, sets, families, detail, detailBytes };
-    writeFileSync(`${OUT}/index.json`, `${JSON.stringify(index, null, 2)}\n`);
-    // The repository's format check covers index.json, so write it the way Prettier does.
-    execFileSync('npx', ['prettier', '--write', `${OUT}/index.json`], {
-      stdio: 'ignore',
-      cwd: ROOT,
-    });
+    writeIndex({ version: 1, sets, families, detail, detailBytes: detailBytesOf(detail) });
   }
 }
 

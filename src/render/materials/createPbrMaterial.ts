@@ -73,6 +73,7 @@ export function createPbrMaterial(def: MaterialDef, textures: PbrTextures): PbrM
     repeats: detailRepeats(def),
     strength: def.detailStrength,
     roughness: def.detailRoughness,
+    albedo: def.detailAlbedo,
     roughnessRange: def.roughness,
     metalnessRange: def.metalness,
     tint: linearTint(def),

@@ -196,7 +196,11 @@ export class ArtMaterialLibrary {
     const def = this.resolve(id);
     const decal = this.isDecal(id);
     const material = decal
-      ? createDecalMaterial(def, this.options.decals?.get(id) ?? null)
+      ? createDecalMaterial(def, this.options.decals?.get(id) ?? null, {
+          detailNormal: this.noise,
+          detailRough: this.neutral,
+          scale: this.options.scale,
+        })
       : createPbrMaterial(def, { detailNormal: this.noise, detailRough: this.neutral });
     detailLayerOf(material)?.setEnabled(this.detailOn);
     const created: Entry = {
@@ -213,7 +217,10 @@ export class ArtMaterialLibrary {
     return e;
   }
 
-  /** Load a decal's own texture; without an index entry the material stays hidden. */
+  /**
+   * Load a decal's own texture, and for a paper decal (P89) its family's paper
+   * detail maps; without an index entry the material stays hidden.
+   */
   private async fillDecal(e: Entry): Promise<void> {
     const { def } = e;
     const decal = this.options.decals?.get(def.id);
@@ -221,7 +228,8 @@ export class ArtMaterialLibrary {
       this.warnOnce(`materials: ${def.id}: not in the decal index; hidden`);
       return;
     }
-    await this.texture(decal.url, 'decal').then(
+    const detail = detailLayerOf(e.material) ? this.detailJob(e) : null;
+    const own = this.texture(decal.url, 'decal').then(
       (texture) => {
         if (this.disposed) return;
         applyDecalTexture(e.material, texture);
@@ -234,6 +242,7 @@ export class ArtMaterialLibrary {
         );
       },
     );
+    await Promise.all([own, detail]);
   }
 
   /** Load the macro set and the detail maps for an entry; failures keep the fallback. */
@@ -274,27 +283,32 @@ export class ArtMaterialLibrary {
       );
     }
 
-    const detail = def.detailSet && index ? index.detail[detailFamily(def.detailSet)] : undefined;
-    if (detail) {
-      jobs.push(
-        Promise.all([
-          this.texture(sharedTextureUrl(detail.normal), 'normal'),
-          this.texture(sharedTextureUrl(detail.rough), 'linear'),
-        ]).then(
-          ([normal, rough]) => {
-            if (this.disposed) return;
-            detailLayerOf(e.material)?.setMaps(normal, rough);
-            e.detailFallback = false;
-          },
-          (err: unknown) => {
-            this.warnOnce(
-              `materials: ${def.id}: detail "${def.detailSet}" failed (${message(err)}); noise detail`,
-            );
-          },
-        ),
-      );
-    }
+    const detail = this.detailJob(e);
+    if (detail) jobs.push(detail);
     await Promise.all(jobs);
+  }
+
+  /** Load the entry's detail maps onto its layer; null when the index has none for it. */
+  private detailJob(e: Entry): Promise<void> | null {
+    const index = this.options.index;
+    const { def } = e;
+    const detail = def.detailSet && index ? index.detail[detailFamily(def.detailSet)] : undefined;
+    if (!detail) return null;
+    return Promise.all([
+      this.texture(sharedTextureUrl(detail.normal), 'normal'),
+      this.texture(sharedTextureUrl(detail.rough), 'linear'),
+    ]).then(
+      ([normal, rough]) => {
+        if (this.disposed) return;
+        detailLayerOf(e.material)?.setMaps(normal, rough);
+        e.detailFallback = false;
+      },
+      (err: unknown) => {
+        this.warnOnce(
+          `materials: ${def.id}: detail "${def.detailSet}" failed (${message(err)}); noise detail`,
+        );
+      },
+    );
   }
 
   /** Load a texture once per URL; a failed load is not cached, so a later id retries. */

@@ -12,10 +12,16 @@ import {
   type IUniform,
   type Texture,
 } from 'three';
+import { parseDecalIndex, type ResolvedDecal } from '../art/decals';
 import { MATERIAL_FAMILIES } from '../art/manifest';
 import { placeholderColor } from '../scene/materials';
 import { ArtMaterialLibrary, materialKey, parseMaterialKey } from './artMaterialLibrary';
-import { applyDecalTexture, createDecalMaterial, isDecalMaterial } from './decalMaterial';
+import {
+  PAPER_DECAL_DETAIL,
+  applyDecalTexture,
+  createDecalMaterial,
+  isDecalMaterial,
+} from './decalMaterial';
 import { createPbrMaterial, pbrDetailLayer } from './createPbrMaterial';
 import {
   DETAIL_FADE,
@@ -282,6 +288,38 @@ describe('detail shader hooks', () => {
     );
     expect(material.defines).toMatchObject({ USE_UV: '' });
     expect(material.customProgramCacheKey()).toMatch(/^ut-detail-/);
+    // P89: the rough map darkens the albedo, and a clearcoat takes the detail normal.
+    expect(frag).toContain(
+      'diffuseColor.rgb *= max( 0.0, 1.0 - 2.0 * utDr * utDetailAlbedo * utFade );',
+    );
+    expect(frag).toContain('clearcoatNormal = normalize( utTbnC * normalize( utDetailN ) );');
+    expect(frag).toContain('vUv * vec2( utDetailRepeats, utDetailRepeats * utDetailAspect )');
+    // The albedo and clearcoat edits sit after the chunks that declare what they touch.
+    expect(frag.indexOf('utDetailN = utN;')).toBeLessThan(frag.indexOf('utTbnC'));
+    expect(frag.indexOf('vec3 clearcoatNormal = nonPerturbedNormal;')).toBeLessThan(
+      frag.indexOf('utTbnC'),
+    );
+    expect(layer.uniforms.utDetailAspect.value).toBe(1);
+    expect(layer.uniforms.utDetailAlbedo.value).toBe(FAMILY_PHYSICS.fabric!.detailAlbedo);
+  });
+
+  it('gives the smooth families detail that reads at 0.5 m (P89)', () => {
+    // Strong enough to show under the bake alone, tiled so the 512 px map is magnified
+    // under about 5x across the 0.5 m macro view (roughly 0.7 m wide).
+    for (const id of ['enamel-washer', 'porcelain-sink', 'metal-vent', 'chrome-faucet']) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.detailStrength, id).toBeGreaterThanOrEqual(0.5);
+      expect(def.detailTiling, id).toBeLessThanOrEqual(1.2);
+      expect(def.detailAlbedo, id).toBeGreaterThan(0);
+      expect(def.detailSet, id).toBe(`detail/${def.family}`);
+    }
+    // Floor and tile keep the fine glaze grain, not the porcelain crackle.
+    expect(resolveMaterialDef('floor-vinyl', { index: INDEX }).detailSet).toBe('detail/glaze');
+    expect(resolveMaterialDef('tile-wall', { index: INDEX }).detailSet).toBe('detail/glaze');
+    expect(INDEX.detail.glaze).toBeDefined();
+    // The clearcoated families are the ones the clearcoat hook perturbs.
+    expect(resolveMaterialDef('enamel-washer').clearcoat).toBeGreaterThan(0);
+    expect(resolveMaterialDef('porcelain-sink').clearcoat).toBeGreaterThan(0);
   });
 
   it('builds a physical material with sheen for fabric and a standard one for wood', () => {
@@ -497,6 +535,82 @@ describe('decal materials (P81)', () => {
     expect(orphan.roughness).toBeCloseTo(
       (FAMILY_PHYSICS.decal!.roughness[0] + FAMILY_PHYSICS.decal!.roughness[1]) / 2,
     );
+  });
+
+  it('puts the paper detail layer under a paper decal, tiled in game meters (P89)', () => {
+    const def = resolveMaterialDef('decal-label-detergent', { index: INDEX });
+    expect(def.detailSet).toBe('detail/paper');
+    const detail = { detailNormal: noiseDetailNormal(8), detailRough: neutralRoughness() };
+    const entry = { roughness: 0.45, substrate: 'paper' as const, size: { w: 0.124, h: 0.186 } };
+    const label = createDecalMaterial(def, entry, detail);
+    const layer = detailLayerOf(label)!;
+    expect(layer).toBeDefined();
+    // UV0 spans the decal once: 0.124 m real × 40 = 4.96 game m over a 1.5 m repeat.
+    expect(layer.uniforms.utDetailRepeats.value).toBeCloseTo((0.124 * 40) / def.detailTiling);
+    expect(layer.uniforms.utDetailAspect.value).toBeCloseTo(0.186 / 0.124);
+    expect(layer.uniforms.utDetailStrength.value).toBe(PAPER_DECAL_DETAIL.strength);
+    expect(def.detailStrength).toBe(0); // the family row stays detail-free (the P81 contract)
+    expect(layer.uniforms.utRecolor.value).toBe(0);
+    expect(label.roughness).toBe(0.45);
+    // A scale other than 40 tiles accordingly.
+    const half = createDecalMaterial(def, entry, { ...detail, scale: 20 });
+    expect(detailLayerOf(half)!.uniforms.utDetailRepeats.value).toBeCloseTo(
+      (0.124 * 20) / def.detailTiling,
+    );
+    // Wear (no substrate) and a decal without its index entry get none.
+    expect(detailLayerOf(createDecalMaterial(def, { roughness: 0.7 }, detail))).toBeUndefined();
+    expect(detailLayerOf(createDecalMaterial(def, null, detail))).toBeUndefined();
+  });
+
+  it('reads the paper substrate from the committed decal index (P89)', () => {
+    const index = parseDecalIndex(
+      JSON.parse(readFileSync(`${ROOT}public/maps/laundry/decals/index.json`, 'utf8')),
+    );
+    const paper = index.decals.filter((d) => d.substrate === 'paper').map((d) => d.name);
+    expect(paper.sort()).toEqual(['label-bleach', 'label-detergent', 'print-sheets']);
+    for (const d of index.decals.filter((e) => e.substrate === 'paper')) {
+      // 1024 wide, so the print holds at 0.5 m (about 8 px per mm on the label).
+      expect(d.pixels.w, d.name).toBe(1024);
+    }
+    const one = (substrate: unknown): unknown => ({
+      version: 1,
+      map: 'm',
+      decals: [
+        {
+          name: 'x',
+          material: 'decal-x',
+          file: 'x.ktx2',
+          kind: 'label',
+          roughness: 0.5,
+          size: { w: 0.1, h: 0.1 },
+          pixels: { w: 64, h: 64 },
+          substrate,
+        },
+      ],
+    });
+    expect(parseDecalIndex(one(undefined)).decals[0]!.substrate).toBeUndefined();
+    expect(() => parseDecalIndex(one('vinyl'))).toThrow(/substrate/);
+  });
+
+  it('loads the paper detail maps for a paper decal in the library (P89)', async () => {
+    const source = fakeSource();
+    const decals = new Map<string, ResolvedDecal>(DECALS);
+    decals.set('decal-label-detergent', {
+      ...DECALS.get('decal-label-detergent')!,
+      substrate: 'paper',
+    });
+    const lib = new ArtMaterialLibrary({ textures: source, index: INDEX, decals, warn: vi.fn() });
+    const label = lib.get('decal-label-detergent', 'probe');
+    await lib.ready();
+    expect(label.visible).toBe(true);
+    const layer = detailLayerOf(label)!;
+    expect(layer.uniforms.utDetailNormalMap.value.name).toBe(
+      sharedTextureUrl(INDEX.detail.paper!.normal),
+    );
+    expect(lib.isDetailFallback(materialKey('decal-label-detergent', 'probe'))).toBe(false);
+    lib.setDetailEnabled(false);
+    expect(layer.enabled).toBe(false);
+    lib.dispose();
   });
 
   it('clamps and reads sRGB for the decal texture kind', () => {
