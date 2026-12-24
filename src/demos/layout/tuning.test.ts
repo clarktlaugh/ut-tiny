@@ -11,6 +11,7 @@ import {
   saveTuning,
   snapValue,
   tuningFeedback,
+  tuningStorageKey,
 } from './tuning';
 
 class MemoryStorage implements Storage {
@@ -100,6 +101,19 @@ describe('walkabout tuning', () => {
     // Garbage in storage is ignored.
     storage.setItem(TUNING_STORAGE_KEY, '{"groundSpeed":"fast","gravity":null,"x":1');
     expect(loadTuning(createMovementConfig(), storage)).toEqual([]);
+  });
+
+  it('keeps each demo under its own key, the laundry walkabout under its P31 key', () => {
+    expect(TUNING_STORAGE_KEY).toBe('ut-tiny.laundry-walkabout.movement.v1');
+    expect(tuningStorageKey('kids-bedroom-walkabout')).toBe(
+      'ut-tiny.kids-bedroom-walkabout.movement.v1',
+    );
+    const storage = new MemoryStorage();
+    const key = tuningStorageKey('other');
+    saveTuning(createMovementConfig({ airControl: 0.5 }), storage, key);
+    expect(storage.getItem(TUNING_STORAGE_KEY)).toBeNull();
+    expect(loadTuning(createMovementConfig(), storage)).toEqual([]);
+    expect(loadTuning(createMovementConfig(), storage, key)).toEqual(['airControl']);
   });
 
   it('works without storage', () => {

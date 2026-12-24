@@ -2,7 +2,8 @@
  * The §7.1 routes of the laundry room as the walkabout demo presents them
  * (P31): where to stand to try each one, what to do, and a script that does
  * it headlessly so `routes.test.ts` can prove every route is reachable with
- * the live movement tuning (docs/DESIGN.md §4, §7.1; route list in
+ * the live movement tuning. Types and step helpers are the layout module's
+ * (`src/demos/layout/`, P99) (docs/DESIGN.md §4, §7.1; route list in
  * `src/maps/laundry-room.ts`).
  *
  * Coordinates are the map's (meters, +Y up, floor at y = 0, feet-on-surface
@@ -10,7 +11,7 @@
  * names, since the map file does not export them.
  */
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../../maps/laundry-room';
-import type { DamageType, PickupType, Pose, Vec3 } from '../../sim/types';
+import type { Pose, Vec3 } from '../../sim/types';
 import {
   dodge,
   face,
@@ -21,14 +22,8 @@ import {
   waitUntil,
   walkTo,
   walkUntilAirborne,
-  type RouteStep,
-} from './routeDriver';
-
-/** Facing constants: poses face −Z at yaw 0, yaw −π/2 faces +X, yaw π faces +Z. */
-export const FACE_NEG_Z = 0;
-export const FACE_POS_X = -Math.PI / 2;
-export const FACE_POS_Z = Math.PI;
-export const FACE_NEG_X = Math.PI / 2;
+} from '../layout/routeDriver';
+import { FACE_NEG_Z, FACE_POS_X, FACE_POS_Z, type RouteDef } from '../layout/routes';
 
 const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 const pose = (position: Vec3, yaw: number, pitch = 0): Pose => ({ position, yaw, pitch });
@@ -60,45 +55,6 @@ const PAD = {
   clothesline: padFeet(3),
   shelf: padFeet(4),
 };
-
-/** What a scripted run must show. */
-export interface RouteExpect {
-  /** Stand within `radius` (horizontal) of `near` with feet at `feetY` ± 0.6 m. */
-  arrive?: { near: Vec3; radius: number; feetY: number };
-  alive: boolean;
-  /** No `fall` damage along the way (pad landings and short drops). */
-  noFallDamage?: boolean;
-  /** The run ends with this death. */
-  death?: { damageType: DamageType; message?: string };
-  /** A `dodge` event with `wall: true`. */
-  wallDodge?: boolean;
-  /** A `jump` event with `double: true`. */
-  doubleJump?: boolean;
-  /** A `jumpPad` event. */
-  jumpPad?: boolean;
-  /** A `pickupTaken` of this type. */
-  pickup?: PickupType;
-  /** `damage` events of this type were dealt. */
-  hurtBy?: DamageType;
-  /** `world.inWater(pawn)` at the end. */
-  inWater?: boolean;
-}
-
-export type RouteGroup = 'route' | 'hazard';
-
-export interface RouteDef {
-  /** `R1`, `R4`, `H2`. */
-  readonly id: string;
-  readonly group: RouteGroup;
-  readonly title: string;
-  /** Where to stand to try it: feet on the surface, facing the first move. */
-  readonly start: Pose;
-  /** One line for the teleport panel. */
-  readonly howTo: string;
-  /** The headless script. */
-  readonly steps: readonly RouteStep[];
-  readonly expect: RouteExpect;
-}
 
 const SECOND = 60;
 
@@ -352,7 +308,3 @@ export const ROUTES: readonly RouteDef[] = [
     },
   },
 ];
-
-export function findRoute(id: string): RouteDef | undefined {
-  return ROUTES.find((r) => r.id === id);
-}
