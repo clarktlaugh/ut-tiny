@@ -362,6 +362,7 @@ a bigger glow should make the source brighter on screen, not raise the bloom; th
 | 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)                | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture |
 | 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)          | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files   |
 | 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70)    | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16    |
+| 2026-12-24 | RGBM multiplier `a = √m` instead of `m` (P94)                                                      | UASTC holds low alpha to about one level; at `a = m` that was ±25 % blocks on plain surfaces               |
 | 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                     | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                      |
 | 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)                 | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas              |
 | 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                    | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube    |
@@ -762,6 +763,22 @@ and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `prob
   exposure 19.03): a diffuse white surface at the exposure's reference white maps to RGBM
   (1, 1, 1, 1/16), leaving four stops of headroom for the sun patch. The packer builds the
   full mip chain in linear light before encoding, so mips never average encoded values.
+- **The RGBM multiplier is √m (P94).** `m` is a texel's largest channel over `range`; the
+  packer stores `a = ⌈255 √m⌉ / 255` and `rgb = E / (a · range)`, so alpha and rgb each carry
+  about half of the value and the decode (`rgb × a × range`) is unchanged. With `a = m`, as
+  P70 had it, reference white sat at alpha 16/255 and half the atlas at 4/255 or below
+  (median 0.26 × white), and UASTC holds alpha only to about one level there: ±25 %
+  irradiance, constant over each 4 × 4 block. That was the square blotches on the washer and
+  dryer fronts (P91 made the enamel flat white, which uncovered them) and the faint blocks
+  on every plain wall. The cabinets' texel density was not the cause: the washer front gets
+  156 texels/m against 171 on the walls. Measured on the production EXR, washer front:
+  mean error 6.4 % → 1.5 %, texels more than 10 % off 24 % → 0.9 %; over the whole atlas
+  (preview bake) 26 % → 3.6 %. What is left sits in deep shadow, where a few levels of rgb
+  are a large fraction of a small value. The atlas also shrank from 3.29 to 2.40 MB, as
+  zstd likes the smoother alpha. One cost: the GPU filters rgb and alpha separately, so
+  midway across a hard shadow edge the bilinear sample is somewhat darker than the mean (at
+  a 100:1 step, 0.30 instead of 0.50 of the bright side), invisible at 6 mm texels. Stills
+  and atlas crops in `tools/art/pack/screenshots/p94/`.
 - **Metals bake as if dielectric.** Cycles scales the diffuse pass by 1 − metallic, so the
   foil duct, the drum, the faucet and the table legs came out black. Objects that use a
   metallic material bake in a second call with that weight at zero (`_bake_groups`) while
@@ -870,16 +887,16 @@ bake.
 `bash tools/art/build/build-laundry.sh` runs the whole chain: `setup`, `fetch`, `textures`,
 `props`, `room`, `details`, `bake` (`--only`, `--from`, `--quality`, `--stills`; default
 production). M6 maps copy it and change `MAP` and the script names. On a 4-core container
-(Blender 4.5.18, 2026-12-23; re-baked by P87):
+(Blender 4.5.18, 2026-12-23; re-baked by P87, and by P94 on 2026-12-24 with the same result apart from the atlas encoding; its lightmap step took 99 min with the screenshot runs sharing the cores):
 
-| Step        | Result                                                                               | Time    |
-| ----------- | ------------------------------------------------------------------------------------ | ------- |
-| assembly    | 140 meshes, 173 447 faces (35 386 hidden since P87), 11 212 islands                  | 2 s     |
-| lightmaps   | 2048² atlas, 170.8 texels/m (5.9 mm) on the big surfaces, coverage 0.56, 512 spp × 2 | 86 min  |
-| probes      | 8 × 6 × 7 grid, 313 of 336 valid, 256 spp                                            | 2.5 min |
-| environment | six 256² faces at 384 spp to a 1024 × 512 RGBA16F equirect                           | 2.3 min |
-| pack        | `scene.glb` 3.42 MB, atlas 3.29 MB (12 mips), `env.ktx2` 2.24 MB, `probes.bin` 36 KB | 33 s    |
-| total       | `art.json` `budget.bytes` 9 286 185 (P81's packer counts `decals/` too)              | 92 min  |
+| Step        | Result                                                                                                            | Time    |
+| ----------- | ----------------------------------------------------------------------------------------------------------------- | ------- |
+| assembly    | 140 meshes, 173 447 faces (35 386 hidden since P87), 11 212 islands                                               | 2 s     |
+| lightmaps   | 2048² atlas, 170.8 texels/m (5.9 mm) on the big surfaces, coverage 0.56, 512 spp × 2                              | 86 min  |
+| probes      | 8 × 6 × 7 grid, 313 of 336 valid, 256 spp                                                                         | 2.5 min |
+| environment | six 256² faces at 384 spp to a 1024 × 512 RGBA16F equirect                                                        | 2.3 min |
+| pack        | `scene.glb` 3.42 MB, atlas 2.40 MB (12 mips, √m RGBM since P94; was 3.29), `env.ktx2` 2.24 MB, `probes.bin` 36 KB | 34 s    |
+| total       | `art.json` `budget.bytes` 9 286 185 (P81's packer counts `decals/` too)                                           | 92 min  |
 
 The `textures` and `details` steps reproduce `public/maps/shared/textures/` and
 `public/maps/laundry/decals/` byte for byte; `props` and `room` reproduce the GLBs to the
@@ -890,7 +907,7 @@ triangle, with a few bytes of difference in `washer.glb`, `floor_fixtures.glb` a
 
 | Budget                 | Limit   | Laundry room                                                          |
 | ---------------------- | ------- | --------------------------------------------------------------------- |
-| Bundle on disk         | ≤ 40 MB | 9.30 MB without `props/` and `room/` (`budget.bytes` 9 298 764)       |
+| Bundle on disk         | ≤ 40 MB | 8.40 MB without `props/` and `room/` (`budget.bytes` 8 402 608, P94)  |
 | Static draw calls      | ≤ 300   | 122 in the files; 111 drawn: decals merged per material at load (P92) |
 | Static triangles, low  | ≤ 400 k | 207 913: `scene.glb` 173 447, decals 3 110, instanced scatter 31 356  |
 | Static triangles, high | ≤ 1 M   | the same: one level of detail, so the low limit is the one that binds |
