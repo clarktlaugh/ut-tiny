@@ -22,7 +22,7 @@ from pathlib import Path
 
 import bpy
 
-from . import brushes, export, maps, materials, mesh, render
+from . import brushes, export, maps, materials, mesh, render, units
 
 
 def map_dir(explicit: str | None = None) -> str:
@@ -36,7 +36,8 @@ def _args() -> argparse.Namespace:
     p.add_argument("--map", default=None, help="map key or art directory (default: the script's folder, else the first registered map)")
     p.add_argument("--out", default=None, help="GLB and sidecar directory (repo-relative; default public/maps/<dir>/props, or the script's own)")
     p.add_argument("--mapdef", default=None, help="MapDef JSON (default .cache/<key>.mapdef.json of the map)")
-    p.add_argument("--still", default=None, metavar="CAMERA", help="render a still from this MapDef camera, or `prop` for a three-quarter view")
+    p.add_argument("--still", default=None, metavar="CAMERA",
+                   help="render a still from this MapDef camera, `prop` for a three-quarter view, or `fit` to frame the parts")
     p.add_argument("--still-out", default=None, help="image path for --still (default tools/art/blender/renders/<name>-<camera>[-greybox].jpg)")
     p.add_argument("--greybox", action="store_true", help="with --still: render the brushes, not the model")
     p.add_argument("--no-export", action="store_true", help="skip the GLB export")
@@ -56,7 +57,8 @@ def reset_scene() -> None:
 
 def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, float] | None = None,
         anchor: tuple[str, ...] | None = None, where=None,
-        origin: tuple[float, float, float] | None = None, out: str | None = None) -> None:
+        origin: tuple[float, float, float] | None = None, out: str | None = None,
+        view: tuple[float, float, float] | None = None, sidecar: dict | None = None) -> None:
     """Build, optionally render and export the prop ``name``; see the module docstring.
 
     ``brush_materials`` select the brush group handed to ``build``; ``anchor`` (default: the
@@ -66,6 +68,9 @@ def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, flo
     ``origin`` (game meters) overrides the computed placement, for a prop such as the
     clothesline whose brushes float far above the floor. ``out`` is the script's default
     output directory (the room shell writes to ``map_dir() + "/room"``); ``--out`` wins.
+    ``view`` is the game-space direction from the prop toward the ``--still fit`` camera
+    (default ``render.FIT_VIEW``); ``sidecar`` adds keys to the bounds sidecar (the train's
+    ``movers`` table).
     """
     args = _args()
     root = export.ROOT
@@ -85,13 +90,29 @@ def run(name: str, brush_materials: tuple[str, ...], build, tiles: dict[str, flo
         still_out = args.still_out or root / "tools" / "art" / "blender" / "renders" / (
             f"{name}-{args.still}-greybox.jpg" if args.greybox else f"{name}-{args.still}.jpg"
         )
-        render.studio()
+        lo, hi = _parts_bounds(parts)
+        render.studio(floor_z=min(0.0, lo[2]))
         if args.greybox:
             for p in parts:
                 p.hide_render = True
             for b, obj in zip(group, brushes.greybox(group, mesh.collection("GreyBox"), origin)):
                 materials.assign(obj, b.material)
-        render.still(mapdef, args.still, still_out, origin=origin, samples=args.samples)
+        pose = None
+        if args.still == "fit":
+            s = units.SCALE
+            glo = (origin[0] + lo[0] * s, origin[1] + lo[2] * s, origin[2] - hi[1] * s)
+            ghi = (origin[0] + hi[0] * s, origin[1] + hi[2] * s, origin[2] - lo[1] * s)
+            pose = render.fit_pose(glo, ghi, view or render.FIT_VIEW)
+        render.still(mapdef, args.still, still_out, origin=origin, samples=args.samples, pose=pose)
 
     if not args.no_export:
-        export.export_prop(name, parts, origin, root / (args.out or out or f"{map_dir(args.map)}/props"), mapdef, tiles=tiles)
+        export.export_prop(name, parts, origin, root / (args.out or out or f"{map_dir(args.map)}/props"), mapdef,
+                           tiles=tiles, extra=sidecar)
+
+
+def _parts_bounds(parts):
+    """Blender-space (real meters, relative to the origin) bounds of the parts' world vertices."""
+    pts = [p.matrix_world @ v.co for p in parts for v in p.data.vertices]
+    lo = tuple(min(q[i] for q in pts) for i in range(3))
+    hi = tuple(max(q[i] for q in pts) for i in range(3))
+    return lo, hi

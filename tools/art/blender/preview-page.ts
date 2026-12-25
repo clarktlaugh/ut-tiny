@@ -7,6 +7,9 @@
  *
  * `?camera=<name>` is a laundry camera; `?camera=<dir>.<name>` picks the map by
  * its art directory (P102: `node tools/art/blender/preview.ts --camera bedroom.bed`).
+ * A prop whose sidecar has a `movers` table (the bedroom train, P103) gets each
+ * named node moved from its rest pose to its mover's pose at tick 0, as the
+ * renderer will parent them to `MoverState`.
  */
 import {
   AmbientLight,
@@ -26,6 +29,7 @@ import { mapByKey, mapEntry } from '../../../src/maps';
 import { brushGeometry } from '../../../src/render/scene/brushGeometry';
 import { applyPoseToCamera } from '../../../src/render/scene/debugCamera';
 import { placeholderColor } from '../../../src/render/scene/materials';
+import { MoverSystem } from '../../../src/sim/movers';
 import type { Vec3 } from '../../../src/sim/types';
 
 interface Hidden {
@@ -65,6 +69,20 @@ const HIDES: Record<string, Record<string, string[]>> = {
     ],
     toy_chest: ['wood-chest', 'wood-tray', 'wood-block', 'plastic-block'],
     bookshelf: ['laminate-shelf', 'paper-book', 'plastic-block', 'metal-trophy'],
+    // P103; the train's cars are movers, drawn by the GLB alone.
+    desk: [
+      'laminate-desk',
+      'plastic-laptop',
+      'emissive-screen',
+      'plastic-cup',
+      'metal-lampbase',
+      'metal-lamp',
+      'cardboard-box',
+    ],
+    chair: ['plastic-chairbase', 'metal-column', 'fabric-seat', 'plastic-chair', 'fabric-backpack'],
+    train: ['wood-track'],
+    pads: ['foam-block'],
+    night_light: ['emissive-nightlight'],
   },
 };
 
@@ -135,13 +153,25 @@ for (const brush of map.brushes) {
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 
+const movers = new MoverSystem(map.movers ?? []);
+
 async function loadProp(name: string): Promise<PropReport> {
   const side = (await (await fetch(`/maps/${dir}/props/${name}.bounds.json`)).json()) as {
     placement: Vec3;
+    movers?: Record<string, { index: number; rest: Vec3 }>;
   };
   const gltf = await loader.loadAsync(`/maps/${dir}/props/${name}.glb`);
   const group = new Group();
   group.add(gltf.scene);
+  // Mover nodes are modelled at their rest pose; put each where its mover is at tick 0.
+  for (const [node, m] of Object.entries(side.movers ?? {})) {
+    const obj = gltf.scene.getObjectByName(node);
+    if (!obj) throw new Error(`${name}: no node ${node} for mover ${m.index}`);
+    const pose = movers.poseAt(m.index, 0);
+    obj.position.x += pose.position.x - m.rest.x;
+    obj.position.y += pose.position.y - m.rest.y;
+    obj.position.z += pose.position.z - m.rest.z;
+  }
   group.position.set(side.placement.x, side.placement.y, side.placement.z);
   scene.add(group);
   const report: PropReport = { nodes: [], triangles: 0, materials: [], uv1: true };
