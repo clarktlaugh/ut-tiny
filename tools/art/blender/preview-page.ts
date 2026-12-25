@@ -1,9 +1,12 @@
 /**
  * Browser side of the prop preview (see preview.html and preview.ts): loads
- * every prop GLB listed in `PROPS`, places it at the sidecar `placement`,
- * draws the rest of the laundry grey box around it (the machine brushes are
- * hidden, as the art loader will do), frames a `MapDef` camera and reports what
- * loaded on `window.__props` before setting `data-ready`.
+ * every prop GLB the map lists in `HIDES`, places it at the sidecar `placement`,
+ * draws the rest of the map's grey box around it (the brushes the props replace
+ * are hidden, as the art loader will do), frames a `MapDef` camera and reports
+ * what loaded on `window.__props` before setting `data-ready`.
+ *
+ * `?camera=<name>` is a laundry camera; `?camera=<dir>.<name>` picks the map by
+ * its art directory (P102: `node tools/art/blender/preview.ts --camera bedroom.bed`).
  */
 import {
   AmbientLight,
@@ -19,30 +22,57 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { LAUNDRY_ROOM } from '../../../src/maps/laundry-room';
+import { mapByKey, mapEntry } from '../../../src/maps';
 import { brushGeometry } from '../../../src/render/scene/brushGeometry';
 import { applyPoseToCamera } from '../../../src/render/scene/debugCamera';
 import { placeholderColor } from '../../../src/render/scene/materials';
 import type { Vec3 } from '../../../src/sim/types';
 
-/** Brush materials each prop replaces (hidden once its GLB is up); the keys are the props loaded. */
-const HIDES: Record<string, string[]> = {
-  washer: ['enamel-washer', 'enamel-lid'],
-  dryer: ['enamel-dryer', 'enamel-door'],
-  shelf: ['wood-shelf', 'plastic-detergent', 'cardboard-sheets', 'plastic-bleach', 'metal-bracket'],
-  table: ['wood-table', 'metal-leg'],
-  basket: ['fabric-basket'],
-  ironing_board: ['fabric-ironing-board', 'metal-iron'],
-  sink: ['porcelain-sink', 'porcelain-rim', 'chrome-faucet', 'metal-pipe'],
-  hose: ['metal-hose', 'metal-vent'],
-  clothesline: ['rubber-clothesline', 'fabric-shirt', 'fabric-sock', 'fabric-towel'],
-  clothes_pile: ['fabric-clothes'],
-  floor_fixtures: ['steel-drain', 'wood-door'],
+interface Hidden {
+  material: string;
+  position: Vec3;
+}
+
+/** Per map directory: the brush materials each prop replaces; the keys are the props loaded. */
+const HIDES: Record<string, Record<string, string[]>> = {
+  laundry: {
+    washer: ['enamel-washer', 'enamel-lid'],
+    dryer: ['enamel-dryer', 'enamel-door'],
+    shelf: [
+      'wood-shelf',
+      'plastic-detergent',
+      'cardboard-sheets',
+      'plastic-bleach',
+      'metal-bracket',
+    ],
+    table: ['wood-table', 'metal-leg'],
+    basket: ['fabric-basket'],
+    ironing_board: ['fabric-ironing-board', 'metal-iron'],
+    sink: ['porcelain-sink', 'porcelain-rim', 'chrome-faucet', 'metal-pipe'],
+    hose: ['metal-hose', 'metal-vent'],
+    clothesline: ['rubber-clothesline', 'fabric-shirt', 'fabric-sock', 'fabric-towel'],
+    clothes_pile: ['fabric-clothes'],
+    floor_fixtures: ['steel-drain', 'wood-door'],
+  },
+  bedroom: {
+    bed: [
+      'fabric-mattress',
+      'wood-bedleg',
+      'wood-headboard',
+      'fabric-duvet',
+      'fabric-pillow',
+      'fabric-dustbunny',
+    ],
+    toy_chest: ['wood-chest', 'wood-tray', 'wood-block', 'plastic-block'],
+    bookshelf: ['laminate-shelf', 'paper-book', 'plastic-block', 'metal-trophy'],
+  },
 };
-const PROPS = Object.keys(HIDES);
-/** `metal-bracket` is also the right-wall catch ledges (P51), which no prop replaces yet. */
-const isHidden = (b: { material: string; position: Vec3 }): boolean =>
-  hidden.has(b.material) && !(b.material === 'metal-bracket' && Math.abs(b.position.x) > 21);
+
+/** Brushes a shared material leaves in place (no prop replaces them yet), per map directory. */
+const KEEP: Record<string, (b: Hidden) => boolean> = {
+  /** `metal-bracket` is also the right-wall catch ledges (P51). */
+  laundry: (b) => b.material === 'metal-bracket' && Math.abs(b.position.x) > 21,
+};
 
 interface PropReport {
   nodes: string[];
@@ -58,9 +88,19 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
-const cameraName = params.get('camera') ?? 'machines';
-const camDef = LAUNDRY_ROOM.cameras?.find((c) => c.name === cameraName);
-if (!camDef) throw new Error(`no camera ${cameraName}`);
+const cameraParam = params.get('camera') ?? 'machines';
+const dot = cameraParam.indexOf('.');
+const dir = dot === -1 ? 'laundry' : cameraParam.slice(0, dot);
+const cameraName = dot === -1 ? cameraParam : cameraParam.slice(dot + 1);
+const entry = mapEntry(dir);
+const map = entry && mapByKey(entry.key);
+const mapHides = HIDES[dir];
+if (!map || !mapHides) throw new Error(`no map or props for ${dir}`);
+const PROPS = Object.keys(mapHides);
+const hidden = new Set(Object.values(mapHides).flat());
+const isHidden = (b: Hidden): boolean => hidden.has(b.material) && !KEEP[dir]?.(b);
+const camDef = map.cameras?.find((c) => c.name === cameraName);
+if (!camDef) throw new Error(`no camera ${cameraName} in ${map.name}`);
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1);
@@ -80,9 +120,8 @@ const fill = new DirectionalLight(0xdbe8ff, 0.8);
 fill.position.set(60, 40, -80);
 scene.add(fill);
 
-// Grey box without the machines, at placeholder colors, and without the ceiling.
-const hidden = new Set(Object.values(HIDES).flat());
-for (const brush of LAUNDRY_ROOM.brushes) {
+// Grey box without the props' brushes, at placeholder colors, and without the ceiling.
+for (const brush of map.brushes) {
   if (isHidden(brush) || brush.material === 'ceiling-drywall') continue;
   const mesh = new Mesh(
     brushGeometry(brush),
@@ -97,10 +136,10 @@ const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 
 async function loadProp(name: string): Promise<PropReport> {
-  const side = (await (await fetch(`/maps/laundry/props/${name}.bounds.json`)).json()) as {
+  const side = (await (await fetch(`/maps/${dir}/props/${name}.bounds.json`)).json()) as {
     placement: Vec3;
   };
-  const gltf = await loader.loadAsync(`/maps/laundry/props/${name}.glb`);
+  const gltf = await loader.loadAsync(`/maps/${dir}/props/${name}.glb`);
   const group = new Group();
   group.add(gltf.scene);
   group.position.set(side.placement.x, side.placement.y, side.placement.z);
