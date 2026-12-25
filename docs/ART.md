@@ -875,8 +875,8 @@ is a direction change in the layout; P160 (#284) makes it.
 
 **Exposure.** Metered on `overview`, `bed`, `chest`, `bookshelf` and `desk` (`train` is a
 floor-level close view): **32.0** (+5.00 stops), the row `bedroom` of `EXPOSURE` in
-`bake/common.py`. Headless here: assembly 0.3 s, the six camera stills 10.3 min
-and the three extras 4.7 min on four cores at 128 samples.
+`bake/common.py`. Headless here: assembly 0.7 s, the six camera stills 9.3 min
+and the three extras 3.6 min on four cores at 128 samples.
 
 **Which light stays real-time.** The rule of section 8 holds (one real-time shadow light per
 map), but the Kid's Bedroom swaps the roles: **the sun through the blinds is the real-time
