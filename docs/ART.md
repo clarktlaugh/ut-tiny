@@ -839,11 +839,12 @@ brushes on the wall the sun enters by, and the socket to the night-light.
 
 **The assembly** (`bedroom_scene.py`) is the laundry's with three additions. `PROPS` names the
 P102 and P103 props (`bed`, `toy_chest`, `bookshelf`, `desk`, `chair`, `train`, `pads`,
-`night_light`) with the brush selections their issues describe, and six **pseudo-props** for
+`night_light`) with the brush selections their issues describe, and five **pseudo-props** for
 brushes no prop packet names (`dust_bunnies`, `rug`, `moving_box`, `backpack`, `floor_book`):
-each stays a brush stand-in until a GLB of that name lands under `props/`, because a loaded
-prop GLB marks its whole brush group covered and an unlisted brush would otherwise vanish
-instead of showing as a box. The two `jumpPads` and the three train cars are not brushes: they
+each stays a brush stand-in until a GLB of that name lands under `props/`, or until the prop
+`FOLDED_INTO` says models it is there (P102's bed carries the dust bunnies, its bookshelf the
+book on the floor), because a loaded prop GLB marks its whole brush group covered and an
+unlisted brush would otherwise vanish instead of showing as a box. The two `jumpPads` and the three train cars are not brushes: they
 are drawn as boxes too (`PAD_MATERIALS`; `mover_rest_brush` puts each car `phase` of the way
 round its loop, as `MoverSystem` does at tick 0) until `pads.glb` and `train.glb` exist.
 `EXTRA_LOOKS` adds three documented views the six cameras do not give (`nightlight`,

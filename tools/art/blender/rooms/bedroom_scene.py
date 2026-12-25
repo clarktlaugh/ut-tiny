@@ -107,7 +107,8 @@ def _chest_block(b):
 
 #: Prop name -> (brush materials, filter), the selections the P102 and P103 scripts make (their
 #: issues name the props; a brush a prop script leaves out shows up as an uncovered box). The
-#: last six have no prop packet yet: they stay brush stand-ins until a script of that name lands.
+#: last five have no prop packet yet: they stay brush stand-ins until a script of that name lands,
+#: or until the prop in ``FOLDED_INTO`` that models them is there.
 PROPS = {
     "bed": (("fabric-mattress", "wood-bedleg", "wood-headboard", "fabric-duvet", "fabric-pillow"), None),
     "toy_chest": (("wood-chest", "wood-tray", "wood-block", "plastic-block"), _chest_block),
@@ -124,6 +125,9 @@ PROPS = {
     "backpack": (("fabric-backpack",), None),
     "floor_book": (("paper-book",), lambda b: not _shelf_book(b)),
 }
+#: Pseudo-props another prop's GLB models (P102: the bed carries the dust bunnies, the bookshelf
+#: the book on the floor): no stand-in once that GLB exists.
+FOLDED_INTO = {"dust_bunnies": "bed", "floor_book": "bookshelf"}
 #: Stand-in materials for the two ``jumpPads`` (no brush, no material): the foam block pile
 #: by the desk and the whoopee cushion by the bed, in MapDef order (pads.py replaces both).
 PAD_MATERIALS = ("foam-block", "rubber-cushion")
@@ -279,7 +283,7 @@ def assemble(args, mapdef) -> dict:
             report["loaded"].append({"prop": name, "meshes": len(meshes),
                                      "triangles": sum(mesh.triangle_count(m) for m in meshes)})
         else:
-            if not group:
+            if not group or (props_dir / f"{FOLDED_INTO.get(name, name)}.glb").exists():
                 continue
             for b, obj in zip(group, brushes.greybox(group, col, (0.0, 0.0, 0.0), name_prefix=f"{name}:brush")):
                 materials.assign(obj, b.material)
