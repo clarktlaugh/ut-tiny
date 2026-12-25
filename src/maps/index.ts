@@ -15,6 +15,7 @@
  */
 import type { MapDef } from '../sim/types';
 import { KIDS_BEDROOM } from './kids-bedroom';
+import { KITCHEN } from './kitchen';
 import { LAUNDRY_ROOM } from './laundry-room';
 
 /** One registered map, as the menus and the art tools see it. */
@@ -31,12 +32,14 @@ export interface MapListEntry {
 export const MAP_LIST: readonly MapListEntry[] = Object.freeze([
   { key: 'laundry-room', name: 'Laundry Room', dir: 'laundry' },
   { key: 'kids-bedroom', name: "Kid's Bedroom", dir: 'bedroom' },
+  { key: 'kitchen', name: 'Kitchen', dir: 'kitchen' },
 ]);
 
 /** Map key → `MapDef`. */
 export const MAPS: Readonly<Record<string, MapDef>> = Object.freeze({
   'laundry-room': LAUNDRY_ROOM,
   'kids-bedroom': KIDS_BEDROOM,
+  kitchen: KITCHEN,
 });
 
 /** The first map in build order: the fallback for unknown keys. */
