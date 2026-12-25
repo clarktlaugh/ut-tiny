@@ -1196,10 +1196,129 @@ frame is shadow (9) + main pass + GTAO normal pass + 22 post quads.
 
 `scripts/preview-smoke.ts` checks, before the demos, that every art manifest is served (since
 P96 the list is derived: each registered map with `art` that a demo's `map` names, today
-`/maps/laundry/art.json`) as `application/json` and parses, and that each file it names is served with its type (`.ktx2`
+`/maps/laundry/art.json` and, since P106, `/maps/bedroom/art.json`) as `application/json` and parses, and that each file it names is served with its type (`.ktx2`
 as `image/ktx2`, `.glb` as `model/gltf-binary`, from `netlify.toml`). The SPA fallback answers
 a missing file with `index.html` and a 200, so the type is what proves the file is there. Art
 demos (those whose registry `map` has `art`; P96) get 150 s to become ready instead of 60 s. They also wait for the client's
 `.ut-art-loading` bar to go, because some demos set `data-ready` after their first frame.
 They fail on the loader's "placeholder brushes stay" warning. `scene.html?art=1` runs as an
 extra page (`scene-art`). Screenshots get 90 s.
+
+### The Kid's Bedroom (P106)
+
+`bash tools/art/build/build-map.sh bedroom` runs the whole chain on the second map. It needs
+no `build-bedroom.sh`: the generic steps were enough once the bake read the room by shape. Two
+things in the chain were laundry-only and are now per map:
+
+- **The shell is found by shape** (`bake/common.py` `shell_slabs`, `room_interior`): the
+  floor, ceiling and wall slabs are the unrotated brushes whose material starts `floor-`,
+  `carpet-floor`, `ceiling-` or `wall-` and that are thin on one axis. On each axis the inner
+  faces of the slabs below and above the middle bound the air. The laundry room reads the
+  same box as before (`floor-concrete`, `wall-back` ...); the bedroom's carpet comes in pieces
+  round the register and its four walls share `wall-paint`.
+- **Movers leave the bake** (`common.take_movers`): a prop sidecar's `movers` table (P103's
+  train: `trainEngine`, `trainCar1`, `trainCar2`) names scene objects that move. The props
+  model all three cars at the rest pose, so baking them would stack three cars at the loop's
+  first corner, in the atlas, the probes and the environment. Every bake step drops them; the
+  lightmap step first exports them to `movers-raw.glb`, one joined mesh per mover in
+  mover-local game meters (world axes, the rest position at the origin).
+
+**`movers.glb`** (`pack-bundle.ts` `packMovers`) is a scene file without a lightmap: one node
+per mover, named `mover-<index>`, whose glTF extras hold `mover` (the `MapDef.movers` index)
+and `replacesDetail`. P105 put the train's livery on the cars as decals (`detail.json` names
+each decal's mover); the packer copies those decal nodes from `decals.glb` onto their car,
+moved by the sidecar's `rest`, and lists the static copies in `replacesDetail`. `decals.glb`
+itself is not rewritten, so the scene script stays the one writer of `decals/`. The budget
+counts the file like the detail files. `SceneView.installArt` drops the replaced decals from
+the detail files, takes each tagged node out of the merge, and hangs it on the mover's view
+group (P97 made that group for this) with the brush yaw taken back out, hiding the
+placeholder brush; a view created later gets its part in `sync`, and `unloadArt` gives the
+brushes back. The parts are probe-lit like the scatter, with their probe term sampled once
+at load (at the rug, the loop's centre), which is close enough for a toy train on the floor.
+
+**`food-crumb`** (P105's cracker crumbs) is the one scatter slot whose family has no CC0 set
+yet. The bundle test needs a shared set for every scatter slot, so `MATERIAL_SETS` lends it
+Styrofoam004 (porous white beads) with the `foam` detail, recolored to the family's toasted
+orange (`0xd8923a`, gain 1). The `food` family itself stays in the "awaiting set" list.
+
+#### The production bake
+
+`bash tools/art/build/build-map.sh bedroom` on a 4-core container (Blender 4.5, 2026-12-25).
+The preset's 512 spp is about 4 h of lightmaps on this map (an 8 spp timing run took
+252 s), and the container stops a background task at 2 h; the first production run was
+stopped there. The committed bake is the production preset (2048² atlas, the probes' and the
+environment's samples) with the lightmaps at **128 spp × 2**, denoised by OpenImageDenoise
+like every bake. The contact sheet (`docs/art/bedroom/bake/contact-sheet.jpg`) shows no
+grain left in the atlas. A machine that can run 4 h re-bakes at 512 with
+`npm run art:bake -- bedroom --quality production` and needs no code change.
+
+| Step        | Result                                                                                                          | Time     |
+| ----------- | --------------------------------------------------------------------------------------------------------------- | -------- |
+| assembly    | 106 meshes, 62 480 faces (14 187 hidden), 11 092 islands; the three train cars leave the bake as movers         | 1 s      |
+| lightmaps   | 2048² atlas, 174.3 texels/m (5.74 mm) on the big surfaces, coverage 0.69, 128 spp × 2; shell check 0 of 59 seen | 28 min   |
+| probes      | 8 × 6 × 7 grid, 318 of 336 valid, 256 spp                                                                       | 2.3 min  |
+| environment | six 256² faces at 384 spp to a 1024 × 512 RGBA16F equirect                                                      | 3.3 min  |
+| pack        | `scene.glb` 1.61 MB, atlas 2.82 MB (12 mips), `env.ktx2` 2.23 MB, `probes.bin` 36 KB, `movers.glb` 57 KB        | 33 s     |
+| total       | `art.json` `budget.bytes` 7 660 721 (with `decals/`, 0.90 MB)                                                   | 34.5 min |
+
+The bake keeps P104's rule for the real-time light (the first `Bulb*`, the ceiling
+fixture; the sun's direct term is baked). P160 (#284) moves the real-time shadow to the sun
+and re-bakes this bundle when it lands.
+
+#### Budgets
+
+| Budget                 | Limit   | Kid's Bedroom                                                                        |
+| ---------------------- | ------- | ------------------------------------------------------------------------------------ |
+| Bundle on disk         | ≤ 40 MB | 7.66 MB without `props/` and `room/` (`budget.bytes` 7 660 721)                      |
+| Static draw calls      | ≤ 300   | 147 in the files: `scene.glb` 85, `movers.glb` 28, decals and scatter 34             |
+| Static triangles, low  | ≤ 400 k | 121 758: `scene.glb` 62 570, `movers.glb` 3 860, decals and instanced scatter 55 328 |
+| Static triangles, high | ≤ 1 M   | the same: one level of detail                                                        |
+
+`tests/art/budget.test.ts` and `tests/art/bundle.test.ts` pass on the committed bundle; the
+bundle test counts `movers.glb` like the detail files.
+
+#### The whole frame
+
+Measured like P92: production build (`npm run preview`), headless Chromium with SwiftShader,
+`/demos/bedroom-layout.html?card=0&quality=<q>&touch=0` with art on, the camera held at each
+`MapDef` camera pose, `renderer.info` with `autoReset` off and reset once per frame, the
+maximum over the run (2026-12-25). No console errors on either run.
+
+| Camera    | low (Pixel 7 landscape, 1294 × 540): calls / triangles | high (1280 × 720): calls / triangles |
+| --------- | ------------------------------------------------------ | ------------------------------------ |
+| overview  | 178 / 122 k                                            | 275 / 186 k                          |
+| bed       | 107 / 91 k                                             | 159 / 136 k                          |
+| chest     | 92 / 96 k                                              | 164 / 145 k                          |
+| bookshelf | 86 / 78 k                                              | 148 / 116 k                          |
+| desk      | 76 / 66 k                                              | 143 / 98 k                           |
+| train     | 142 / 114 k                                            | 192 / 167 k                          |
+
+Textures 108 (low) and 121 (high), programs 33 and 42; the median frame under SwiftShader is
+0.52–0.77 s on low and 1.33–1.62 s on high (a CPU rasterizer, so only the ratios mean
+anything). Every stop is inside §12 on both presets. The first high overview measured 331
+calls: GTAO's normal pass drew the train's parts, the 28 instanced scatter batches and the
+pickups, none of which occlude enough to matter at AO scale. `SceneView` now flags them
+`userData.noAO` (the mover parts and the instanced scatter at install, pickups when their view
+is made), which brought GTAO's pass from 137 draws to 81 and the frame to 275.
+
+#### Ambience
+
+`KIDS_BEDROOM.ambience` plays three seamless loops on the music bus (`sounds.ts`,
+`ambience.ts`), each placed from the map's landmarks:
+
+| Key               | Sound              | Period | Where                                                        | Recipe                                                                                                                                  |
+| ----------------- | ------------------ | ------ | ------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------- |
+| `tv-through-wall` | `ambTvThroughWall` | 8 s    | the front wall by the door, 30 m up (x 40, z 59)             | voices as low-passed noise and a 140 Hz triangle under two syllable rates that beat (4.25 and 2.75 Hz), a phrase swell, a low music bed |
+| `clock-tick`      | `ambClockTick`     | 2 s    | an alarm clock on the headboard (`bedHead` + 6 m)            | a 20 ms tick at 0.5 s (unfiltered noise and 2.6 kHz) and a darker tock at 1.5 s (3 kHz noise, 1.7 kHz), silence between                 |
+| `train-clatter`   | `ambTrainClatter`  | 4 s    | the centre of the track loop at the cars' height (2, 1.8, 2) | a clack pair at every track joint (3 per second, 40 ms apart), a quiet rumble of the wheels and the small motor's whine                 |
+
+Loop voices have a fixed position (`LoopCue`), so the train's source sits at the centre of
+its 36 × 68 m loop, the same distance from every stretch of track, with a 30 m reference
+distance so the clatter barely changes as you cross the room. A source that follows the
+engine needs a position on `VoiceHandle`; it is filed as a follow-up. The reverb is the new
+`medium-room` preset (`buses.ts`): decay 0.55 s, pre-delay 14 ms, damping 2.8 kHz, wet 0.8.
+The room is bigger than the laundry, so the first reflection comes later, but the carpet,
+the bed and the books soak it up: shorter, darker and drier than `small-room`. The sound
+board (`/demos/audio.html`) has a map switch for the ambience section
+(`?ambience=kids-bedroom`), plays the map's own reverb in the A/B, and lists the three new
+loops among the catalog buttons.

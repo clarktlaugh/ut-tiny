@@ -398,6 +398,10 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'fabric-seat': { tint: 0x4a5e8c, tintMode: 'recolor', tintGain: 3 },
   'fabric-backpack': { tint: 0xc23b2e, tintMode: 'recolor', tintGain: 3, roughness: [0.6, 0.9] },
   'fabric-dustbunny': { sheen: 0.8, tint: 0xb4b0a8, tintMode: 'recolor', tintGain: 3.2 },
+  // Cracker crumbs (P105's scatter) until the food family's own scan lands: the
+  // Styrofoam004 beads (`MATERIAL_SETS`) read as a porous bake, recolored to the
+  // family's toasted orange (P106).
+  'food-crumb': { tint: 0xd8923a, tintMode: 'recolor', tintGain: 1, roughness: [0.55, 0.9] },
   // Hardback covers (Paper001 is near white): a faded red.
   'paper-book': { tint: 0xc4694a },
   // Toys, the train and the chair on the grey Plastic010 (0.38).
@@ -420,6 +424,8 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
 export const MATERIAL_SETS: Readonly<Record<MaterialId, { set: string; detail?: string }>> = {
   // Terry loops for the towel (P90); `detail/fabric` stays the shirts' plain weave.
   'fabric-towel': { set: 'fabric-020', detail: 'detail/towel' },
+  // Cracker crumbs on the foam beads until the food family has a set (P106).
+  'food-crumb': { set: 'styrofoam-004', detail: 'detail/foam' },
 };
 
 /** Game meters per repeat for a real tile size at a map scale (0.6 m × 40 = 24 m). */

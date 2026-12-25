@@ -603,7 +603,8 @@ def export_scene_glb(objs, path: Path, scale: float = units.SCALE) -> dict:
 def main() -> None:
     args = common.parse_args("lightmaps.py", _extra)
     timer = common.Timer()
-    scene = common.open_scene(args)
+    movers_glb = None if args.no_export else args.out_dir / "movers-raw.glb"
+    scene = common.open_scene(args, movers_glb=movers_glb)
     atlas = args.atlas or args.preset["atlas"]
     samples = args.preset["samples"]
     exposure = common.exposure_for(args)
@@ -661,6 +662,7 @@ def main() -> None:
         "exposure": exposure, "samples": samples, "atlas": packing, "marginPx": margin_px,
         "irradianceScale": IRRADIANCE_SCALE, "lighting": lighting, "atlasStats": atlas_stats,
         "denoised": not args.no_denoise, "scene": glb,
+        "movers": str(movers_glb.relative_to(common.ROOT)) if movers_glb and movers_glb.exists() else None,
         "objects": [{"name": o.name, "triangles": mesh.triangle_count(o),
                      "materials": common.material_names(o)} for o in objs],
         "seconds": timer.marks, "totalSeconds": timer.total(),

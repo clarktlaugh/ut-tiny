@@ -35,6 +35,15 @@ SPOTS = {
         ("hose tunnel", (30.0, 8.0, -47.0)),
         ("sink", (-48.0, 40.0, 36.0)),
     ],
+    # P106: the Kid's Bedroom's landmarks, a pawn's chest height over each.
+    "bedroom": [
+        ("rug", (2.0, 6.0, 2.0)),
+        ("bed", (-50.0, 28.0, -10.0)),
+        ("under bed", (-60.0, 4.0, -40.0)),
+        ("toy chest", (-15.0, 26.0, -52.0)),
+        ("desk", (54.0, 36.0, -12.0)),
+        ("shelf top", (40.0, 54.0, -54.0)),
+    ],
 }
 SPHERE_PX = 160
 ALBEDO = 0.5
