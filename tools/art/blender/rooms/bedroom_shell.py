@@ -18,9 +18,9 @@ at x +-1.75 and y +-1.5, ceiling at 2.4, everything 25 mm (1 m game) thick. On a
   interior stool and apron, and inside-mount 2-inch faux-wood venetian blinds on a headrail,
   tilted 18 degrees so the MapDef sun (37.7 degrees up) comes through in bars of about one
   slat in two; a tilt wand and ladder cords;
-- the night-light's duplex socket on the left wall at the ``emissive-nightlight`` brush (the
-  night-light body is P103's prop), two more outlets (bed head, behind the desk) and the
-  light switch inside the door;
+- two outlets (bed head, behind the desk) and the light switch inside the door; the
+  receptacle the night-light sits in is part of P103's ``night_light`` prop, so the shell
+  leaves the ``emissive-nightlight`` brush alone;
 - the door on the front wall where the ``wood-door`` brush is: a 35 mm two-panel slab in a
   pocket behind its casing, a lever handle and three hinges on the right-wall side.
 
@@ -80,7 +80,6 @@ class Bedroom(Room):
         self.register = [brushes.local_bounds(b, o) for b in by["metal-register"]]
         self.window = brushes.local_bounds(by["glass-window"], o)
         self.door = brushes.local_bounds(by["wood-door"], o)
-        self.socket = brushes.local_bounds(brushes.by_material(mapdef, "emissive-nightlight"), o)
         # The register opening is the floor piece the four carpet brushes leave out.
         lo, hi = self.duct
         self.hole = ((lo[0], lo[1]), (hi[0], hi[1]))
@@ -164,10 +163,8 @@ def walls(R, col):
     materials.assign(front, "wall-paint")
     parts.append(front)
 
-    # --- left wall (-X): the night-light socket and the bed-head outlet; toy-car scuff -------
+    # --- left wall (-X): the bed-head outlet; toy-car scuff (the night-light is P103's) ------
     left = wall_slab(R, "left", col)
-    s_lo, s_hi = R.socket
-    plate_pocket(left, (-HX, (s_lo[1] + s_hi[1]) / 2, (s_lo[2] + s_hi[2]) / 2), (1, 0, 0), col)
     plate_pocket(left, (-HX, OUTLETS["bed"]["along"], OUTLETS["bed"]["z"]), (1, 0, 0), col)
     scuff(left, (-HX - SCUFF["depth"], -HY - 0.001, SCUFF["z"]), (-HX + 0.001, -0.3, SCUFF["z"] + SCUFF["height"]), col)
     seams = tape_seams("seams", col, (-HX, -HY, 0), (0, 1, 0), (0, H), (1, 0, 0), 2 * HY)
@@ -390,13 +387,11 @@ def door(R, col):
 
 def electrical(R, col):
     HX, HY = R.hx, R.hy
-    s_lo, s_hi = R.socket
-    socket = plate("socket", (-HX, (s_lo[1] + s_hi[1]) / 2, (s_lo[2] + s_hi[2]) / 2), (1, 0, 0), col, "duplex")
     bed = plate("outletBed", (-HX, OUTLETS["bed"]["along"], OUTLETS["bed"]["z"]), (1, 0, 0), col, "duplex")
     desk = plate("outletDesk", (HX, OUTLETS["desk"]["along"], OUTLETS["desk"]["z"]), (-1, 0, 0), col, "duplex")
     outlets = mesh.join([bed, desk], "outlets")
     switch = plate("switch", (SWITCH["x"], -HY, SWITCH["z"]), (0, 1, 0), col, "switch")
-    return [socket, outlets, switch]
+    return [outlets, switch]
 
 
 # ---------------------------------------------------------------------------

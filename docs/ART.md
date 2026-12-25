@@ -813,7 +813,7 @@ dimensions off the floor, wall and ceiling brushes by position, so four walls un
 (`wall-paint`) work like the laundry's named ones).
 
 ```
-npm run art:room -- bedroom            # public/maps/bedroom/room/shell.glb + shell.bounds.json (8 028 triangles)
+npm run art:room -- bedroom            # public/maps/bedroom/room/shell.glb + shell.bounds.json (7 510 triangles)
 npm run art:scene -- bedroom           # .cache/bedroom-scene.blend, nine stills in docs/art/bedroom/
 npm run art:scene -- bedroom --no-stills
 npm run art:scene -- bedroom --cameras bed,bars --samples 24 --size 480x270 --stills .cache/preview
@@ -829,13 +829,13 @@ scuff, the baseboard stopped at the door casing, the ceiling with a semi-flush p
 fixture (canopy, stem, socket, a 35 cm paper drum closed by a paper diffuser, the A19 globe
 centred on the MapDef light) and a smoke detector, the window (vinyl frame, single-hung sashes
 with a meeting rail, 3 mm glass in the wall's middle, stool and apron) with inside-mount 2-inch
-faux-wood venetian blinds, the night-light's duplex socket at the `emissive-nightlight` brush,
-two more outlets and the switch, and the door (a 35 mm two-panel slab in a blind pocket, casing,
+faux-wood venetian blinds, two outlets and the switch (the night-light's receptacle is part of
+P103's prop, so the shell leaves the `emissive-nightlight` brush alone), and the door (a 35 mm two-panel slab in a blind pocket, casing,
 lever, hinges). New ids: `paper-shade`, `plastic-blind`, `plastic-detector`, `metal-hardware`,
 `metal-fixture`, `plastic-window`, `plastic-outlet`, `wood-trim`, `glass-bulb`.
 `tests/art/bedroom-room.test.ts` holds the slabs to their brushes within 0.2 m, the grille to
 the bars, the fixture and bulb to the ceiling light, the window, blinds and door to their
-brushes on the wall the sun enters by, and the socket to the night-light.
+brushes on the wall the sun enters by, and the night-light's brush clear of shell parts.
 
 **The assembly** (`bedroom_scene.py`) is the laundry's with three additions. `PROPS` names the
 P102 and P103 props (`bed`, `toy_chest`, `bookshelf`, `desk`, `chair`, `train`, `pads`,
@@ -843,7 +843,7 @@ P102 and P103 props (`bed`, `toy_chest`, `bookshelf`, `desk`, `chair`, `train`, 
 brushes no prop packet names (`dust_bunnies`, `rug`, `moving_box`, `backpack`, `floor_book`):
 each stays a brush stand-in until a GLB of that name lands under `props/`, or until the prop
 `FOLDED_INTO` says models it is there (P102's bed carries the dust bunnies, its bookshelf the
-book on the floor), because a loaded prop GLB marks its whole brush group covered and an
+book on the floor; P103's desk the moving box, its chair the backpack), because a loaded prop GLB marks its whole brush group covered and an
 unlisted brush would otherwise vanish instead of showing as a box. The two `jumpPads` and the three train cars are not brushes: they
 are drawn as boxes too (`PAD_MATERIALS`; `mover_rest_brush` puts each car `phase` of the way
 round its loop, as `MoverSystem` does at tick 0) until `pads.glb` and `train.glb` exist.

@@ -272,18 +272,6 @@
         "z": 60.82
       }
     },
-    "socket": {
-      "min": {
-        "x": -70.0,
-        "y": 9.7,
-        "z": 28.6
-      },
-      "max": {
-        "x": -69.82,
-        "y": 14.3,
-        "z": 31.4
-      }
-    },
     "outlets": {
       "min": {
         "x": -70.0,
@@ -327,7 +315,7 @@
     "wood-door",
     "wood-trim"
   ],
-  "triangles": 8028,
-  "glbBytes": 204736,
+  "triangles": 7510,
+  "glbBytes": 192604,
   "generator": "bedroom_shell.py"
 }

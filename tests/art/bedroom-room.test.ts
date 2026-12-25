@@ -7,7 +7,7 @@
  * register's duct floor at −6), and the fixtures the lighting rig depends on must be where
  * the `MapDef` says: the paper-shade fixture and its bulb on the ceiling point light, the
  * window and its blinds on the `glass-window` brush in the wall the sun comes through, the
- * door on the `wood-door` brush, the night-light's socket at the `emissive-nightlight` brush,
+ * door on the `wood-door` brush, the `emissive-nightlight` brush left to the night-light prop,
  * the register grille on the `metal-register` bars. Slot names are `MaterialId`s of known
  * families and the mesh stays under the room-shell budget.
  */
@@ -264,15 +264,21 @@ describe('fixtures the lighting rig and the map depend on', () => {
     expect(hardware.min.z).toBeLessThan(brush.min.z); // the lever stands into the room
   });
 
-  it("puts the night-light's socket on the left wall at the emissive-nightlight brush", () => {
+  it('leaves the emissive-nightlight brush to the night-light prop and puts the switch by the door', () => {
     expect(nightLight).toBeDefined();
     const plug = brushOf('emissive-nightlight');
-    const socket = part(side, 'socket');
-    near(socket.min.x, -70, 'socket on the left wall face');
-    expect(socket.max.x).toBeLessThanOrEqual(-70 + 0.5);
-    near(center(socket, 'y'), center(plug, 'y'), 'socket height', 1);
-    near(center(socket, 'z'), center(plug, 'z'), 'socket along the wall', 1);
-    near(center(socket, 'z'), nightLight!.position.z, 'socket under the night-light', 1);
+    // P103's night_light.glb carries its own plate there: nothing of the shell but the wall
+    // slab may stand in front of the brush, or the two plates fight.
+    for (const [name, b] of Object.entries(side.parts)) {
+      if (name === 'wallLeft') continue;
+      const inFront = b.max.x > -70 + 0.05 && b.min.x < plug.max.x;
+      const overlapsYZ =
+        b.max.y > plug.min.y &&
+        b.min.y < plug.max.y &&
+        b.max.z > plug.min.z &&
+        b.min.z < plug.max.z;
+      expect(inFront && overlapsYZ, `${name} stands at the night-light brush`).toBe(false);
+    }
     near(part(side, 'switch').min.z, 60, 'switch on the front wall', 1);
   });
 });

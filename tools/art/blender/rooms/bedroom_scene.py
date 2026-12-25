@@ -126,8 +126,9 @@ PROPS = {
     "floor_book": (("paper-book",), lambda b: not _shelf_book(b)),
 }
 #: Pseudo-props another prop's GLB models (P102: the bed carries the dust bunnies, the bookshelf
-#: the book on the floor): no stand-in once that GLB exists.
-FOLDED_INTO = {"dust_bunnies": "bed", "floor_book": "bookshelf"}
+#: the book on the floor; P103: the desk the moving box, the chair the backpack): no stand-in
+#: once that GLB exists.
+FOLDED_INTO = {"dust_bunnies": "bed", "floor_book": "bookshelf", "moving_box": "desk", "backpack": "chair"}
 #: Stand-in materials for the two ``jumpPads`` (no brush, no material): the foam block pile
 #: by the desk and the whoopee cushion by the bed, in MapDef order (pads.py replaces both).
 PAD_MATERIALS = ("foam-block", "rubber-cushion")
