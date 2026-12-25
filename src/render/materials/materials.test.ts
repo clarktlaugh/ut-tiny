@@ -13,6 +13,7 @@ import {
   type Texture,
 } from 'three';
 import { MATERIAL_FAMILIES } from '../art/manifest';
+import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
 import { placeholderColor } from '../scene/materials';
 import { ArtMaterialLibrary, materialKey, parseMaterialKey } from './artMaterialLibrary';
 import { applyDecalTexture, createDecalMaterial, isDecalMaterial } from './decalMaterial';
@@ -107,17 +108,7 @@ describe('material definitions', () => {
   it('has a physics row for every family in the contract, and a shared set for all but decal', () => {
     // M6 families (P95) whose CC0 set has not landed yet: each map's textures packet
     // (P101, P109, P118, P126, P134, P142, P150) adds the set and removes the family here.
-    const awaitingSet = new Set([
-      'carpet',
-      'leather',
-      'foam',
-      'felt',
-      'stone',
-      'laminate',
-      'emissive',
-      'mirror',
-      'food',
-    ]);
+    const awaitingSet = new Set(['leather', 'felt', 'stone', 'mirror', 'food']);
     for (const family of MATERIAL_FAMILIES) {
       expect(FAMILY_PHYSICS[family], family).toBeDefined();
       if (family === 'decal') {
@@ -250,6 +241,36 @@ describe('material definitions', () => {
     expect(resolveMaterialDef('water-tub').opacity).toBeLessThan(1);
     expect(resolveMaterialDef('glass-bulb').opacity).toBe(1);
     expect(resolveMaterialDef('wood-shelf').opacity).toBe(1);
+  });
+});
+
+describe("Kid's Bedroom materials (P101)", () => {
+  const ids = [...new Set(KIDS_BEDROOM.brushes.map((b) => b.material).filter(Boolean))] as string[];
+
+  it('resolves every id the map names to a shared set and a detail pair', () => {
+    expect(ids.length).toBeGreaterThan(30);
+    for (const id of ids) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).not.toBeNull();
+      expect(INDEX.sets[def.set as string], id).toBeDefined();
+      expect(def.detailSet, id).not.toBeNull();
+      expect(def.tiling, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('draws the new families from their own scans', () => {
+    expect(resolveMaterialDef('carpet-floor', { index: INDEX }).set).toBe('carpet-012');
+    expect(resolveMaterialDef('foam-block', { index: INDEX }).set).toBe('styrofoam-004');
+    expect(resolveMaterialDef('laminate-desk', { index: INDEX }).set).toBe('wood-floor-064');
+    expect(resolveMaterialDef('emissive-screen', { index: INDEX }).set).toBe('emissive-panel');
+  });
+
+  it('recolors a dark scan with a gain that keeps the albedo under the clamp', () => {
+    for (const id of ['carpet-floor', 'carpet-rug', 'laminate-desk', 'laminate-shelf']) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.tintMode, id).toBe('recolor');
+      expect(def.tintGain, id).toBeGreaterThan(1);
+    }
   });
 });
 
