@@ -266,9 +266,19 @@ describe.each(MAPS_WITH_ART)('%s art bundle', (key, { map, manifest: MANIFEST_UR
       decals: { triangles: number; placed: unknown[] };
       scatter: { triangles: number; kinds: Record<string, unknown> };
     };
-    expect(glb.triangles + detail.decals.triangles + detail.scatter.triangles).toBe(
-      manifest.budget.triangles,
-    );
+    // P106: the mover parts (`movers.glb`, the train's cars and their livery) are a scene
+    // file of their own, counted whole.
+    const moversFile = manifest.scene.find((s) => s.file === 'movers.glb');
+    const movers = moversFile ? await readGlb(fileOf(moversFile.file)) : null;
+    const moverDraws = movers
+      ? movers.document
+          .getRoot()
+          .listNodes()
+          .reduce((n, node) => n + (node.getMesh()?.listPrimitives().length ?? 0), 0)
+      : 0;
+    expect(
+      glb.triangles + (movers?.triangles ?? 0) + detail.decals.triangles + detail.scatter.triangles,
+    ).toBe(manifest.budget.triangles);
     expect(glb.triangles).toBeGreaterThan(pins?.minSceneTriangles ?? 0);
     const root = glb.document.getRoot();
     let draws = 0;
@@ -299,9 +309,9 @@ describe.each(MAPS_WITH_ART)('%s art bundle', (key, { map, manifest: MANIFEST_UR
         }
       }
     }
-    expect(draws + detail.decals.placed.length + Object.keys(detail.scatter.kinds).length).toBe(
-      manifest.budget.drawCalls,
-    );
+    expect(
+      draws + moverDraws + detail.decals.placed.length + Object.keys(detail.scatter.kinds).length,
+    ).toBe(manifest.budget.drawCalls);
     expect(draws).toBe(glb.materials.length);
     // Inside the room: the pinned box, or the brushes' box with 10 m of slack for fixtures
     // in or just beyond the slabs; and spanning most of it.

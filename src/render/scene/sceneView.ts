@@ -19,7 +19,18 @@
  * a lightmap (P81's decals and scatter) is probe-lit detail. Any failure
  * keeps the grey box and logs one warning.
  */
-import { Color, Fog, PerspectiveCamera, Scene, ShaderChunk, Vector3 } from 'three';
+import {
+  Color,
+  Fog,
+  InstancedMesh,
+  type Mesh,
+  type Object3D,
+  PerspectiveCamera,
+  Quaternion,
+  Scene,
+  ShaderChunk,
+  Vector3,
+} from 'three';
 import type {
   EntityId,
   EntityState,
@@ -95,6 +106,29 @@ export interface ArtState {
   readonly materials: ArtMaterialLibrary;
   readonly probes: ProbeLighting;
   readonly exposure: number;
+  /**
+   * Mover art by `MapDef.movers` index (P106): the bundle's `mover`-tagged nodes, hung on
+   * the mover's view group in place of its placeholder brush.
+   */
+  readonly movers: ReadonlyMap<number, Object3D>;
+}
+
+/**
+ * Mover art in a bundle (P106, `tools/art/pack/pack-bundle.ts` `packMovers`): a top-level
+ * node whose glTF extras carry `mover` (its `MapDef.movers` index) is modelled in
+ * mover-local space round the brush centre; `replacesDetail` names the nodes of the static
+ * detail files (the livery decals at the rest pose) that it carries with it instead.
+ */
+/** Leave every mesh under `object` out of GTAO's normal pass (`ScaledGTAOPass`, P92). */
+function flagNoAO(object: Object3D): void {
+  object.traverse((o) => {
+    if ((o as Mesh).isMesh) o.userData.noAO = true;
+  });
+}
+
+function moverIndexOf(o: Object3D): number | null {
+  const i = (o.userData as { mover?: unknown }).mover;
+  return typeof i === 'number' && Number.isInteger(i) && i >= 0 ? i : null;
 }
 
 export class SceneView {
@@ -282,6 +316,11 @@ export class SceneView {
     if (!art) return;
     this.artState = null;
     for (const view of this.views.values()) art.probes.detach(view.object);
+    for (const part of art.movers.values()) {
+      const brush = part.parent?.getObjectByName('brush');
+      if (brush) brush.visible = true;
+      part.removeFromParent();
+    }
     art.probes.dispose();
     this.mapView.setArtVisible(false);
     for (const root of art.bundle.scenes) root.removeFromParent();
@@ -339,6 +378,10 @@ export class SceneView {
         if (!view) continue;
         this.views.set(entity.id, view);
         this.scene.add(view.object);
+        this.hangMoverArt(view.object, entity);
+        // Pickups hover and spin over the floor: their ambient occlusion is nil, so GTAO's
+        // normal pass leaves them out (P106; docs/DESIGN.md §12, the whole-frame budget).
+        if (entity.kind === 'pickup') flagNoAO(view.object);
         probes?.attach(view.object);
       }
       const from = this.snap.has(entity.id) ? undefined : this.prevById.get(entity.id);
@@ -389,9 +432,20 @@ export class SceneView {
       warn,
     });
     const probes = new ProbeLighting(bundle.probes, ShaderChunk);
+    // Mover art (P106): what the mover parts replace in the static detail files.
+    const replaced = new Set<string>();
+    for (const root of bundle.scenes) {
+      for (const child of root.children) {
+        if (moverIndexOf(child) === null) continue;
+        const names = (child.userData as { replacesDetail?: unknown }).replacesDetail;
+        if (Array.isArray(names)) for (const n of names) if (typeof n === 'string') replaced.add(n);
+      }
+    }
+    const movers = new Map<number, Object3D>();
     manifest.scene.forEach((file, i) => {
       const root = bundle.scenes[i]!;
       if (file.lightmap === undefined) {
+        for (const child of [...root.children]) if (replaced.has(child.name)) root.remove(child);
         // No baked lighting for this file (P81's decals and scatter): probe-lit detail.
         applyDetailScene(root, {
           materialFor: (slot) => materials.get(slot, 'probe'),
@@ -399,9 +453,22 @@ export class SceneView {
           envMap: bundle.envMap,
           chunks: ShaderChunk,
         });
+        // Mover parts ride their mover's view, so they stay out of the merge.
+        for (const child of [...root.children]) {
+          const index = moverIndexOf(child);
+          if (index === null || index >= (this.map.movers?.length ?? 0)) continue;
+          root.remove(child);
+          // Small and moving: no ambient occlusion from them (P106, the whole-frame budget).
+          flagNoAO(child);
+          movers.set(index, child);
+        }
         // One draw call per material (P92): the decal file has a mesh per placed decal.
         // The packer already writes `scene.glb` as one mesh per slot.
         mergeStaticMeshes(root);
+        // The instanced scatter (crumbs, bricks, fluff) is too small to occlude (P106).
+        root.traverse((o) => {
+          if (o instanceof InstancedMesh) o.userData.noAO = true;
+        });
       } else {
         applyArtScene(root, {
           materialFor: (slot) => materials.get(slot),
@@ -421,12 +488,43 @@ export class SceneView {
       ...(options.bulbLumens !== undefined ? { bulbLumens: options.bulbLumens } : {}),
     });
     this.scene.add(probes.probe);
+    this.artState = { bundle, materials, probes, exposure: manifest.exposure, movers };
     for (const view of this.views.values()) {
+      if (view.kind === 'mover') this.hangMoverArt(view.object, null);
       probes.attach(view.object);
       probes.update(view.object);
     }
-    this.artState = { bundle, materials, probes, exposure: manifest.exposure };
     this.setArtLook(manifest.exposure);
+  }
+
+  /**
+   * Hang a mover's art part on its view group and hide the placeholder brush (P106). The
+   * part is modelled in world axes at the rest pose; the group turns with the mover from
+   * the brush's own yaw, so the part takes that yaw back out. `entity` is null for a view
+   * that already exists, whose placement index is in its name (`mover:<id>:<index>`).
+   */
+  private hangMoverArt(object: Object3D, entity: Readonly<EntityState> | null): void {
+    const movers = this.artState?.movers;
+    if (!movers || movers.size === 0) return;
+    let index: number;
+    if (entity) {
+      if (entity.kind !== 'mover') return;
+      index = entity.placementIndex;
+    } else {
+      const m = /^mover:\d+:(\d+)$/.exec(object.name);
+      if (!m) return;
+      index = Number(m[1]);
+    }
+    const part = movers.get(index);
+    const def = this.map.movers?.[index];
+    if (!part || !def) return;
+    part.quaternion.copy(
+      new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), def.brush.yaw ?? 0).invert(),
+    );
+    part.position.set(0, 0, 0);
+    object.add(part);
+    const brush = object.getObjectByName('brush');
+    if (brush) brush.visible = false;
   }
 
   /**
