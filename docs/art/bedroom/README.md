@@ -8,15 +8,15 @@ and the art tour (P107). Props that have not merged are brush stand-ins (listed 
 
 | Still | Camera | Samples | Seconds |
 | ----- | ------ | ------: | ------: |
-| ![overview](overview.jpg) | `overview` | 128 | 96 |
-| ![bed](bed.jpg) | `bed` | 128 | 92 |
-| ![chest](chest.jpg) | `chest` | 128 | 86 |
-| ![bookshelf](bookshelf.jpg) | `bookshelf` | 128 | 95 |
-| ![desk](desk.jpg) | `desk` | 128 | 102 |
-| ![train](train.jpg) | `train` | 128 | 92 |
-| ![nightlight](nightlight.jpg) | `nightlight` (extra view) | 128 | 92 |
-| ![underbed](underbed.jpg) | `underbed` (extra view) | 128 | 82 |
-| ![bars](bars.jpg) | `bars` (extra view) | 128 | 90 |
+| ![overview](overview.jpg) | `overview` | 128 | 107 |
+| ![bed](bed.jpg) | `bed` | 128 | 103 |
+| ![chest](chest.jpg) | `chest` | 128 | 97 |
+| ![bookshelf](bookshelf.jpg) | `bookshelf` | 128 | 106 |
+| ![desk](desk.jpg) | `desk` | 128 | 108 |
+| ![train](train.jpg) | `train` | 128 | 95 |
+| ![nightlight](nightlight.jpg) | `nightlight` (extra view) | 128 | 97 |
+| ![underbed](underbed.jpg) | `underbed` (extra view) | 128 | 89 |
+| ![bars](bars.jpg) | `bars` (extra view) | 128 | 96 |
 
 The three extra views are not `MapDef.cameras`: they frame what the design's light list
 asks for and the six cameras do not reach (the night-light's pool at the socket, the crawl
@@ -34,5 +34,5 @@ Lights (`lib/lighting.py` units):
 Sun footprint (game meters): the window's corner rays reach the floor at (x, z) (-26.0, -15.0), (-39.3, 35.0), (14.0, -15.0), (0.7, 35.0);
 on the bed plateau: (-32.0, 7.5).
 
-Loaded GLBs: `shell`. Brush stand-ins: `bed`, `toy_chest`, `bookshelf`, `desk`, `chair`, `train`, `pads`, `night_light`, `dust_bunnies`, `rug`, `moving_box`, `backpack`, `floor_book`. Uncovered brushes drawn as boxes:
+Loaded GLBs: `shell`, `bed`, `toy_chest`, `bookshelf`. Brush stand-ins: `desk`, `chair`, `train`, `pads`, `night_light`, `rug`, `moving_box`, `backpack`. Uncovered brushes drawn as boxes:
 0; jump pads as boxes: 2; train cars at their phase: 3.
