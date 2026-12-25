@@ -467,6 +467,17 @@ const PROCEDURAL: ProceduralSet[] = [
     metalness: 0,
     detailPattern: 'ripple',
   },
+  // P101: a lit panel (laptop screen, night-light) has no photo worth scanning. The
+  // albedo is a neutral light grey; each emissive-* row tints it and wires the glow.
+  {
+    id: 'emissive-panel',
+    families: ['emissive'],
+    tileMeters: 0.5,
+    albedo: [0.85, 0.87, 0.9],
+    roughness: 0.12,
+    metalness: 0,
+    detailPattern: 'smudge',
+  },
 ];
 
 async function main(): Promise<void> {

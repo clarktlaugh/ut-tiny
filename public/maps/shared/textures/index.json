@@ -271,6 +271,51 @@
       },
       "bytes": 153200
     },
+    "carpet-012": {
+      "source": "ambientcg",
+      "sourceId": "Carpet012",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Carpet012",
+      "tileMeters": 0.5,
+      "size": 1024,
+      "families": ["carpet"],
+      "files": {
+        "albedo": "carpet-012/albedo.ktx2",
+        "normal": "carpet-012/normal.ktx2",
+        "orm": "carpet-012/orm.ktx2"
+      },
+      "bytes": 705960
+    },
+    "styrofoam-004": {
+      "source": "ambientcg",
+      "sourceId": "Styrofoam004",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Styrofoam004",
+      "tileMeters": 0.2,
+      "size": 512,
+      "families": ["foam"],
+      "files": {
+        "albedo": "styrofoam-004/albedo.ktx2",
+        "normal": "styrofoam-004/normal.ktx2",
+        "orm": "styrofoam-004/orm.ktx2"
+      },
+      "bytes": 132116
+    },
+    "wood-floor-064": {
+      "source": "ambientcg",
+      "sourceId": "WoodFloor064",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=WoodFloor064",
+      "tileMeters": 0.6,
+      "size": 1024,
+      "families": ["laminate"],
+      "files": {
+        "albedo": "wood-floor-064/albedo.ktx2",
+        "normal": "wood-floor-064/normal.ktx2",
+        "orm": "wood-floor-064/orm.ktx2"
+      },
+      "bytes": 255232
+    },
     "glass-clear": {
       "source": "procedural",
       "license": "CC0",
@@ -298,6 +343,20 @@
         "orm": "water-ripple/orm.ktx2"
       },
       "bytes": 16680
+    },
+    "emissive-panel": {
+      "source": "procedural",
+      "license": "CC0",
+      "url": "tools/art/textures/pack.ts",
+      "tileMeters": 0.5,
+      "size": 256,
+      "families": ["emissive"],
+      "files": {
+        "albedo": "emissive-panel/albedo.ktx2",
+        "normal": "emissive-panel/normal.ktx2",
+        "orm": "emissive-panel/orm.ktx2"
+      },
+      "bytes": 6616
     }
   },
   "families": {
@@ -318,8 +377,12 @@
     "rubber": "rubber-004",
     "porcelain": "porcelain-001",
     "paper": "paper-001",
+    "carpet": "carpet-012",
+    "foam": "styrofoam-004",
+    "laminate": "wood-floor-064",
     "glass": "glass-clear",
-    "water": "water-ripple"
+    "water": "water-ripple",
+    "emissive": "emissive-panel"
   },
   "detail": {
     "floor": {
@@ -394,6 +457,18 @@
       "normal": "detail/paper-normal.ktx2",
       "rough": "detail/paper-rough.ktx2"
     },
+    "carpet": {
+      "normal": "detail/carpet-normal.ktx2",
+      "rough": "detail/carpet-rough.ktx2"
+    },
+    "foam": {
+      "normal": "detail/foam-normal.ktx2",
+      "rough": "detail/foam-rough.ktx2"
+    },
+    "laminate": {
+      "normal": "detail/laminate-normal.ktx2",
+      "rough": "detail/laminate-rough.ktx2"
+    },
     "glass": {
       "normal": "detail/glass-normal.ktx2",
       "rough": "detail/glass-rough.ktx2"
@@ -401,7 +476,11 @@
     "water": {
       "normal": "detail/water-normal.ktx2",
       "rough": "detail/water-rough.ktx2"
+    },
+    "emissive": {
+      "normal": "detail/emissive-normal.ktx2",
+      "rough": "detail/emissive-rough.ktx2"
     }
   },
-  "detailBytes": 2046007
+  "detailBytes": 2420390
 }

@@ -1,15 +1,15 @@
 /**
  * Browser side of the prop preview (see preview.html and preview.ts): loads
- * every prop GLB its map lists in `PREVIEWS`, places it at the sidecar `placement`,
- * draws the rest of the grey box around it (the brushes the props replace are
- * hidden, as the art loader will do), frames a `MapDef` camera and reports what
- * loaded on `window.__props` before setting `data-ready`.
+ * every prop GLB the map lists in `HIDES`, places it at the sidecar `placement`,
+ * draws the rest of the map's grey box around it (the brushes the props replace
+ * are hidden, as the art loader will do), frames a `MapDef` camera and reports
+ * what loaded on `window.__props` before setting `data-ready`.
  *
- * The map is `?map=<dir>`, or a camera named `<dir>-<camera>` (so
- * `preview.ts --camera bedroom-desk` writes `three-bedroom-desk.jpg`), else the
- * laundry room. A prop whose sidecar has a `movers` table (the bedroom train)
- * gets each named node moved from its rest pose to its mover's pose at tick 0,
- * as the renderer will parent them to `MoverState`.
+ * `?camera=<name>` is a laundry camera; `?camera=<dir>.<name>` picks the map by
+ * its art directory (P102: `node tools/art/blender/preview.ts --camera bedroom.bed`).
+ * A prop whose sidecar has a `movers` table (the bedroom train, P103) gets each
+ * named node moved from its rest pose to its mover's pose at tick 0, as the
+ * renderer will parent them to `MoverState`.
  */
 import {
   AmbientLight,
@@ -25,62 +25,71 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
-import { KIDS_BEDROOM } from '../../../src/maps/kids-bedroom';
-import { LAUNDRY_ROOM } from '../../../src/maps/laundry-room';
+import { mapByKey, mapEntry } from '../../../src/maps';
 import { brushGeometry } from '../../../src/render/scene/brushGeometry';
 import { applyPoseToCamera } from '../../../src/render/scene/debugCamera';
 import { placeholderColor } from '../../../src/render/scene/materials';
 import { MoverSystem } from '../../../src/sim/movers';
-import type { MapDef, Vec3 } from '../../../src/sim/types';
+import type { Vec3 } from '../../../src/sim/types';
 
-/** Brush materials each laundry prop replaces (hidden once its GLB is up); the keys are the props loaded. */
-const LAUNDRY_HIDES: Record<string, string[]> = {
-  washer: ['enamel-washer', 'enamel-lid'],
-  dryer: ['enamel-dryer', 'enamel-door'],
-  shelf: ['wood-shelf', 'plastic-detergent', 'cardboard-sheets', 'plastic-bleach', 'metal-bracket'],
-  table: ['wood-table', 'metal-leg'],
-  basket: ['fabric-basket'],
-  ironing_board: ['fabric-ironing-board', 'metal-iron'],
-  sink: ['porcelain-sink', 'porcelain-rim', 'chrome-faucet', 'metal-pipe'],
-  hose: ['metal-hose', 'metal-vent'],
-  clothesline: ['rubber-clothesline', 'fabric-shirt', 'fabric-sock', 'fabric-towel'],
-  clothes_pile: ['fabric-clothes'],
-  floor_fixtures: ['steel-drain', 'wood-door'],
-};
-/** Kid's Bedroom props (P102, P103); the train's cars are movers, drawn by the GLB alone. */
-const BEDROOM_HIDES: Record<string, string[]> = {
-  desk: [
-    'laminate-desk',
-    'plastic-laptop',
-    'emissive-screen',
-    'plastic-cup',
-    'metal-lampbase',
-    'metal-lamp',
-    'cardboard-box',
-  ],
-  chair: ['plastic-chairbase', 'metal-column', 'fabric-seat', 'plastic-chair', 'fabric-backpack'],
-  train: ['wood-track'],
-  pads: ['foam-block'],
-  night_light: ['emissive-nightlight'],
-};
-
-interface MapPreview {
-  map: MapDef;
-  camera: string;
-  hides: Record<string, string[]>;
-  /** Brushes that keep a hidden material (shared with brushes no prop replaces yet). */
-  keep?: (b: { material: string; position: Vec3 }) => boolean;
+interface Hidden {
+  material: string;
+  position: Vec3;
 }
 
-const PREVIEWS: Record<string, MapPreview> = {
+/** Per map directory: the brush materials each prop replaces; the keys are the props loaded. */
+const HIDES: Record<string, Record<string, string[]>> = {
   laundry: {
-    map: LAUNDRY_ROOM,
-    camera: 'machines',
-    hides: LAUNDRY_HIDES,
-    // `metal-bracket` is also the right-wall catch ledges (P51), which no prop replaces yet.
-    keep: (b) => b.material === 'metal-bracket' && Math.abs(b.position.x) > 21,
+    washer: ['enamel-washer', 'enamel-lid'],
+    dryer: ['enamel-dryer', 'enamel-door'],
+    shelf: [
+      'wood-shelf',
+      'plastic-detergent',
+      'cardboard-sheets',
+      'plastic-bleach',
+      'metal-bracket',
+    ],
+    table: ['wood-table', 'metal-leg'],
+    basket: ['fabric-basket'],
+    ironing_board: ['fabric-ironing-board', 'metal-iron'],
+    sink: ['porcelain-sink', 'porcelain-rim', 'chrome-faucet', 'metal-pipe'],
+    hose: ['metal-hose', 'metal-vent'],
+    clothesline: ['rubber-clothesline', 'fabric-shirt', 'fabric-sock', 'fabric-towel'],
+    clothes_pile: ['fabric-clothes'],
+    floor_fixtures: ['steel-drain', 'wood-door'],
   },
-  bedroom: { map: KIDS_BEDROOM, camera: 'desk', hides: BEDROOM_HIDES },
+  bedroom: {
+    bed: [
+      'fabric-mattress',
+      'wood-bedleg',
+      'wood-headboard',
+      'fabric-duvet',
+      'fabric-pillow',
+      'fabric-dustbunny',
+    ],
+    toy_chest: ['wood-chest', 'wood-tray', 'wood-block', 'plastic-block'],
+    bookshelf: ['laminate-shelf', 'paper-book', 'plastic-block', 'metal-trophy'],
+    // P103; the train's cars are movers, drawn by the GLB alone.
+    desk: [
+      'laminate-desk',
+      'plastic-laptop',
+      'emissive-screen',
+      'plastic-cup',
+      'metal-lampbase',
+      'metal-lamp',
+      'cardboard-box',
+    ],
+    chair: ['plastic-chairbase', 'metal-column', 'fabric-seat', 'plastic-chair', 'fabric-backpack'],
+    train: ['wood-track'],
+    pads: ['foam-block'],
+    night_light: ['emissive-nightlight'],
+  },
+};
+
+/** Brushes a shared material leaves in place (no prop replaces them yet), per map directory. */
+const KEEP: Record<string, (b: Hidden) => boolean> = {
+  /** `metal-bracket` is also the right-wall catch ledges (P51). */
+  laundry: (b) => b.material === 'metal-bracket' && Math.abs(b.position.x) > 21,
 };
 
 interface PropReport {
@@ -97,23 +106,19 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
-let dir = params.get('map') ?? 'laundry';
-let cameraName = params.get('camera');
-const prefixed = cameraName?.match(/^([a-z]+)-(.+)$/);
-if (!params.get('map') && prefixed && PREVIEWS[prefixed[1]!]) {
-  dir = prefixed[1]!;
-  cameraName = prefixed[2]!;
-}
-const preview = PREVIEWS[dir];
-if (!preview) throw new Error(`no preview for map ${dir}`);
-const MAP = preview.map;
-cameraName ??= preview.camera;
-const camDef = MAP.cameras?.find((c) => c.name === cameraName);
-if (!camDef) throw new Error(`no camera ${cameraName} in ${MAP.name}`);
-const PROPS = Object.keys(preview.hides);
-const hidden = new Set(Object.values(preview.hides).flat());
-const isHidden = (b: { material: string; position: Vec3 }): boolean =>
-  hidden.has(b.material) && !preview.keep?.(b);
+const cameraParam = params.get('camera') ?? 'machines';
+const dot = cameraParam.indexOf('.');
+const dir = dot === -1 ? 'laundry' : cameraParam.slice(0, dot);
+const cameraName = dot === -1 ? cameraParam : cameraParam.slice(dot + 1);
+const entry = mapEntry(dir);
+const map = entry && mapByKey(entry.key);
+const mapHides = HIDES[dir];
+if (!map || !mapHides) throw new Error(`no map or props for ${dir}`);
+const PROPS = Object.keys(mapHides);
+const hidden = new Set(Object.values(mapHides).flat());
+const isHidden = (b: Hidden): boolean => hidden.has(b.material) && !KEEP[dir]?.(b);
+const camDef = map.cameras?.find((c) => c.name === cameraName);
+if (!camDef) throw new Error(`no camera ${cameraName} in ${map.name}`);
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1);
@@ -133,8 +138,8 @@ const fill = new DirectionalLight(0xdbe8ff, 0.8);
 fill.position.set(60, 40, -80);
 scene.add(fill);
 
-// Grey box without the replaced brushes, at placeholder colors, and without the ceiling.
-for (const brush of MAP.brushes) {
+// Grey box without the props' brushes, at placeholder colors, and without the ceiling.
+for (const brush of map.brushes) {
   if (isHidden(brush) || brush.material === 'ceiling-drywall') continue;
   const mesh = new Mesh(
     brushGeometry(brush),
@@ -148,7 +153,7 @@ for (const brush of MAP.brushes) {
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 
-const movers = new MoverSystem(MAP.movers ?? []);
+const movers = new MoverSystem(map.movers ?? []);
 
 async function loadProp(name: string): Promise<PropReport> {
   const side = (await (await fetch(`/maps/${dir}/props/${name}.bounds.json`)).json()) as {
