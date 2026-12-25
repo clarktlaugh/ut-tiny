@@ -36,6 +36,11 @@ export interface DecalSpec {
   roughness: number;
   svg: (wMm: number, hMm: number, px: { w: number; h: number }) => string;
   placements: Placement[];
+  /**
+   * Optional projection grid, cells across and up (P105). Default: about 6 cells per 10 cm.
+   * A decal over a fine relief (a row of rounded book spines) asks for more cells across.
+   */
+  grid?: [number, number];
 }
 
 /** A map's spec module: `tools/art/decals/<dir>.ts`. */

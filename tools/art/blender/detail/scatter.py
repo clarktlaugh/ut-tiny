@@ -16,6 +16,11 @@ skip the ``detail scatter`` collection); the shared mesh still carries a
 ``Lightmap`` UV set so every exported mesh has ``TEXCOORD_1``.
 
 Regions are in game meters (the MapDef's frame), the meshes in real meters.
+
+This module is also the laundry room's layout. Another map passes its own (P105:
+``detail/bedroom_scatter.py``) to ``plan`` and ``place``: any object with ``SEED``,
+``BUDGET``, ``KINDS``, ``REGIONS``, and optionally ``MARKER_CLEARANCE``, ``STILL_COLORS``
+and ``RAY_DISTANCE`` (real meters) in this module's shapes.
 """
 
 from __future__ import annotations
@@ -63,8 +68,8 @@ def _blob(name, col, subdiv, size, jitter, seed):
 STILL_COLORS = {"fabric-lint": 0xBDBFC6, "fabric-dust": 0x9A958C, "plastic-granule": 0xA9D6E8}
 
 
-def _still_color(material_id: str) -> None:
-    hexv = STILL_COLORS.get(material_id)
+def _still_color(material_id: str, colors: dict | None = None) -> None:
+    hexv = (STILL_COLORS if colors is None else colors).get(material_id)
     mat = bpy.data.materials.get(material_id)
     if hexv is None or mat is None or not mat.use_nodes:
         return
@@ -212,19 +217,31 @@ def _markers(mapdef) -> list[tuple[float, float, float]]:
 
 
 def _hit_ok(obj, allowed) -> bool:
+    """The hit object is one of ``allowed``; an entry ending in ``*`` is a name prefix (``rug:*``)."""
     name = obj.name.split(".")[0] if obj else ""
-    return any(name == a or name.startswith(a + ".") for a in allowed)
+    return any(name.startswith(a[:-1]) if a.endswith("*") else (name == a or name.startswith(a + "."))
+               for a in allowed)
 
 
-def plan(mapdef) -> list[dict]:
+def _layout(layout):
+    """The layout module or object (default: this module, the laundry room's)."""
+    import sys
+    return layout if layout is not None else sys.modules[__name__]
+
+
+def plan(mapdef, layout=None) -> list[dict]:
     """Every instance as ``{kind, location (real), yaw, scale}``; raycasts only, nothing is added."""
-    r = random.Random(SEED)
+    lay = _layout(layout)
+    kinds_def = lay.KINDS
+    clearance = getattr(lay, "MARKER_CLEARANCE", MARKER_CLEARANCE)
+    reach = getattr(lay, "RAY_DISTANCE", 0.08)
+    r = random.Random(lay.SEED)
     scene = bpy.context.scene
     depsgraph = bpy.context.evaluated_depsgraph_get()
     markers = _markers(mapdef)
     placed: list[dict] = []
-    for kind, count, sampler, ray_y, allowed, spacing in REGIONS:
-        floor_item = KINDS[kind][2]
+    for kind, count, sampler, ray_y, allowed, spacing in lay.REGIONS:
+        floor_item = kinds_def[kind][2]
         got, tries = 0, 0
         while got < count and tries < count * 60:
             tries += 1
@@ -232,37 +249,39 @@ def plan(mapdef) -> list[dict]:
             if xz is None:
                 continue
             gx, gz = xz
-            if floor_item and any(math.hypot(gx - mx, gz - mz) < MARKER_CLEARANCE and abs(my - ray_y) < 4
+            if floor_item and any(math.hypot(gx - mx, gz - mz) < clearance and abs(my - ray_y) < 4
                                   for mx, my, mz in markers):
                 continue
             if any(p["kind"] == kind and math.hypot(gx - p["game"][0], gz - p["game"][2]) < spacing for p in placed):
                 continue
             origin = units.blender_from_game((gx, ray_y, gz))
-            hit, loc, normal, _i, obj, _m = scene.ray_cast(depsgraph, origin, Vector((0, 0, -1)), distance=0.08)
+            hit, loc, normal, _i, obj, _m = scene.ray_cast(depsgraph, origin, Vector((0, 0, -1)), distance=reach)
             if not hit or not _hit_ok(obj, allowed) or normal.z < 0.95:
                 continue
-            lo, hi = KINDS[kind][1]
+            lo, hi = kinds_def[kind][1]
             placed.append({"kind": kind, "location": Vector(loc), "yaw": r.uniform(0, 2 * math.pi),
                            "scale": r.uniform(lo, hi), "game": tuple(units.game_from_blender(loc))})
             got += 1
         if got < count:
             print(f"scatter: {kind} placed {got}/{count} in its region after {tries} tries")
-    if len(placed) > BUDGET:
-        raise RuntimeError(f"scatter: {len(placed)} instances over the {BUDGET} budget")
+    if len(placed) > lay.BUDGET:
+        raise RuntimeError(f"scatter: {len(placed)} instances over the {lay.BUDGET} budget")
     return placed
 
 
-def place(mapdef, col=None) -> dict:
+def place(mapdef, col=None, layout=None) -> dict:
     """Plan, then add the instances to the scene. Returns ``{kind: {mesh, objects, empty}}``."""
+    lay = _layout(layout)
     col = col or mesh.collection("detail scatter")
-    instances = plan(mapdef)
+    instances = plan(mapdef, lay)
+    shadow_kinds = getattr(lay, "SHADOW_KINDS", ("sock", "clothespin"))
     kinds: dict[str, dict] = {}
-    for kind, (builder, _scale, _floor) in KINDS.items():
+    for kind, (builder, _scale, _floor) in lay.KINDS.items():
         items = [p for p in instances if p["kind"] == kind]
         if not items:
             continue
         template = builder(col)
-        _still_color(template.data.materials[0].name)
+        _still_color(template.data.materials[0].name, getattr(lay, "STILL_COLORS", STILL_COLORS))
         uv.ensure(template)
         root = bpy.data.objects.new(f"scatter:{kind}", None)
         root.empty_display_size = 0.02
@@ -278,7 +297,7 @@ def place(mapdef, col=None) -> dict:
             obj.location = p["location"]
             obj.rotation_euler = Euler((0, 0, p["yaw"]))
             obj.scale = (p["scale"],) * 3
-            obj.visible_shadow = kind in ("sock", "clothespin")  # specks cast nothing worth a shadow ray
+            obj.visible_shadow = kind in shadow_kinds  # specks cast nothing worth a shadow ray
             objs.append(obj)
         kinds[kind] = {"mesh": template.data, "objects": objs, "empty": root}
     total = sum(len(k["objects"]) for k in kinds.values())

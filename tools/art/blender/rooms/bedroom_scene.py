@@ -17,7 +17,13 @@ this script builds the whole room in one Blender scene, in real meters:
   as a 2200 K ``NIGHT_LIGHT_LUMENS`` point at the MapDef position, the laptop screen as a 6500 K
   point of ``LAPTOP_LUMENS``, a dusk-sky fill (an area light in the window) and a sky card
   behind the glass, the world near black; the grey box's ambient entry is not a light here;
-- cameras for the six ``MapDef.cameras`` (``--look EYE:TARGET`` adds one more).
+- cameras for the six ``MapDef.cameras`` (``--look EYE:TARGET`` adds one more);
+- the signature detail (P105, ``detail/``): the decals of ``public/maps/bedroom/decals/index.json``
+  (``tools/art/decals/bedroom.ts``: crayon drawings, stickers, chest wear, book spines, the
+  train's livery) projected onto the props, and the seeded, instanced scatter of
+  ``detail/bedroom_scatter.py`` (dust bunnies, fluff, crumbs, bricks, crayons), exported as
+  ``decals.glb``, ``scatter.glb`` and ``detail.json`` next to the index (``--no-detail`` skips
+  it, ``--no-detail-export`` keeps it in the scene only).
 
 Then it saves ``.cache/bedroom-scene.blend`` for the bake (P106), renders each camera to a
 linear EXR, picks one exposure for the map (the stops that put the pooled median of the room
@@ -47,6 +53,9 @@ import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 from lib import brushes, export, lighting, materials, mesh, prop, render, units  # noqa: E402
+
+import detail  # noqa: E402
+from detail import bedroom_scatter  # noqa: E402
 
 ROOT = export.ROOT
 MAP_DIR = Path("public/maps/bedroom")
@@ -161,6 +170,9 @@ def _args() -> argparse.Namespace:
     p.add_argument("--look", default=None, metavar="EYE:TARGET",
                    help="an extra camera `look` from game EYE to TARGET; write --look=-40,6,40:-70,12,30 (a leading minus)")
     p.add_argument("--look-name", default="look", help="name of the --look still (default look)")
+    p.add_argument("--no-detail", action="store_true", help="skip the decals and scatter (P105)")
+    p.add_argument("--no-detail-export", action="store_true",
+                   help="place the detail in the scene but do not rewrite decals.glb / scatter.glb")
     return p.parse_args(argv)
 
 
@@ -454,6 +466,27 @@ def sun_footprint(mapdef) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def mover_targets(props_dir: Path) -> dict:
+    """Decal target -> ``MapDef.movers`` index, from the train sidecar's ``movers`` table (P103)."""
+    side = props_dir / "train.bounds.json"
+    if not side.exists():
+        return {}
+    table = json.loads(side.read_text()).get("movers") or {}
+    return {f"train:{node}": int(info["index"]) for node, info in table.items()}
+
+
+def add_detail(args, mapdef) -> dict | None:
+    """P105's decals and scatter into the scene, and (unless told not to) their GLBs."""
+    if args.no_detail:
+        return None
+    made = detail.add(mapdef, map_dir="bedroom", layout=bedroom_scatter)
+    if not args.no_detail_export:
+        detail.export(made, map_dir="bedroom", map_name=mapdef.get("name", "kids-bedroom"),
+                      generator="rooms/bedroom_scene.py", movers=mover_targets(ROOT / args.props))
+    return {"decals": len(made["decals"]), "seconds": made["seconds"],
+            "scatter": {k: len(v["objects"]) for k, v in made["scatter"].items()}}
+
+
 def readme(stills_dir: Path, record: dict) -> None:
     """A Prettier-shaped index of the stills for the reviewer and the renderer packet."""
     lines = [
@@ -513,6 +546,7 @@ def main() -> None:
     assembly = assemble(args, mapdef)
     light_list = lights(mapdef)
     dress_for_cycles()
+    detail_record = add_detail(args, mapdef)
     cams = {c["name"]: render.camera_from_pose(c["pose"], name=f"cam:{c['name']}") for c in mapdef["cameras"]}
     for name, spec in EXTRA_LOOKS.items():
         cams[name] = render.camera_from_pose(look_pose(spec), name=f"cam:{name}")
@@ -529,7 +563,7 @@ def main() -> None:
 
     record = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "assembly": assembly,
               "assembleSeconds": round(assembled, 1), "lights": light_list, "sunFootprint": sun_footprint(mapdef),
-              "stills": {}}
+              "detail": detail_record, "stills": {}}
     if args.no_stills:
         (ROOT / RECORD).write_text(json.dumps(record, indent=2) + "\n")
         return

@@ -194,6 +194,7 @@ async function main(): Promise<void> {
       pixels: { w: d.pixels[0], h: d.pixels[1] },
       roughness: d.roughness,
       bytes: bytes[d.name],
+      ...(d.grid ? { grid: d.grid } : {}),
       placements: d.placements.map((p) => ({
         target: p.target,
         face: p.face,

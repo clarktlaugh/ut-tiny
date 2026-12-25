@@ -1,0 +1,397 @@
+{
+  "map": "kids-bedroom",
+  "generator": "tools/art/blender/detail (rooms/bedroom_scene.py)",
+  "decals": {
+    "file": "decals.glb",
+    "bytes": 127280,
+    "triangles": 9940,
+    "placed": [
+      {
+        "name": "crayon-house",
+        "material": "decal-crayon-house",
+        "target": "shell:wallBack",
+        "object": "decal:crayon-house:0",
+        "triangles": 912,
+        "center": {
+          "x": 17.5,
+          "y": 17.0,
+          "z": -59.975
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "crayon-scribble",
+        "material": "decal-crayon-scribble",
+        "target": "shell:wallFront",
+        "object": "decal:crayon-scribble:0",
+        "triangles": 816,
+        "center": {
+          "x": -32.0,
+          "y": 15.0,
+          "z": 59.982
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "crayon-scribble",
+        "material": "decal-crayon-scribble",
+        "target": "shell:wallRight",
+        "object": "decal:crayon-scribble:1",
+        "triangles": 520,
+        "center": {
+          "x": 69.981,
+          "y": 13.0,
+          "z": 30.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-star",
+        "material": "decal-sticker-star",
+        "target": "bed:headboard",
+        "object": "decal:sticker-star:0",
+        "triangles": 18,
+        "center": {
+          "x": -37.0,
+          "y": 30.0,
+          "z": -57.72
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-star",
+        "material": "decal-sticker-star",
+        "target": "bed:frame",
+        "object": "decal:sticker-star:1",
+        "triangles": 18,
+        "center": {
+          "x": -30.981,
+          "y": 10.6,
+          "z": -3.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-star",
+        "material": "decal-sticker-star",
+        "target": "desk:laptopBase",
+        "object": "decal:sticker-star:2",
+        "triangles": 8,
+        "center": {
+          "x": 49.6,
+          "y": 30.423,
+          "z": -43.4
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-rocket",
+        "material": "decal-sticker-rocket",
+        "target": "bed:frame",
+        "object": "decal:sticker-rocket:0",
+        "triangles": 18,
+        "center": {
+          "x": -30.981,
+          "y": 10.6,
+          "z": -21.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-rocket",
+        "material": "decal-sticker-rocket",
+        "target": "desk:laptopBase",
+        "object": "decal:sticker-rocket:1",
+        "triangles": 8,
+        "center": {
+          "x": 49.6,
+          "y": 30.423,
+          "z": -38.6
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-dino",
+        "material": "decal-sticker-dino",
+        "target": "bed:frame",
+        "object": "decal:sticker-dino:0",
+        "triangles": 18,
+        "center": {
+          "x": -38.0,
+          "y": 10.6,
+          "z": 16.02
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-dino",
+        "material": "decal-sticker-dino",
+        "target": "bed:headboard",
+        "object": "decal:sticker-dino:1",
+        "triangles": 18,
+        "center": {
+          "x": -66.0,
+          "y": 31.0,
+          "z": -57.72
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-planet",
+        "material": "decal-sticker-planet",
+        "target": "bed:frame",
+        "object": "decal:sticker-planet:0",
+        "triangles": 18,
+        "center": {
+          "x": -30.981,
+          "y": 10.6,
+          "z": 9.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "sticker-planet",
+        "material": "decal-sticker-planet",
+        "target": "bed:headboard",
+        "object": "decal:sticker-planet:1",
+        "triangles": 8,
+        "center": {
+          "x": -34.0,
+          "y": 33.4,
+          "z": -57.702
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-chest-edge",
+        "material": "decal-wear-chest-edge",
+        "target": "toy_chest:front",
+        "object": "decal:wear-chest-edge:0",
+        "triangles": 96,
+        "center": {
+          "x": -15.0,
+          "y": 19.15,
+          "z": -44.101
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-chest-edge",
+        "material": "decal-wear-chest-edge",
+        "target": "toy_chest:front",
+        "object": "decal:wear-chest-edge:1",
+        "triangles": 92,
+        "center": {
+          "x": -15.0,
+          "y": 20.019,
+          "z": -45.25
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-chest-edge",
+        "material": "decal-wear-chest-edge",
+        "target": "toy_chest:wallL",
+        "object": "decal:wear-chest-edge:2",
+        "triangles": 88,
+        "center": {
+          "x": -29.74,
+          "y": 20.02,
+          "z": -52.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-chest-edge",
+        "material": "decal-wear-chest-edge",
+        "target": "toy_chest:wallR",
+        "object": "decal:wear-chest-edge:3",
+        "triangles": 68,
+        "center": {
+          "x": -0.26,
+          "y": 20.02,
+          "z": -51.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "print-toys",
+        "material": "decal-print-toys",
+        "target": "toy_chest:lid",
+        "object": "decal:print-toys:0",
+        "triangles": 252,
+        "center": {
+          "x": -15.0,
+          "y": 29.5,
+          "z": -59.3
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "label-spines-a",
+        "material": "decal-label-spines-a",
+        "target": "bookshelf:books",
+        "object": "decal:label-spines-a:0",
+        "triangles": 2880,
+        "center": {
+          "x": 38.0,
+          "y": 29.0,
+          "z": -48.006
+        },
+        "missedRays": 527
+      },
+      {
+        "name": "label-spines-b",
+        "material": "decal-label-spines-b",
+        "target": "bookshelf:books",
+        "object": "decal:label-spines-b:0",
+        "triangles": 3600,
+        "center": {
+          "x": 54.5,
+          "y": 29.0,
+          "z": -48.005
+        },
+        "missedRays": 647
+      },
+      {
+        "name": "print-train-engine",
+        "material": "decal-print-train-engine",
+        "target": "train:trainEngine",
+        "object": "decal:print-train-engine:0",
+        "triangles": 10,
+        "center": {
+          "x": -15.05,
+          "y": 1.43,
+          "z": -30.306
+        },
+        "missedRays": 0,
+        "mover": 0
+      },
+      {
+        "name": "print-train-engine",
+        "material": "decal-print-train-engine",
+        "target": "train:trainEngine",
+        "object": "decal:print-train-engine:1",
+        "triangles": 10,
+        "center": {
+          "x": -15.05,
+          "y": 1.43,
+          "z": -33.694
+        },
+        "missedRays": 0,
+        "mover": 0
+      },
+      {
+        "name": "print-train-boxcar",
+        "material": "decal-print-train-boxcar",
+        "target": "train:trainCar1",
+        "object": "decal:print-train-boxcar:0",
+        "triangles": 216,
+        "center": {
+          "x": -16.0,
+          "y": 1.32,
+          "z": -30.289
+        },
+        "missedRays": 0,
+        "mover": 1
+      },
+      {
+        "name": "print-train-boxcar",
+        "material": "decal-print-train-boxcar",
+        "target": "train:trainCar1",
+        "object": "decal:print-train-boxcar:1",
+        "triangles": 216,
+        "center": {
+          "x": -16.0,
+          "y": 1.32,
+          "z": -33.711
+        },
+        "missedRays": 0,
+        "mover": 1
+      },
+      {
+        "name": "print-train-flatcar",
+        "material": "decal-print-train-flatcar",
+        "target": "train:trainCar2",
+        "object": "decal:print-train-flatcar:0",
+        "triangles": 16,
+        "center": {
+          "x": -16.0,
+          "y": 1.03,
+          "z": -30.241
+        },
+        "missedRays": 0,
+        "mover": 2
+      },
+      {
+        "name": "print-train-flatcar",
+        "material": "decal-print-train-flatcar",
+        "target": "train:trainCar2",
+        "object": "decal:print-train-flatcar:1",
+        "triangles": 16,
+        "center": {
+          "x": -16.0,
+          "y": 1.03,
+          "z": -33.759
+        },
+        "missedRays": 0,
+        "mover": 2
+      }
+    ]
+  },
+  "scatter": {
+    "file": "scatter.glb",
+    "bytes": 80212,
+    "seed": 105,
+    "budget": 400,
+    "instances": 243,
+    "triangles": 45388,
+    "kinds": {
+      "dustbunny": {
+        "count": 34,
+        "material": "fabric-dustbunny",
+        "triangles": 320
+      },
+      "fluff": {
+        "count": 66,
+        "material": "fabric-dust",
+        "triangles": 320
+      },
+      "crumb": {
+        "count": 94,
+        "material": "food-crumb",
+        "triangles": 20
+      },
+      "brickRed": {
+        "count": 13,
+        "material": "plastic-block",
+        "triangles": 332
+      },
+      "brickYellow": {
+        "count": 11,
+        "material": "plastic-train",
+        "triangles": 332
+      },
+      "brickBlue": {
+        "count": 15,
+        "material": "plastic-chair",
+        "triangles": 188
+      },
+      "crayonRed": {
+        "count": 3,
+        "material": "plastic-block",
+        "triangles": 72
+      },
+      "crayonBlue": {
+        "count": 4,
+        "material": "plastic-chair",
+        "triangles": 72
+      },
+      "crayonGreen": {
+        "count": 3,
+        "material": "plastic-cup",
+        "triangles": 72
+      }
+    }
+  }
+}
