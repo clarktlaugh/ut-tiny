@@ -40,6 +40,24 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'kitchen-layout',
+    title: 'Kitchen layout',
+    map: 'kitchen',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P108',
+    updated: '2026-12-25',
+    whatToCheck:
+      'The grey-box Kitchen: the room read at 4.5 cm tall, every route from the Go-to sheet, the timed toaster and burners, the steam lift, the pads and hazards, and bots roaming the layout.',
+    checklist: [
+      'Scale: the room reads as a kitchen seen by someone 4.5 cm tall: the counter run with the sink, the drying rack, the knife across the basin, the stove with the pot, the fridge with its door ajar, the table and chairs.',
+      'Routes from the Go-to sheet (G) by touch: the dish towel and the broom up to the counter, the flour and the sponge pads, the rack to the window sill, the knife bridge, the lid into the pot and the steam out of it, the toaster onto the hood, the double jump to the Redeemer, the magnets down, the egg tray into the fridge, the fallen chair to the table.',
+      'Timing: the toaster pops every 6 s (watch the slice) and only then throws you; the two back burners take turns burning (20/s); the disposal hole in the sink kills; the juice spill slides; a plain drop off the counter is lethal, every ledge has a safe way down.',
+      'Bots (B): one to three bots roam, take pickups on every level, use the pads, the ramps, the stairs and the drops, and fight; markers by kind show the pads, volumes and links.',
+      'Frame rate on the phone with the Perf overlay; Tuning (T) changes the movement numbers and Copy feedback includes them.',
+    ],
+  },
+  {
     slug: 'bedroom-layout',
     title: "Kid's Bedroom layout",
     map: 'kids-bedroom',
