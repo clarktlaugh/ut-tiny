@@ -1,0 +1,498 @@
+{
+  "version": 1,
+  "map": "kids-bedroom",
+  "generator": "tools/art/decals/build.ts",
+  "font": "'DejaVu Sans', 'Inter', 'FreeSans', sans-serif",
+  "note": "Sizes are real meters; placement `at` is game meters (MapDef frame). Material slots are `decal-<name>`, alpha-blended with a polygon offset.",
+  "decals": [
+    {
+      "name": "crayon-house",
+      "material": "decal-crayon-house",
+      "file": "crayon-house.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.5,
+        "h": 0.32
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 512
+      },
+      "roughness": 0.55,
+      "bytes": 93330,
+      "placements": [
+        {
+          "target": "shell:wallBack",
+          "face": "+z",
+          "at": {
+            "x": 17.5,
+            "y": 17,
+            "z": -59.94
+          },
+          "rotate": -1.5
+        }
+      ]
+    },
+    {
+      "name": "crayon-scribble",
+      "material": "decal-crayon-scribble",
+      "file": "crayon-scribble.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.45,
+        "h": 0.28
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 512
+      },
+      "roughness": 0.55,
+      "bytes": 85095,
+      "placements": [
+        {
+          "target": "shell:wallFront",
+          "face": "-z",
+          "at": {
+            "x": -32,
+            "y": 15,
+            "z": 59.94
+          },
+          "rotate": 2
+        },
+        {
+          "target": "shell:wallRight",
+          "face": "-x",
+          "at": {
+            "x": 69.94,
+            "y": 13,
+            "z": 30
+          },
+          "rotate": -3,
+          "scale": 0.75
+        }
+      ]
+    },
+    {
+      "name": "sticker-star",
+      "material": "decal-sticker-star",
+      "file": "sticker-star.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.05,
+        "h": 0.05
+      },
+      "pixels": {
+        "w": 512,
+        "h": 512
+      },
+      "roughness": 0.35,
+      "bytes": 27674,
+      "placements": [
+        {
+          "target": "bed:headboard",
+          "face": "+z",
+          "at": {
+            "x": -37,
+            "y": 30,
+            "z": -57.5
+          },
+          "rotate": 8
+        },
+        {
+          "target": "bed:frame",
+          "face": "+x",
+          "at": {
+            "x": -31,
+            "y": 10.6,
+            "z": -3
+          },
+          "rotate": -12,
+          "scale": 0.85
+        },
+        {
+          "target": "desk:laptopBase",
+          "face": "+y",
+          "at": {
+            "x": 49.6,
+            "y": 30.41,
+            "z": -43.4
+          },
+          "rotate": -80,
+          "scale": 0.6
+        }
+      ]
+    },
+    {
+      "name": "sticker-rocket",
+      "material": "decal-sticker-rocket",
+      "file": "sticker-rocket.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.05,
+        "h": 0.05
+      },
+      "pixels": {
+        "w": 512,
+        "h": 512
+      },
+      "roughness": 0.35,
+      "bytes": 24869,
+      "placements": [
+        {
+          "target": "bed:frame",
+          "face": "+x",
+          "at": {
+            "x": -31,
+            "y": 10.6,
+            "z": -21
+          },
+          "rotate": 6,
+          "scale": 0.9
+        },
+        {
+          "target": "desk:laptopBase",
+          "face": "+y",
+          "at": {
+            "x": 49.6,
+            "y": 30.41,
+            "z": -38.6
+          },
+          "rotate": -100,
+          "scale": 0.62
+        }
+      ]
+    },
+    {
+      "name": "sticker-dino",
+      "material": "decal-sticker-dino",
+      "file": "sticker-dino.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.05,
+        "h": 0.05
+      },
+      "pixels": {
+        "w": 512,
+        "h": 512
+      },
+      "roughness": 0.35,
+      "bytes": 21140,
+      "placements": [
+        {
+          "target": "bed:frame",
+          "face": "+z",
+          "at": {
+            "x": -38,
+            "y": 10.6,
+            "z": 16
+          },
+          "rotate": -4,
+          "scale": 0.9
+        },
+        {
+          "target": "bed:headboard",
+          "face": "+z",
+          "at": {
+            "x": -66,
+            "y": 31,
+            "z": -57.5
+          },
+          "rotate": -10
+        }
+      ]
+    },
+    {
+      "name": "sticker-planet",
+      "material": "decal-sticker-planet",
+      "file": "sticker-planet.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.05,
+        "h": 0.05
+      },
+      "pixels": {
+        "w": 512,
+        "h": 512
+      },
+      "roughness": 0.35,
+      "bytes": 23544,
+      "placements": [
+        {
+          "target": "bed:frame",
+          "face": "+x",
+          "at": {
+            "x": -31,
+            "y": 10.6,
+            "z": 9
+          },
+          "rotate": 15,
+          "scale": 0.85
+        },
+        {
+          "target": "bed:headboard",
+          "face": "+z",
+          "at": {
+            "x": -34,
+            "y": 33.4,
+            "z": -57.5
+          },
+          "rotate": -20,
+          "scale": 0.7
+        }
+      ]
+    },
+    {
+      "name": "wear-chest-edge",
+      "material": "decal-wear-chest-edge",
+      "file": "wear-chest-edge.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.4,
+        "h": 0.04
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 128
+      },
+      "roughness": 0.6,
+      "bytes": 54106,
+      "placements": [
+        {
+          "target": "toy_chest:front",
+          "face": "+z",
+          "at": {
+            "x": -15,
+            "y": 19.15,
+            "z": -44.03
+          }
+        },
+        {
+          "target": "toy_chest:front",
+          "face": "+y",
+          "at": {
+            "x": -15,
+            "y": 20,
+            "z": -45.25
+          },
+          "rotate": 180,
+          "scale": 0.95
+        },
+        {
+          "target": "toy_chest:wallL",
+          "face": "+y",
+          "at": {
+            "x": -29.74,
+            "y": 20,
+            "z": -52
+          },
+          "rotate": 90,
+          "scale": 0.9
+        },
+        {
+          "target": "toy_chest:wallR",
+          "face": "+y",
+          "at": {
+            "x": -0.26,
+            "y": 20,
+            "z": -51
+          },
+          "rotate": -90,
+          "scale": 0.7
+        }
+      ]
+    },
+    {
+      "name": "print-toys",
+      "material": "decal-print-toys",
+      "file": "print-toys.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.3,
+        "h": 0.12
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 512
+      },
+      "roughness": 0.5,
+      "bytes": 62677,
+      "placements": [
+        {
+          "target": "toy_chest:lid",
+          "face": "+z",
+          "at": {
+            "x": -15,
+            "y": 29.5,
+            "z": -58.75
+          }
+        }
+      ]
+    },
+    {
+      "name": "label-spines-a",
+      "material": "decal-label-spines-a",
+      "file": "label-spines-a.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.3,
+        "h": 0.25
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.6,
+      "bytes": 124416,
+      "grid": [240, 6],
+      "placements": [
+        {
+          "target": "bookshelf:books",
+          "face": "+z",
+          "at": {
+            "x": 38,
+            "y": 29,
+            "z": -48
+          }
+        }
+      ]
+    },
+    {
+      "name": "label-spines-b",
+      "material": "decal-label-spines-b",
+      "file": "label-spines-b.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.375,
+        "h": 0.25
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.6,
+      "bytes": 130892,
+      "grid": [300, 6],
+      "placements": [
+        {
+          "target": "bookshelf:books",
+          "face": "+z",
+          "at": {
+            "x": 54.5,
+            "y": 29,
+            "z": -48
+          }
+        }
+      ]
+    },
+    {
+      "name": "print-train-engine",
+      "material": "decal-print-train-engine",
+      "file": "print-train-engine.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.08,
+        "h": 0.011
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 128
+      },
+      "roughness": 0.4,
+      "bytes": 11519,
+      "placements": [
+        {
+          "target": "train:trainEngine",
+          "face": "+z",
+          "at": {
+            "x": -15.05,
+            "y": 1.43,
+            "z": -30.37
+          }
+        },
+        {
+          "target": "train:trainEngine",
+          "face": "-z",
+          "at": {
+            "x": -15.05,
+            "y": 1.43,
+            "z": -33.63
+          }
+        }
+      ]
+    },
+    {
+      "name": "print-train-boxcar",
+      "material": "decal-print-train-boxcar",
+      "file": "print-train-boxcar.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.135,
+        "h": 0.014
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 128
+      },
+      "roughness": 0.4,
+      "bytes": 8804,
+      "grid": [54, 2],
+      "placements": [
+        {
+          "target": "train:trainCar1",
+          "face": "+z",
+          "at": {
+            "x": -16,
+            "y": 1.32,
+            "z": -30.37
+          }
+        },
+        {
+          "target": "train:trainCar1",
+          "face": "-z",
+          "at": {
+            "x": -16,
+            "y": 1.32,
+            "z": -33.63
+          }
+        }
+      ]
+    },
+    {
+      "name": "print-train-flatcar",
+      "material": "decal-print-train-flatcar",
+      "file": "print-train-flatcar.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.14,
+        "h": 0.004
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 32
+      },
+      "roughness": 0.4,
+      "bytes": 2337,
+      "placements": [
+        {
+          "target": "train:trainCar2",
+          "face": "+z",
+          "at": {
+            "x": -16,
+            "y": 1.03,
+            "z": -30.3
+          }
+        },
+        {
+          "target": "train:trainCar2",
+          "face": "-z",
+          "at": {
+            "x": -16,
+            "y": 1.03,
+            "z": -33.7
+          }
+        }
+      ]
+    }
+  ],
+  "totalBytes": 670403
+}

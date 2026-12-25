@@ -12,6 +12,12 @@ scene and returns what it made; ``export(made, out_dir)`` writes, in game meters
 
 The scene objects themselves stay in real meters for the ``.blend`` the bake
 opens; the export works on temporary game-scale copies and removes them.
+
+Another map (P105) passes its art directory and scatter layout:
+``add(mapdef, map_dir="bedroom", layout=bedroom_scatter)`` and
+``export(made, map_dir="bedroom", map_name="kids-bedroom", movers={...})``. ``movers``
+maps a decal target (``train:trainEngine``) to its ``MapDef.movers`` index; the record
+then names the mover on each such decal, so the renderer can carry the quad with it.
 """
 
 from __future__ import annotations
@@ -34,12 +40,14 @@ ROOT = lib_export.ROOT
 OUT_DIR = Path("public/maps/laundry/decals")
 
 
-def add(mapdef) -> dict:
+def add(mapdef, map_dir: str = "laundry", layout=None) -> dict:
     """Decals and scatter into the current scene; returns ``{decals, records, scatter, seconds}``."""
     t0 = time.time()
-    objs, records = decals.place()
-    kinds = scatter.place(mapdef)
-    return {"decals": objs, "records": records, "scatter": kinds, "seconds": round(time.time() - t0, 1)}
+    index_path, png_dir = decals.paths(map_dir)
+    objs, records = decals.place(index_path=index_path, png_dir=png_dir, map_dir=map_dir)
+    kinds = scatter.place(mapdef, layout=layout)
+    return {"decals": objs, "records": records, "scatter": kinds, "layout": scatter._layout(layout),
+            "seconds": round(time.time() - t0, 1)}
 
 
 def _select(objs) -> None:
@@ -113,27 +121,35 @@ def _export_scatter(kinds: dict, path: Path) -> None:
     bpy.data.collections.remove(col)
 
 
-def export(made: dict, out_dir: Path | None = None) -> dict:
+def export(made: dict, out_dir: Path | None = None, map_dir: str = "laundry", map_name: str = "laundry-room",
+           generator: str = "rooms/laundry_scene.py", movers: dict | None = None) -> dict:
     """Write ``decals.glb``, ``scatter.glb`` and ``detail.json``; returns the record."""
-    out = ROOT / (out_dir or OUT_DIR)
+    out = ROOT / (out_dir or (OUT_DIR if map_dir == "laundry" else Path(f"public/maps/{map_dir}/decals")))
+    lay = made.get("layout") or scatter
     out.mkdir(parents=True, exist_ok=True)
     dec_tris = _export_decals(made["decals"], out / "decals.glb")
     kinds = made["scatter"]
     _export_scatter(kinds, out / "scatter.glb")
+    placed = made["records"]
+    if movers:
+        for rec in placed:
+            base = rec["target"].split(".")[0]
+            if base in movers:
+                rec["mover"] = movers[base]
     record = {
-        "map": "laundry-room",
-        "generator": "tools/art/blender/detail (rooms/laundry_scene.py)",
+        "map": map_name,
+        "generator": f"tools/art/blender/detail ({generator})",
         "decals": {
             "file": "decals.glb",
             "bytes": os.path.getsize(out / "decals.glb"),
             "triangles": dec_tris,
-            "placed": made["records"],
+            "placed": placed,
         },
         "scatter": {
             "file": "scatter.glb",
             "bytes": os.path.getsize(out / "scatter.glb"),
-            "seed": scatter.SEED,
-            "budget": scatter.BUDGET,
+            "seed": lay.SEED,
+            "budget": lay.BUDGET,
             "instances": sum(len(k["objects"]) for k in kinds.values()),
             "triangles": sum(len(i["objects"]) * mesh.triangle_count(i["objects"][0]) for i in kinds.values()),
             "kinds": {
