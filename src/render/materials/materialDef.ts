@@ -374,6 +374,41 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'wood-table': { roughness: [0.3, 0.7] },
   // A frosted globe: opaque, so its emissive glow (`applyGlobeGlow`) is not blended away.
   'glass-bulb': { opacity: 1 },
+
+  // Kid's Bedroom (P101). Scans and their mean linear luminance: Carpet012 0.055 (a navy
+  // pile), WoodFloor064 0.073 (a dark orange laminate), Styrofoam004 0.83 (white beads),
+  // Fabric087 0.45 and Plastic010 0.38 as in the laundry room. A dark source takes `recolor`
+  // with a gain that lands the albedo at 0.2 to 0.5 before the tint, so the pile and the
+  // laminate keep their shading instead of clipping to the flat tint.
+  'carpet-floor': { tint: 0x7b97cf, tintMode: 'recolor', tintGain: 5 },
+  'carpet-rug': { tint: 0xd0584a, tintMode: 'recolor', tintGain: 4.5, sheen: 0.4 },
+  // Toy blocks: dense, matte foam; the white beads take any colour.
+  'foam-block': { tint: 0xe8c040, tintMode: 'recolor', tintGain: 1, roughness: [0.75, 1.0] },
+  'plastic-block': { tint: 0xd8382e, tintMode: 'recolor', tintGain: 2.2, roughness: [0.3, 0.6] },
+  // Flat-pack furniture: the desk is birch, the shelf white melamine.
+  'laminate-desk': { tint: 0xe0c08e, tintMode: 'recolor', tintGain: 5 },
+  'laminate-shelf': { tint: 0xe9e6dc, tintMode: 'recolor', tintGain: 9, roughness: [0.2, 0.45] },
+  // Lit panels: the albedo is a light grey, the tint is the colour of the light.
+  'emissive-screen': { tint: 0xa8d4ff },
+  'emissive-nightlight': { tint: 0xffd48a },
+  // Bedding and upholstery on the Fabric087 weave (mean 0.45, so gain 3 like the shirts).
+  'fabric-duvet': { tint: 0x6f98d6, tintMode: 'recolor', tintGain: 3, sheen: 0.4 },
+  'fabric-pillow': { tint: 0xf1ece0, tintMode: 'recolor', tintGain: 3, sheen: 0.4 },
+  'fabric-mattress': { tint: 0xe6e2d6, tintMode: 'recolor', tintGain: 3 },
+  'fabric-seat': { tint: 0x4a5e8c, tintMode: 'recolor', tintGain: 3 },
+  'fabric-backpack': { tint: 0xc23b2e, tintMode: 'recolor', tintGain: 3, roughness: [0.6, 0.9] },
+  'fabric-dustbunny': { sheen: 0.8, tint: 0xb4b0a8, tintMode: 'recolor', tintGain: 3.2 },
+  // Hardback covers (Paper001 is near white): a faded red.
+  'paper-book': { tint: 0xc4694a },
+  // Toys, the train and the chair on the grey Plastic010 (0.38).
+  'plastic-chair': { tint: 0x2f5fb0, tintMode: 'recolor', tintGain: 2 },
+  'plastic-chairbase': { tint: 0x2a2c30, tintMode: 'recolor', tintGain: 2 },
+  'plastic-cup': { tint: 0x3a9a64, tintMode: 'recolor', tintGain: 2 },
+  'plastic-laptop': { tint: 0xb8bcc4, tintMode: 'recolor', tintGain: 2, roughness: [0.25, 0.5] },
+  'plastic-train': { tint: 0xe2a620, tintMode: 'recolor', tintGain: 2 },
+  'wood-train': { tint: 0xd47a4a },
+  'wood-block': { tint: 0xe6b868 },
+  'wood-chest': { roughness: [0.45, 0.8] },
 };
 
 /**
