@@ -390,6 +390,13 @@ cool 5500 K daylight slit from the small window above the shelf. The bake splits
 Bake twice (bulb hidden for the direct pass, visible for an indirect-only pass) and add, so the
 bulb's direct term is never baked. Record the exposure the stills needed as `exposure`.
 
+**Per map (P104).** The table is the laundry room's split; the rule is one real-time shadow
+light per map, and which one is the room's call. The Kid's Bedroom keeps its **sun through the
+blinds** real-time (hard bars that drift, §7.5) and bakes its paper-shade fixture, night-light
+and laptop whole, because a drum shade's light is soft and bakes well while a shadow map would
+harden it (section 13, "The Kid's Bedroom"). The renderer and the bake choose by name today
+(`Bulb`); P160 (#284) makes them follow the map's first `castShadow` light of any kind.
+
 **Highlights and bloom (P88).** The room runs at exposure 19, so anything a light source puts
 in the HDR buffer is about 19 times brighter on screen than its buffer value: the sky card
 (4 W/m²/sr, `skyCardColor`, the clear color in linear light, not a display color; the output
@@ -421,31 +428,34 @@ a bigger glow should make the source brighter on screen, not raise the bloom; th
 
 ## 10. Decisions log
 
-| Date       | Decision                                                                                           | Why                                                                                                        |
-| ---------- | -------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
-| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them         | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it |
-| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                     | LFS on Netlify needs the user; hands-off mode waits for nobody                                             |
-| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest`     | A single boring contract lets P63–P75 run in parallel                                                      |
-| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families     | A typo in a slot name fails a test instead of rendering a hashed colour                                    |
-| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                           | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                |
-| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                     | Pawns need a shadow from the key light; one shadow-casting light is within §12                             |
-| 2026-12-21 | meshopt, not Draco                                                                                 | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                     |
-| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)       | One script per prop serves every map; tests compare the sidecar to the brushes without Blender             |
-| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                                 | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air          |
-| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)                | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture |
-| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)          | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files   |
-| 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70)    | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16    |
-| 2026-12-24 | RGBM multiplier `a = √m` instead of `m` (P94)                                                      | UASTC holds low alpha to about one level; at `a = m` that was ±25 % blocks on plain surfaces               |
-| 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                     | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                      |
-| 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)                 | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas              |
-| 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                    | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube    |
-| 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                       | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands          |
-| 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)              | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone      |
-| 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75) | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                         |
-| 2026-12-23 | The towel gets its own CC0 scan (Fabric020 loops), not a procedural loop pattern (P90)             | A photo pile holds up at 0.5 m and 5 m alike; a 0.57 MB set fits the 8 MB shared budget (now 7.2 MB)       |
-| 2026-12-24 | The shared texture budget is 24 MB, not 8 MB (P95)                                                 | Seven M6 maps share one directory with the laundry's 7.2 MB; about 2 MB of new sets a map at M5 sizes      |
-| 2026-12-24 | Nine M6 families; `emissive` is unlit, `mirror` reflects the environment map only (P95)            | The §7 rooms name them; planar reflections and wet floors cost a second pass and wait for an M7 preset     |
-| 2026-12-24 | Map keys are `MapDef.name`, art directories short names (`bedroom`, `master`, `gameroom`) (P95)    | One §5 table that P96's registry, the Blender scripts and the demos all read; the laundry already did it   |
+| Date       | Decision                                                                                           | Why                                                                                                             |
+| ---------- | -------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them         | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it      |
+| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                     | LFS on Netlify needs the user; hands-off mode waits for nobody                                                  |
+| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest`     | A single boring contract lets P63–P75 run in parallel                                                           |
+| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families     | A typo in a slot name fails a test instead of rendering a hashed colour                                         |
+| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                           | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                     |
+| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                     | Pawns need a shadow from the key light; one shadow-casting light is within §12                                  |
+| 2026-12-21 | meshopt, not Draco                                                                                 | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                          |
+| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)       | One script per prop serves every map; tests compare the sidecar to the brushes without Blender                  |
+| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                                 | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air               |
+| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)                | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture      |
+| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)          | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files        |
+| 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70)    | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16         |
+| 2026-12-24 | RGBM multiplier `a = √m` instead of `m` (P94)                                                      | UASTC holds low alpha to about one level; at `a = m` that was ±25 % blocks on plain surfaces                    |
+| 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                     | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                           |
+| 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)                 | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas                   |
+| 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                    | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube         |
+| 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                       | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands               |
+| 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)              | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone           |
+| 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75) | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                              |
+| 2026-12-23 | The towel gets its own CC0 scan (Fabric020 loops), not a procedural loop pattern (P90)             | A photo pile holds up at 0.5 m and 5 m alike; a 0.57 MB set fits the 8 MB shared budget (now 7.2 MB)            |
+| 2026-12-24 | The shared texture budget is 24 MB, not 8 MB (P95)                                                 | Seven M6 maps share one directory with the laundry's 7.2 MB; about 2 MB of new sets a map at M5 sizes           |
+| 2026-12-24 | Nine M6 families; `emissive` is unlit, `mirror` reflects the environment map only (P95)            | The §7 rooms name them; planar reflections and wet floors cost a second pass and wait for an M7 preset          |
+| 2026-12-24 | Map keys are `MapDef.name`, art directories short names (`bedroom`, `master`, `gameroom`) (P95)    | One §5 table that P96's registry, the Blender scripts and the demos all read; the laundry already did it        |
+| 2026-12-25 | The Kid's Bedroom's real-time shadow light is the sun through the blinds; the fixture bakes (P104) | A paper drum throws soft light a shadow map would harden; the blinds' bars are hard, directional, meant to move |
+| 2026-12-25 | Shell builders shared in `lib/shell.py`; `Room` reads the walls by position (P104)                 | Four walls under one id (`wall-paint`) are the M6 norm; the laundry's per-wall ids were the exception           |
+| 2026-12-25 | Brushes no prop packet names get pseudo-props in the assembly (P104)                               | A loaded prop GLB covers its whole brush group, so an unlisted brush would vanish instead of showing as a box   |
 
 ## 11. The prop pattern (P66)
 
@@ -676,7 +686,9 @@ index: await fetchTextureIndex(), scale: map.scale, refs: manifest.materials })`
 
 A room is two scripts under `tools/art/blender/rooms/` and the light units in
 `tools/art/blender/lib/lighting.py`. The laundry room is the first instance; an M6 map copies
-`laundry_shell.py` and `laundry_scene.py`, renames the constants and keeps the rules below.
+`laundry_shell.py` and `laundry_scene.py`, renames the constants and keeps the rules below. The
+Kid's Bedroom (P104, "The Kid's Bedroom" at the end of this section) is the second, and the
+builders every shell shares live in `lib/shell.py` since then.
 
 ```
 tools/art/blender/run.sh rooms/laundry_shell.py          # public/maps/laundry/room/shell.glb + shell.bounds.json
@@ -791,6 +803,113 @@ Decisions the laundry room made, for the next room author:
 - The washer box is one recessed plastic box with hot and cold bibbs under a single shut-off
   lever, its standpipe elbowing out of the wall: the gap behind the machines is the hose
   tunnel, so nothing plumbed can stand on that floor.
+
+### The Kid's Bedroom (P104)
+
+The second room, built on the pattern above; what it shares with every room after it moved
+into `tools/art/blender/lib/shell.py` (`span`, `sphere`, `rotated`, `tape_seams`, `nail_pops`,
+`scuff`, `baseboard`, `plate` and `plate_pocket` on any wall, and `Room`, which reads the slab
+dimensions off the floor, wall and ceiling brushes by position, so four walls under one id
+(`wall-paint`) work like the laundry's named ones).
+
+```
+npm run art:room -- bedroom            # public/maps/bedroom/room/shell.glb + shell.bounds.json (7 510 triangles)
+npm run art:scene -- bedroom           # .cache/bedroom-scene.blend, nine stills in docs/art/bedroom/
+npm run art:scene -- bedroom --no-stills
+npm run art:scene -- bedroom --cameras bed,bars --samples 24 --size 480x270 --stills .cache/preview
+npx vitest run tests/art/bedroom-room.test.ts
+```
+
+**The shell** (`bedroom_shell.py`) stands for the slab brushes (`carpet-floor` ×4, `metal-duct`,
+`ceiling-drywall`, `wall-paint` ×4) and the openings and fixtures cut into them (`glass-window`,
+`wood-door`, `metal-register`): one carpet slab with the register's opening cut out, the
+galvanised duct boot below it down to the kill volume's floor, the three-bar grille flush with
+the carpet (the slots between the bars are the trap), four walls with seams, pops and a toy-car
+scuff, the baseboard stopped at the door casing, the ceiling with a semi-flush paper-drum
+fixture (canopy, stem, socket, a 35 cm paper drum closed by a paper diffuser, the A19 globe
+centred on the MapDef light) and a smoke detector, the window (vinyl frame, single-hung sashes
+with a meeting rail, 3 mm glass in the wall's middle, stool and apron) with inside-mount 2-inch
+faux-wood venetian blinds, two outlets and the switch (the night-light's receptacle is part of
+P103's prop, so the shell leaves the `emissive-nightlight` brush alone), and the door (a 35 mm two-panel slab in a blind pocket, casing,
+lever, hinges). New ids: `paper-shade`, `plastic-blind`, `plastic-detector`, `metal-hardware`,
+`metal-fixture`, `plastic-window`, `plastic-outlet`, `wood-trim`, `glass-bulb`.
+`tests/art/bedroom-room.test.ts` holds the slabs to their brushes within 0.2 m, the grille to
+the bars, the fixture and bulb to the ceiling light, the window, blinds and door to their
+brushes on the wall the sun enters by, and the night-light's brush clear of shell parts.
+
+**The assembly** (`bedroom_scene.py`) is the laundry's with three additions. `PROPS` names the
+P102 and P103 props (`bed`, `toy_chest`, `bookshelf`, `desk`, `chair`, `train`, `pads`,
+`night_light`) with the brush selections their issues describe, and five **pseudo-props** for
+brushes no prop packet names (`dust_bunnies`, `rug`, `moving_box`, `backpack`, `floor_book`):
+each stays a brush stand-in until a GLB of that name lands under `props/`, or until the prop
+`FOLDED_INTO` says models it is there (P102's bed carries the dust bunnies, its bookshelf the
+book on the floor; P103's desk the moving box, its chair the backpack), because a loaded prop GLB marks its whole brush group covered and an
+unlisted brush would otherwise vanish instead of showing as a box. The two `jumpPads` and the three train cars are not brushes: they
+are drawn as boxes too (`PAD_MATERIALS`; `mover_rest_brush` puts each car `phase` of the way
+round its loop, as `MoverSystem` does at tick 0) until `pads.glb` and `train.glb` exist.
+`EXTRA_LOOKS` adds three documented views the six cameras do not give (`nightlight`,
+`underbed`, `bars`), rendered in a full run and listed in the README as extras; `--look` and
+`--look-name` add one more for debugging (write `--look=-40,6,40:-70,12,30`: argparse reads a
+bare leading minus as a flag).
+
+**The rig** (`lights()`, `dress_for_cycles()`), a kid's room at dusk with the light on:
+
+| Source                 | Cycles                                                                                                                    | Why                                                                                                                                                                                             |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Ceiling fixture        | `Bulb`, 2700 K, 1100 lm, radius 0.10 m inside the paper drum                                                              | A 75 W-equivalent; the drum eats about a stop, so the room sits where a bare 60 W would put it. The drum is the emitter the room sees, so the light's radius is nearly the drum's: soft shadows |
+| Paper shade            | `paper-shade` rewired in place: diffuse + translucent for camera and bounce rays, 60 % transparent (warm) for shadow rays | The lampshade cheat: a path-traced translucent drum needs thousands of samples; the slot name is unchanged so the bake exports the same material                                                |
+| Sun through the blinds | `Daylight`, 5500 K (the MapDef's), 700 lx along the MapDef direction (37.7° up)                                           | About two stops over the fixture's floor light, so the bars print bright and the room still reads at one exposure; a real sun would be seven stops over                                         |
+| Dusk sky               | `SkyFill` area light in the opening, 8000 K, 120 lx; `SkyCard` 1.2 W/m²/sr camera-only                                    | The window is seen between slats; a brighter card clips to a white stripe pattern                                                                                                               |
+| Night-light            | `NightLight`, 2200 K, 20 lm, radius 12 mm at the MapDef position                                                          | A 1.5 W plug-in LED; 10 lm would not pool in a room lit by the fixture                                                                                                                          |
+| Laptop screen          | `LaptopScreen`, 6500 K, 40 lm, radius 30 mm at the MapDef position                                                        | A 13-inch screen at full brightness; the `emissive-screen` slot glows on top                                                                                                                    |
+
+The blinds are 50 mm slats at a 43 mm pitch tilted 18° with the outer edge up: with the sun
+37.7° up, a slat shadows `50 · sin(37.7° − 18°) / (43 · cos 37.7°)` of each pitch, about one
+half, so the carpet gets bars of light and shade of about equal width (2 game m each). The
+scene record and the README carry the **sun footprint**: with the MapDef direction
+(−0.2, −0.6, 0.75) the window's corner rays reach the floor at game (x, z) (−26, −15),
+(−39, 35), (14, −15), (0.7, 35), between the toy chest and the rug and up the bed's side, and
+only one corner ray lands on the bed plateau (−32, 22, 7.5): the bed stands 0.4 m real left of
+the window and the sun travels mostly straight in. The design wants the bars on the duvet, which
+is a direction change in the layout; P160 (#284) makes it.
+
+**Exposure.** Metered on `overview`, `bed`, `chest`, `bookshelf` and `desk` (`train` is a
+floor-level close view): **32.0** (+5.00 stops), the row `bedroom` of `EXPOSURE` in
+`bake/common.py`. Headless here: assembly 0.7 s, the six camera stills 9.3 min
+and the three extras 3.6 min on four cores at 128 samples.
+
+**Which light stays real-time.** The rule of section 8 holds (one real-time shadow light per
+map), but the Kid's Bedroom swaps the roles: **the sun through the blinds is the real-time
+shadow light; the fixture, the night-light and the laptop bake whole.** A paper drum throws soft
+light that a shadow map would misrepresent as a hard-edged point, while the blinds' bars are
+hard, directional, high-contrast, exactly what a shadow map does well, and the design wants them
+to move (§7.5). The bake therefore carries the sun's indirect term (bounce off the carpet and
+the bed) and the sky fill, and every other light's direct and indirect terms; the direct sun is
+the real-time `DirectionalLight`, its shadow camera fitted to the footprint above, drifting ±1°
+about the MapDef direction with a 4 minute period (about ±2.6 game m on the carpet; the static
+bounce is invisible at that amplitude). The renderer and the bake pick the real-time light by
+name today (`Bulb`); P160 (#284) makes both follow the map (the first `castShadow` light of any
+kind) before P106 bakes.
+
+Decisions the Kid's Bedroom made, for the next room author:
+
+- The fixture is a semi-flush drum, not a pendant or a bare holder: the MapDef light is 15 cm
+  under the ceiling, which is a drum shade's centre; the globe sits inside it and glows for the
+  camera only, as the laundry's does.
+- Shadow rays see the paper 60 % through. Without the cheat the drum's light is all indirect and
+  128 samples leave the room grainy; with it the bake and the stills agree to a sample count.
+- The door slab sits in a blind pocket 22.5 mm into the 25 mm wall, its room face on the brush
+  (12.5 mm proud of the wall plane, 3.5 mm behind the casing). A pocket through the wall would
+  need a cap outside like the laundry's vent hood.
+- The register grille is in the shell: the duct is a shell brush, and the grille's flange laps
+  the carpet 12 mm, so the test holds the bars (not the flange) to the brushes.
+- Seam boxes never share a volume: a vertical tape band is two boxes stopped at the horizontal
+  one, and every band and pop sinks 0.3 mm into the slab. Two coincident boxes rendered as a
+  black square at each crossing.
+- The sky is a dusk sky at 8000 K and the fill is weak (120 lx): the window is mostly blinds and
+  the bars are the daylight the room gets; a bright fill flattens them.
+- Brushes no prop packet names get pseudo-props in `PROPS` instead of relying on the uncovered
+  list, so they survive the day the real props load.
 
 ## 14. The bake pattern (P70)
 

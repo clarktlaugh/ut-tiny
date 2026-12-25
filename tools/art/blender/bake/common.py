@@ -33,6 +33,7 @@ ROOT = Path(__file__).resolve().parents[4]
 #: bake carries the documented figure; an M6 room packet adds its map's row.
 EXPOSURE = {
     "laundry": 19.03,
+    "bedroom": 32.0,
 }
 
 
