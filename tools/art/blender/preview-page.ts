@@ -1,9 +1,15 @@
 /**
  * Browser side of the prop preview (see preview.html and preview.ts): loads
- * every prop GLB listed in `PROPS`, places it at the sidecar `placement`,
- * draws the rest of the laundry grey box around it (the machine brushes are
+ * every prop GLB its map lists in `PREVIEWS`, places it at the sidecar `placement`,
+ * draws the rest of the grey box around it (the brushes the props replace are
  * hidden, as the art loader will do), frames a `MapDef` camera and reports what
  * loaded on `window.__props` before setting `data-ready`.
+ *
+ * The map is `?map=<dir>`, or a camera named `<dir>-<camera>` (so
+ * `preview.ts --camera bedroom-desk` writes `three-bedroom-desk.jpg`), else the
+ * laundry room. A prop whose sidecar has a `movers` table (the bedroom train)
+ * gets each named node moved from its rest pose to its mover's pose at tick 0,
+ * as the renderer will parent them to `MoverState`.
  */
 import {
   AmbientLight,
@@ -19,14 +25,16 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { KIDS_BEDROOM } from '../../../src/maps/kids-bedroom';
 import { LAUNDRY_ROOM } from '../../../src/maps/laundry-room';
 import { brushGeometry } from '../../../src/render/scene/brushGeometry';
 import { applyPoseToCamera } from '../../../src/render/scene/debugCamera';
 import { placeholderColor } from '../../../src/render/scene/materials';
-import type { Vec3 } from '../../../src/sim/types';
+import { MoverSystem } from '../../../src/sim/movers';
+import type { MapDef, Vec3 } from '../../../src/sim/types';
 
-/** Brush materials each prop replaces (hidden once its GLB is up); the keys are the props loaded. */
-const HIDES: Record<string, string[]> = {
+/** Brush materials each laundry prop replaces (hidden once its GLB is up); the keys are the props loaded. */
+const LAUNDRY_HIDES: Record<string, string[]> = {
   washer: ['enamel-washer', 'enamel-lid'],
   dryer: ['enamel-dryer', 'enamel-door'],
   shelf: ['wood-shelf', 'plastic-detergent', 'cardboard-sheets', 'plastic-bleach', 'metal-bracket'],
@@ -39,10 +47,41 @@ const HIDES: Record<string, string[]> = {
   clothes_pile: ['fabric-clothes'],
   floor_fixtures: ['steel-drain', 'wood-door'],
 };
-const PROPS = Object.keys(HIDES);
-/** `metal-bracket` is also the right-wall catch ledges (P51), which no prop replaces yet. */
-const isHidden = (b: { material: string; position: Vec3 }): boolean =>
-  hidden.has(b.material) && !(b.material === 'metal-bracket' && Math.abs(b.position.x) > 21);
+/** Kid's Bedroom props (P102, P103); the train's cars are movers, drawn by the GLB alone. */
+const BEDROOM_HIDES: Record<string, string[]> = {
+  desk: [
+    'laminate-desk',
+    'plastic-laptop',
+    'emissive-screen',
+    'plastic-cup',
+    'metal-lampbase',
+    'metal-lamp',
+    'cardboard-box',
+  ],
+  chair: ['plastic-chairbase', 'metal-column', 'fabric-seat', 'plastic-chair', 'fabric-backpack'],
+  train: ['wood-track'],
+  pads: ['foam-block'],
+  night_light: ['emissive-nightlight'],
+};
+
+interface MapPreview {
+  map: MapDef;
+  camera: string;
+  hides: Record<string, string[]>;
+  /** Brushes that keep a hidden material (shared with brushes no prop replaces yet). */
+  keep?: (b: { material: string; position: Vec3 }) => boolean;
+}
+
+const PREVIEWS: Record<string, MapPreview> = {
+  laundry: {
+    map: LAUNDRY_ROOM,
+    camera: 'machines',
+    hides: LAUNDRY_HIDES,
+    // `metal-bracket` is also the right-wall catch ledges (P51), which no prop replaces yet.
+    keep: (b) => b.material === 'metal-bracket' && Math.abs(b.position.x) > 21,
+  },
+  bedroom: { map: KIDS_BEDROOM, camera: 'desk', hides: BEDROOM_HIDES },
+};
 
 interface PropReport {
   nodes: string[];
@@ -58,9 +97,23 @@ declare global {
 }
 
 const params = new URLSearchParams(location.search);
-const cameraName = params.get('camera') ?? 'machines';
-const camDef = LAUNDRY_ROOM.cameras?.find((c) => c.name === cameraName);
-if (!camDef) throw new Error(`no camera ${cameraName}`);
+let dir = params.get('map') ?? 'laundry';
+let cameraName = params.get('camera');
+const prefixed = cameraName?.match(/^([a-z]+)-(.+)$/);
+if (!params.get('map') && prefixed && PREVIEWS[prefixed[1]!]) {
+  dir = prefixed[1]!;
+  cameraName = prefixed[2]!;
+}
+const preview = PREVIEWS[dir];
+if (!preview) throw new Error(`no preview for map ${dir}`);
+const MAP = preview.map;
+cameraName ??= preview.camera;
+const camDef = MAP.cameras?.find((c) => c.name === cameraName);
+if (!camDef) throw new Error(`no camera ${cameraName} in ${MAP.name}`);
+const PROPS = Object.keys(preview.hides);
+const hidden = new Set(Object.values(preview.hides).flat());
+const isHidden = (b: { material: string; position: Vec3 }): boolean =>
+  hidden.has(b.material) && !preview.keep?.(b);
 
 const renderer = new WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(1);
@@ -80,9 +133,8 @@ const fill = new DirectionalLight(0xdbe8ff, 0.8);
 fill.position.set(60, 40, -80);
 scene.add(fill);
 
-// Grey box without the machines, at placeholder colors, and without the ceiling.
-const hidden = new Set(Object.values(HIDES).flat());
-for (const brush of LAUNDRY_ROOM.brushes) {
+// Grey box without the replaced brushes, at placeholder colors, and without the ceiling.
+for (const brush of MAP.brushes) {
   if (isHidden(brush) || brush.material === 'ceiling-drywall') continue;
   const mesh = new Mesh(
     brushGeometry(brush),
@@ -96,13 +148,25 @@ for (const brush of LAUNDRY_ROOM.brushes) {
 const loader = new GLTFLoader();
 loader.setMeshoptDecoder(MeshoptDecoder);
 
+const movers = new MoverSystem(MAP.movers ?? []);
+
 async function loadProp(name: string): Promise<PropReport> {
-  const side = (await (await fetch(`/maps/laundry/props/${name}.bounds.json`)).json()) as {
+  const side = (await (await fetch(`/maps/${dir}/props/${name}.bounds.json`)).json()) as {
     placement: Vec3;
+    movers?: Record<string, { index: number; rest: Vec3 }>;
   };
-  const gltf = await loader.loadAsync(`/maps/laundry/props/${name}.glb`);
+  const gltf = await loader.loadAsync(`/maps/${dir}/props/${name}.glb`);
   const group = new Group();
   group.add(gltf.scene);
+  // Mover nodes are modelled at their rest pose; put each where its mover is at tick 0.
+  for (const [node, m] of Object.entries(side.movers ?? {})) {
+    const obj = gltf.scene.getObjectByName(node);
+    if (!obj) throw new Error(`${name}: no node ${node} for mover ${m.index}`);
+    const pose = movers.poseAt(m.index, 0);
+    obj.position.x += pose.position.x - m.rest.x;
+    obj.position.y += pose.position.y - m.rest.y;
+    obj.position.z += pose.position.z - m.rest.z;
+  }
   group.position.set(side.placement.x, side.placement.y, side.placement.z);
   scene.add(group);
   const report: PropReport = { nodes: [], triangles: 0, materials: [], uv1: true };
