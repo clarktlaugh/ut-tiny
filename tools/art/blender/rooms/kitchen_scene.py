@@ -103,11 +103,10 @@ COIL_RADIANCE = 0.05
 SHELL_MATERIALS = ("tile-floor", "tile-grout", "ceiling-drywall", "wall-paint", "glass-window", "wood-door",
                    "stone-sill")
 
-#: Prop name -> (brush materials, filter), the selections the P110 and P111 scripts make (their
-#: issues name the props). The rest have no GLB yet (P112: the table, the chairs, the dog bowl;
-#: P163 (#292): the spoon, the cookbook, the broom; the juice spill is P114's decal): they stay
-#: brush stand-ins until a script of that name lands, or until one of the props in
-#: ``FOLDED_INTO`` that may model them is there.
+#: Prop name -> (brush materials, filter), the selections the P110, P111 and P112 scripts make
+#: (their issues name the props). The last three have no GLB yet (P163 (#292): the spoon, the
+#: cookbook, the broom): they stay brush stand-ins until a script of that name lands, or until
+#: one of the props in ``FOLDED_INTO`` that may model them is there.
 PROPS = {
     "cabinets": (("stone-counter", "wood-cabinet", "tile-backsplash"), None),
     "sink": (("steel-sink", "steel-disposal", "steel-faucet", "foam-sponge", "steel-rack"), None),
@@ -117,19 +116,14 @@ PROPS = {
     "fridge": (("steel-fridge", "plastic-fridgeliner", "steel-fridgedoor", "glass-shelf", "plastic-jug",
                 "plastic-crisper", "plastic-eggtray", "food-egg", "plastic-magnet", "paper-notepad",
                 "paper-drawing", "cardboard-cereal"), None),
-    "table": (("wood-table",), None),
-    "chairs": (("wood-chair", "fabric-cushion", "plastic-booster"), None),
-    "dog_bowl": (("steel-dogbowl", "food-kibble"), None),
-    "kibble_bag": (("paper-kibblebag",), None),
-    "spill": (("food-juice",), None),
+    "table": (("wood-table", "wood-chair", "fabric-cushion", "plastic-booster"), None),
+    "floor_props": (("paper-kibblebag", "steel-dogbowl", "food-kibble", "food-juice"), None),
     "spoon": (("wood-spoon",), None),
     "cookbook": (("paper-cookbook",), None),
     "broom": (("wood-broom",), None),
 }
 #: Pseudo-props another prop's GLB may model: no stand-in once any of those GLBs exists.
-FOLDED_INTO = {"chairs": ("table",), "table": ("chairs",), "kibble_bag": ("dog_bowl", "pets"),
-               "dog_bowl": ("pets",), "spill": ("dog_bowl", "pets"), "spoon": ("utensils",),
-               "cookbook": ("utensils",), "broom": ("utensils",)}
+FOLDED_INTO = {"spoon": ("utensils",), "cookbook": ("utensils",), "broom": ("utensils",)}
 #: The exposure is metered on the room cameras; ``floor`` is a pawn-eye view across the tiles.
 ROOM_CAMERAS = ("overview", "sink", "stove", "fridge", "table")
 #: Views the six MapDef cameras do not give but the design's light list asks for (game meters,

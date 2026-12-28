@@ -951,12 +951,11 @@ that nothing of the shell but the slabs stands on them. New ids: `emissive-dome`
 union to the 56 tile brushes), the dome and bulbs to the ceiling light, the window to its brush
 on the wall the sun enters by, the sill to its brush and the door to its brush.
 
-**The assembly** (`kitchen_scene.py`) is the bedroom's with the kitchen's `PROPS`: the five P110
-and P111 props (`cabinets`, `sink`, `counter_props`, `stove`, `fridge`) with the brush selections
-their scripts make, and eight **pseudo-props** for brushes no merged packet names (`table`,
-`chairs`, `dog_bowl`, `kibble_bag` for P112; `spoon`, `cookbook`, `broom` for P163 (#292); `spill`
-for P114's decal), each a brush stand-in until a GLB of that name lands or one of the names in
-`FOLDED_INTO` does (P112 may fold the chairs into `table`, the kibble bag into `dog_bowl`). The
+**The assembly** (`kitchen_scene.py`) is the bedroom's with the kitchen's `PROPS`: the seven P110,
+P111 and P112 props (`cabinets`, `sink`, `counter_props`, `stove`, `fridge`, `table`, `floor_props`)
+with the brush selections their scripts make, and three **pseudo-props** for the brushes no merged
+packet names (`spoon`, `cookbook`, `broom`, P163 (#292)), each a brush stand-in until a GLB of
+that name lands or one of the names in `FOLDED_INTO` does (a combined `utensils` prop). The
 jump pads need no boxes: the flour bag, the sponge and the toaster slot are brushes props model,
 and the steam pad is air in the pot. `EXTRA_LOOKS` adds three documented views (`strips`,
 `fridgeinside`, `burners`); `--look` adds one more. There is no detail hook yet; P114 adds it.
@@ -983,8 +982,8 @@ the flour bag.
 
 **Exposure.** Metered on `overview`, `sink`, `stove`, `fridge` and `table` (`floor` is a pawn-eye
 view across the tiles): **38.05** (+5.25 stops), to go in the row `kitchen` of
-`EXPOSURE` in `bake/common.py` (P115). Headless here: assembly 0.3 s, the six camera
-stills 5.9 min and the three extras 3.4 min on four cores at 128 samples.
+`EXPOSURE` in `bake/common.py` (P115). Headless here: assembly 0.4 s, the six camera
+stills 6.1 min and the three extras 3.4 min on four cores at 128 samples.
 
 **Which light stays real-time.** As in the Kid's Bedroom, **the daylight is the real-time shadow
 light; the dome fixture, the strips and the fridge lamp bake whole.** The frosted dome throws soft

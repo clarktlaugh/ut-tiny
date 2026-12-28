@@ -8,15 +8,15 @@ the art tour (P116). Props that have not merged are brush stand-ins (listed belo
 
 | Still | Camera | Samples | Seconds |
 | ----- | ------ | ------: | ------: |
-| ![overview](overview.jpg) | `overview` | 128 | 53 |
-| ![sink](sink.jpg) | `sink` | 128 | 62 |
-| ![stove](stove.jpg) | `stove` | 128 | 65 |
-| ![fridge](fridge.jpg) | `fridge` | 128 | 64 |
-| ![table](table.jpg) | `table` | 128 | 62 |
-| ![floor](floor.jpg) | `floor` | 128 | 52 |
-| ![strips](strips.jpg) | `strips` (extra view) | 128 | 67 |
-| ![fridgeinside](fridgeinside.jpg) | `fridgeinside` (extra view) | 128 | 58 |
-| ![burners](burners.jpg) | `burners` (extra view) | 128 | 77 |
+| ![overview](overview.jpg) | `overview` | 128 | 63 |
+| ![sink](sink.jpg) | `sink` | 128 | 70 |
+| ![stove](stove.jpg) | `stove` | 128 | 62 |
+| ![fridge](fridge.jpg) | `fridge` | 128 | 58 |
+| ![table](table.jpg) | `table` | 128 | 66 |
+| ![floor](floor.jpg) | `floor` | 128 | 50 |
+| ![strips](strips.jpg) | `strips` (extra view) | 128 | 74 |
+| ![fridgeinside](fridgeinside.jpg) | `fridgeinside` (extra view) | 128 | 61 |
+| ![burners](burners.jpg) | `burners` (extra view) | 128 | 72 |
 
 The three extra views are not `MapDef.cameras`: they frame what the design's light list
 asks for and the six cameras do not reach (the under-cabinet strips on the backsplash at
@@ -37,5 +37,5 @@ Lights (`lib/lighting.py` units):
 Sun footprint (game meters): the window's corner rays reach the counter top at (x, z) (-42.4, -60.7), (-10.4, -60.7);
 the floor at (-13.9, 13.6), (18.1, 13.6).
 
-Loaded GLBs: `shell`, `cabinets`, `sink`, `counter_props`, `stove`, `fridge`. Brush stand-ins: `table`, `chairs`, `dog_bowl`, `kibble_bag`, `spill`, `spoon`, `cookbook`, `broom`. Uncovered brushes drawn as boxes:
+Loaded GLBs: `shell`, `cabinets`, `sink`, `counter_props`, `stove`, `fridge`, `table`, `floor_props`. Brush stand-ins: `spoon`, `cookbook`, `broom`. Uncovered brushes drawn as boxes:
 0.
