@@ -14,6 +14,7 @@ import {
 } from 'three';
 import { MATERIAL_FAMILIES } from '../art/manifest';
 import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
+import { KITCHEN } from '../../maps/kitchen';
 import { placeholderColor } from '../scene/materials';
 import { ArtMaterialLibrary, materialKey, parseMaterialKey } from './artMaterialLibrary';
 import { applyDecalTexture, createDecalMaterial, isDecalMaterial } from './decalMaterial';
@@ -108,7 +109,7 @@ describe('material definitions', () => {
   it('has a physics row for every family in the contract, and a shared set for all but decal', () => {
     // M6 families (P95) whose CC0 set has not landed yet: each map's textures packet
     // (P101, P109, P118, P126, P134, P142, P150) adds the set and removes the family here.
-    const awaitingSet = new Set(['leather', 'felt', 'stone', 'mirror', 'food']);
+    const awaitingSet = new Set(['leather', 'felt', 'mirror']);
     for (const family of MATERIAL_FAMILIES) {
       expect(FAMILY_PHYSICS[family], family).toBeDefined();
       if (family === 'decal') {
@@ -270,6 +271,39 @@ describe("Kid's Bedroom materials (P101)", () => {
       const def = resolveMaterialDef(id, { index: INDEX });
       expect(def.tintMode, id).toBe('recolor');
       expect(def.tintGain, id).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe('Kitchen materials (P109)', () => {
+  const ids = [...new Set(KITCHEN.brushes.map((b) => b.material).filter(Boolean))] as string[];
+
+  it('resolves every id the map names to a shared set and a detail pair', () => {
+    expect(ids.length).toBeGreaterThan(30);
+    for (const id of ids) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).not.toBeNull();
+      expect(INDEX.sets[def.set as string], id).toBeDefined();
+      expect(def.detailSet, id).not.toBeNull();
+      expect(def.tiling, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('draws stone and food from their own scans', () => {
+    expect(resolveMaterialDef('stone-counter', { index: INDEX }).set).toBe('granite-002-a');
+    expect(resolveMaterialDef('stone-sill', { index: INDEX }).set).toBe('granite-002-a');
+    for (const id of ['food-orange', 'food-kibble', 'food-egg', 'food-juice']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).set, id).toBe('pizza-002');
+    }
+  });
+
+  it('recolors the food scan with a gain that keeps the albedo under the clamp', () => {
+    for (const id of ['food-orange', 'food-kibble', 'food-egg', 'food-juice']) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.tintMode, id).toBe('recolor');
+      expect(def.tintGain, id).toBeGreaterThan(1);
+      // Mean luminance 0.29 times the gain stays well under 1.
+      expect(0.29 * def.tintGain, id).toBeLessThan(0.8);
     }
   });
 });

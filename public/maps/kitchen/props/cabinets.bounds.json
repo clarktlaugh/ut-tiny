@@ -1,0 +1,136 @@
+{
+  "prop": "cabinets",
+  "map": "kitchen",
+  "scale": 40.0,
+  "placement": {
+    "x": -14.0,
+    "y": 28.0,
+    "z": -30.0
+  },
+  "bounds": {
+    "min": {
+      "x": -80.0,
+      "y": -0.3,
+      "z": -70.0
+    },
+    "max": {
+      "x": 52.0,
+      "y": 104.0,
+      "z": 10.0
+    }
+  },
+  "parts": {
+    "counterTop": {
+      "min": {
+        "x": -80.0,
+        "y": 28.0,
+        "z": -70.0
+      },
+      "max": {
+        "x": 52.0,
+        "y": 36.0,
+        "z": 10.0
+      }
+    },
+    "lowerCabinets": {
+      "min": {
+        "x": -80.0,
+        "y": 4.0,
+        "z": -70.0
+      },
+      "max": {
+        "x": 52.0,
+        "y": 34.0,
+        "z": 10.0
+      }
+    },
+    "toeKick": {
+      "min": {
+        "x": -80.0,
+        "y": -0.3,
+        "z": -70.0
+      },
+      "max": {
+        "x": 52.0,
+        "y": 4.0,
+        "z": 10.0
+      }
+    },
+    "handles": {
+      "min": {
+        "x": -57.28,
+        "y": 11.28,
+        "z": -47.28
+      },
+      "max": {
+        "x": 50.22,
+        "y": 31.22,
+        "z": 8.62
+      }
+    },
+    "upperCabinets": {
+      "min": {
+        "x": -80.0,
+        "y": 56.0,
+        "z": -70.0
+      },
+      "max": {
+        "x": 14.0,
+        "y": 104.0,
+        "z": 0.0
+      }
+    },
+    "ledStrips": {
+      "min": {
+        "x": -70.22,
+        "y": 56.3,
+        "z": -60.22
+      },
+      "max": {
+        "x": 13.0,
+        "y": 57.0,
+        "z": -1.0
+      }
+    },
+    "upperHandles": {
+      "min": {
+        "x": -66.0,
+        "y": 57.23,
+        "z": -56.0
+      },
+      "max": {
+        "x": 1.82,
+        "y": 62.77,
+        "z": -12.18
+      }
+    },
+    "backsplash": {
+      "min": {
+        "x": -80.0,
+        "y": 36.0,
+        "z": -70.0
+      },
+      "max": {
+        "x": 52.0,
+        "y": 56.0,
+        "z": 10.0
+      }
+    }
+  },
+  "materials": [
+    "emissive-led",
+    "metal-handle",
+    "metal-ledchannel",
+    "plastic-dishwasher",
+    "plastic-outlet",
+    "steel-dishwasher",
+    "stone-counter",
+    "tile-backsplash",
+    "tile-liner",
+    "wood-cabinet",
+    "wood-toekick"
+  ],
+  "triangles": 4632,
+  "glbBytes": 141828,
+  "generator": "cabinets.py"
+}

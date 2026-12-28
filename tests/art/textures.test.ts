@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { ART_BUDGET } from '../../src/render/art/manifest';
 import { KIDS_BEDROOM } from '../../src/maps/kids-bedroom';
+import { KITCHEN } from '../../src/maps/kitchen';
 
 const ROOT = new URL('../../', import.meta.url).pathname;
 const DIR = `${ROOT}public/maps/shared/textures`;
@@ -15,7 +16,7 @@ const BUDGET_BYTES = ART_BUDGET.sharedTextureBytes;
  * (P101, P109, P118, P126, P134, P142, P150) adds the set to the index and removes the
  * family from this list; a family left here once its set exists fails the test below.
  */
-const AWAITING_SET = new Set(['leather', 'felt', 'stone', 'mirror', 'food']);
+const AWAITING_SET = new Set(['leather', 'felt', 'mirror']);
 
 interface Index {
   sets: Record<
@@ -94,6 +95,23 @@ describe('shared CC0 textures', () => {
 
   it("resolves every Kid's Bedroom material id to KTX2 files (P101)", () => {
     const ids = new Set(KIDS_BEDROOM.brushes.map((b) => b.material).filter(Boolean) as string[]);
+    for (const id of ids) {
+      const family = id.split('-')[0] as string;
+      const setId = index.families[family] as string;
+      expect(setId, `${id}: family ${family} has no set`).toBeDefined();
+      for (const ref of [...Object.values(index.sets[setId]!.files)]) {
+        const head = readFileSync(`${DIR}/${ref}`).subarray(0, 12);
+        expect([...head], `${id} ${ref}`).toEqual(MAGIC);
+      }
+      const d = index.detail[family]!;
+      for (const ref of [d.normal, d.rough]) {
+        expect([...readFileSync(`${DIR}/${ref}`).subarray(0, 12)], `${id} ${ref}`).toEqual(MAGIC);
+      }
+    }
+  });
+
+  it('resolves every Kitchen material id to KTX2 files (P109)', () => {
+    const ids = new Set(KITCHEN.brushes.map((b) => b.material).filter(Boolean) as string[]);
     for (const id of ids) {
       const family = id.split('-')[0] as string;
       const setId = index.families[family] as string;

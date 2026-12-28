@@ -413,6 +413,20 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'wood-train': { tint: 0xd47a4a },
   'wood-block': { tint: 0xe6b868 },
   'wood-chest': { roughness: [0.45, 0.8] },
+
+  // Kitchen (P109). Granite002A is a grey speckle (mean linear luminance 0.47, p5 0.13,
+  // p95 0.79) and takes a plain multiply tint: a warm counter, a paler windowsill.
+  // Pizza002 is the one food scan (mean 0.29, p5 0.04, p95 0.70): a pitted, uneven skin that
+  // reads as orange peel, kibble, eggshell or a juice sheen once `recolor` with a gain that
+  // lands the albedo at 0.25 to 0.5 before the tint, so no texel clips to the flat tint.
+  'stone-counter': { tint: 0xd9d2c4, roughness: [0.12, 0.4] },
+  'stone-sill': { tint: 0xeee8dc, roughness: [0.2, 0.5] },
+  'food-orange': { tint: 0xf58a14, tintMode: 'recolor', tintGain: 1.9, roughness: [0.45, 0.75] },
+  'food-kibble': { tint: 0x8a5a34, tintMode: 'recolor', tintGain: 1.3, roughness: [0.6, 0.95] },
+  'food-egg': { tint: 0xf3ead8, tintMode: 'recolor', tintGain: 2.4, roughness: [0.35, 0.6] },
+  'food-juice': { tint: 0xf2a21a, tintMode: 'recolor', tintGain: 1.5, roughness: [0.05, 0.25] },
+  // Cereal box board: the cardboard scan under a warm yellow.
+  'cardboard-cereal': { tint: 0xe6b84e },
 };
 
 /**

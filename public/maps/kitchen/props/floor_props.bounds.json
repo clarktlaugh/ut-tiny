@@ -1,0 +1,110 @@
+{
+  "prop": "floor_props",
+  "map": "kitchen",
+  "scale": 40.0,
+  "placement": {
+    "x": 60.0,
+    "y": 0.0,
+    "z": 40.0
+  },
+  "bounds": {
+    "min": {
+      "x": 21.0,
+      "y": -0.0525,
+      "z": 32.02
+    },
+    "max": {
+      "x": 77.1072,
+      "y": 10.01,
+      "z": 65.1438
+    }
+  },
+  "parts": {
+    "kibbleBag": {
+      "min": {
+        "x": 52.02,
+        "y": 0.0,
+        "z": 32.02
+      },
+      "max": {
+        "x": 67.98,
+        "y": 10.01,
+        "z": 47.98
+      }
+    },
+    "dogBowl": {
+      "min": {
+        "x": 63.02,
+        "y": 0.0,
+        "z": 51.02
+      },
+      "max": {
+        "x": 72.98,
+        "y": 1.4,
+        "z": 60.98
+      }
+    },
+    "bowlWater": {
+      "min": {
+        "x": 63.32,
+        "y": 1.34,
+        "z": 51.32
+      },
+      "max": {
+        "x": 72.68,
+        "y": 1.34,
+        "z": 60.68
+      }
+    },
+    "kibble": {
+      "min": {
+        "x": 48.9022,
+        "y": -0.0525,
+        "z": 52.8855
+      },
+      "max": {
+        "x": 77.1072,
+        "y": 1.58,
+        "z": 65.1438
+      }
+    },
+    "juice": {
+      "min": {
+        "x": 21.0,
+        "y": 0.01,
+        "z": 44.7
+      },
+      "max": {
+        "x": 49.3,
+        "y": 0.07,
+        "z": 65.088
+      }
+    },
+    "paperTowels": {
+      "min": {
+        "x": 30.0952,
+        "y": 0.0703,
+        "z": 47.0879
+      },
+      "max": {
+        "x": 49.1122,
+        "y": 0.1611,
+        "z": 64.1048
+      }
+    }
+  },
+  "materials": [
+    "food-juice",
+    "food-kibble",
+    "paper-kibblebag",
+    "paper-kibblebagseal",
+    "paper-kibblelabel",
+    "paper-towel",
+    "rubber-dogbowl",
+    "steel-dogbowl",
+    "water-dogbowl"
+  ],
+  "triangles": 5168,
+  "glbBytes": 131700,
+  "generator": "floor_props.py"
+}
