@@ -110,6 +110,10 @@ export class PlayerController implements Controller {
   private seq = 0;
   private yaw = 0;
   private pitch = 0;
+  /** The yaw sent on the previous tick; the sim's turn of a rider is `pawn.yaw` minus this. */
+  private sentYaw: number | null = null;
+  /** Tick of the last snapshot read, so one snapshot's turn is followed once. */
+  private seenTick: Tick | null = null;
   private wasAlive = false;
   private currentWeapon: WeaponId | null = null;
   private previousWeapon: WeaponId | null = null;
@@ -143,6 +147,7 @@ export class PlayerController implements Controller {
   /** Set the view directly, e.g. at spawn. */
   setView(yaw: number, pitch: number): void {
     this.yaw = wrapAngle(yaw);
+    this.sentYaw = null;
     this.pitch = Math.max(-PITCH_LIMIT, Math.min(PITCH_LIMIT, pitch));
   }
 
@@ -157,10 +162,17 @@ export class PlayerController implements Controller {
       this.currentWeapon = null;
       this.previousWeapon = null;
     } else {
+      // A mover the pawn rides turns it after its own view is set, so the snapshot yaw is ahead
+      // of what we sent. Follow that turn (only while grounded: a rider's yaw changes only
+      // through the carry), then apply mouse look on top.
+      if (pawn && alive && pawn.grounded && this.sentYaw !== null && state.tick !== this.seenTick) {
+        this.yaw = wrapAngle(this.yaw + wrapAngle(pawn.yaw - this.sentYaw));
+      }
       const scale = RADIANS_PER_COUNT * this.settings.sensitivity;
       const ySign = this.settings.invertY ? 1 : -1;
       this.setView(this.yaw - frame.lookX * scale, this.pitch + ySign * frame.lookY * scale);
     }
+    this.seenTick = state.tick;
     this.wasAlive = alive;
     this.trackWeapon(pawn?.weapon ?? null);
 
@@ -183,6 +195,7 @@ export class PlayerController implements Controller {
     }
 
     this.seq += 1;
+    this.sentYaw = this.yaw;
     return {
       seq: this.seq,
       moveX: axis('moveRight', 'moveLeft'),
