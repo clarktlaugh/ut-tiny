@@ -46,14 +46,14 @@ export function installTeleporter(mover: CharacterMover): Teleporter {
   const pending = new Map<PawnId, Pose>();
   const before = mover.step;
   const original = before.bind(mover);
-  mover.step = (pawn, state, input, tick) => {
+  mover.step = (pawn, state, input, tick, env) => {
     const pose = pending.get(pawn);
-    if (!pose) return original(pawn, state, input, tick);
+    if (!pose) return original(pawn, state, input, tick, env);
     pending.delete(pawn);
     mover.teleport(pawn, state, centerForFeet(pose.position, state.crouching, mover), pose.yaw);
     state.pitch = pose.pitch;
     // This tick's command still carries the view from before the teleport.
-    return original(pawn, state, { ...input, yaw: pose.yaw, pitch: pose.pitch }, tick);
+    return original(pawn, state, { ...input, yaw: pose.yaw, pitch: pose.pitch }, tick, env);
   };
   return {
     request(pawn, pose) {
