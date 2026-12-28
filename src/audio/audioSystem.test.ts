@@ -37,7 +37,13 @@ class FakeBackend implements AudioBackend<FakeBuffer> {
   busGain = {} as Record<Bus, number>;
   master = -1;
   disposed = false;
-  loops: { cue: LoopCue; def: SoundDef; samples: Float32Array | null; stopped: boolean }[] = [];
+  loops: {
+    cue: LoopCue;
+    def: SoundDef;
+    samples: Float32Array | null;
+    stopped: boolean;
+    moves: Vec3[];
+  }[] = [];
   reverb: { impulse: StereoSamples | null; wet: number }[] = [];
 
   now(): number {
@@ -58,7 +64,7 @@ class FakeBackend implements AudioBackend<FakeBuffer> {
   play(_b: FakeBuffer, cue: SoundCue, def: SoundDef) {
     const rec = { cue: { ...cue }, def, stopped: false };
     this.played.push(rec);
-    return { stop: () => (rec.stopped = true) };
+    return { stop: () => (rec.stopped = true), setPosition: () => {} };
   }
   setBusGain(bus: Bus, gain: number): void {
     this.busGain[bus] = gain;
@@ -67,9 +73,12 @@ class FakeBackend implements AudioBackend<FakeBuffer> {
     this.master = gain;
   }
   playLoop(b: FakeBuffer, cue: LoopCue, def: SoundDef) {
-    const rec = { cue: { ...cue }, def, samples: b.samples, stopped: false };
+    const rec = { cue: { ...cue }, def, samples: b.samples, stopped: false, moves: [] as Vec3[] };
     this.loops.push(rec);
-    return { stop: () => (rec.stopped = true) };
+    return {
+      stop: () => (rec.stopped = true),
+      setPosition: (p: Vec3) => void rec.moves.push({ ...p }),
+    };
   }
   setReverb(impulse: StereoSamples | null, wet: number): void {
     this.reverb.push({ impulse, wet });
@@ -360,5 +369,22 @@ describe('AudioContext resume', () => {
     const closed = { state: 'closed', resume: vi.fn(async () => {}) };
     expect(await resumeAudio(closed)).toBe(false);
     expect(closed.resume).not.toHaveBeenCalled();
+  });
+});
+
+describe('VoiceHandle.setPosition (P161)', () => {
+  it('moves a running loop and ignores a stopped one', () => {
+    const { backend, audio } = running();
+    const h = audio.startLoop({
+      sound: 'ambTrainClatter',
+      bus: 'music',
+      position: v(1),
+      volume: 1,
+    })!;
+    h.setPosition(v(5));
+    expect(backend.loops[0]!.moves).toEqual([v(5)]);
+    h.stop();
+    h.setPosition(v(9));
+    expect(backend.loops[0]!.moves).toEqual([v(5)]);
   });
 });

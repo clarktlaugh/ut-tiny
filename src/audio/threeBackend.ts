@@ -17,6 +17,7 @@ import { BUSES, REVERB_BUSES, type Bus } from './buses';
 import type { SoundCue } from './eventSounds';
 import { DISTANCE_MODEL, type SoundDef } from './sounds';
 import type { StereoSamples } from './synth';
+import type { Vec3 } from '../sim/types';
 
 export interface ThreeAudioBackendOptions {
   /** Defaults to a new listener (which creates the shared AudioContext). */
@@ -145,6 +146,9 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
       stop: () => {
         if (slot.generation === generation && audio.isPlaying) audio.stop();
       },
+      setPosition: (pos) => {
+        if (slot.generation === generation && audio.isPlaying) this.movePanner(audio, pos);
+      },
     };
   }
 
@@ -171,7 +175,12 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
     audio.setVolume(def.volume * cue.volume);
     audio.play();
     this.loops.add(audio);
-    return { stop: () => this.stopLoop(audio) };
+    return {
+      stop: () => this.stopLoop(audio),
+      setPosition: (pos) => {
+        if (this.loops.has(audio)) this.movePanner(audio, pos);
+      },
+    };
   }
 
   setReverb(impulse: StereoSamples | null, wet: number): void {
@@ -205,6 +214,14 @@ export class ThreeAudioBackend implements AudioBackend<AudioBuffer> {
     this.wet.disconnect();
     this.root.removeFromParent();
     this.root.clear();
+  }
+
+  /** Ramp a positional voice's panner to `pos` (no effect on a non-positional voice). */
+  private movePanner(audio: Audio<GainNode | PannerNode>, pos: Readonly<Vec3>): void {
+    if (!(audio instanceof PositionalAudio)) return;
+    audio.position.set(pos.x, pos.y, pos.z);
+    audio.updateMatrixWorld(true);
+    rampPanner(audio.panner, this.context.currentTime, audio);
   }
 
   private stopLoop(audio: Audio<GainNode | PannerNode>): void {
@@ -251,5 +268,23 @@ function snapPanner(panner: PannerNode, t: number, obj: Object3D): void {
   ] as const) {
     param.cancelScheduledValues(t);
     param.setValueAtTime(v, t);
+  }
+}
+
+/** Seconds a moving voice's panner takes to reach each new position. */
+export const PANNER_RAMP_SECONDS = 0.05;
+
+/** Ramp the panner to the object's world position: no zipper noise at mover speed. */
+export function rampPanner(panner: PannerNode, t: number, obj: Object3D): void {
+  if (!panner.positionX) return;
+  const e = obj.matrixWorld.elements;
+  for (const [param, v] of [
+    [panner.positionX, e[12] ?? 0],
+    [panner.positionY, e[13] ?? 0],
+    [panner.positionZ, e[14] ?? 0],
+  ] as const) {
+    param.cancelScheduledValues(t);
+    param.setValueAtTime(param.value, t);
+    param.linearRampToValueAtTime(v, t + PANNER_RAMP_SECONDS);
   }
 }
