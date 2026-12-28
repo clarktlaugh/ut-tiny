@@ -72,6 +72,7 @@ import {
   sampleProbes,
   type ProbeGrid,
 } from './probes';
+import { SUN_UNIFORMS } from './sunAperture';
 
 const ROOT = new URL('../../../', import.meta.url).pathname;
 
@@ -279,10 +280,11 @@ describe('probe-lit materials', () => {
 });
 
 describe('detail files (P81)', () => {
-  it('masks every direct term but the point lights, swaps the scene probe for the local one and drops the diffuse IBL', () => {
+  it('masks every direct term but the point and directional lights, swaps the scene probe for the local one and drops the diffuse IBL', () => {
     for (const name of DETAIL_HOOK_CHUNKS) expect(ShaderChunk[name], name).toBeTypeOf('string');
     const chunk = detailLightsChunk(ShaderChunk.lights_fragment_begin);
-    expect(chunk).toContain('// ut-tiny: directional light is baked');
+    expect(chunk).toContain('// ut-tiny: spot light is baked');
+    expect(chunk).toContain('directLight.color *= utSunAperture( geometryPosition );'); // P160
     expect(chunk).toContain('NUM_POINT_LIGHTS > 0');
     expect(chunk).not.toContain('getLightProbeIrradiance( lightProbe');
     expect(chunk).not.toContain('getLightProbeIrradiance( utSh,');
@@ -513,8 +515,10 @@ describe('lightmapped statics', () => {
     );
     expect(begin).toContain('pointLights[ i ]'); // the bulb's loop survives
     expect(begin).not.toContain('getAmbientLightIrradiance( ambientLightColor )');
-    expect(begin).not.toContain('directionalLights[ i ];\n\n\t\tgetDirectionalLightInfo');
-    expect(begin.split('#if 0').length - 1).toBe(6);
+    // The sun can be the real-time light (P160): its loop stays, behind the window aperture.
+    expect(begin).toContain('directionalLights[ i ]');
+    expect(begin).toContain('directLight.color *= utSunAperture( geometryPosition );');
+    expect(begin.split('#if 0').length - 1).toBe(5);
     const maps = editChunk(
       'lights_fragment_maps',
       ShaderChunk.lights_fragment_maps,
@@ -557,7 +561,9 @@ describe('lightmapped statics', () => {
     material.onBeforeCompile(shader as never, null as never);
     expect(shader.fragmentShader).toContain('utDetailNormalMap'); // P65 first
     expect(shader.fragmentShader).toContain('uniform float utLightmapRange;');
-    expect(shader.fragmentShader).toContain('// ut-tiny: directional light is baked');
+    expect(shader.fragmentShader).toContain('// ut-tiny: spot light is baked');
+    expect(shader.fragmentShader).toContain('float utSunAperture(');
+    expect(shader.uniforms.utSunOn).toBe(SUN_UNIFORMS.utSunOn);
     expect(shader.uniforms.utLightmapRange).toBe(uniforms.utLightmapRange);
     expect(material.customProgramCacheKey()).toContain('ut-static');
     // Again with an HDR atlas: same uniforms object, new values, no second hook.

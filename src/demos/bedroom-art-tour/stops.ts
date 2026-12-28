@@ -110,10 +110,10 @@ export const CLOSE_UPS: readonly TourStop[] = [
   {
     name: 'blind-bars',
     group: 'closeup',
-    title: 'Blind bars on the carpet',
+    title: 'Blind bars on the duvet and the carpet',
     caption:
-      'The sun through the blinds on the carpet between the chest and the rug: the bars should be hard-edged and tilted with the slats, with the carpet’s pile visible inside them and the cool fill in the shadow.',
-    pose: lookAtPose(v(-10, 30, 50), v(-14, 0, 8)),
+      'The sun through the blinds across the duvet and down onto the carpet by the bed’s foot (the real-time sun, P160): the bars should be hard-edged and tilted with the slats, with the fabric and the carpet’s pile visible inside them, the cool fill in the shadow, and the crawl space under the bed left dark.',
+    pose: lookAtPose(v(-12, 28, 36), v(-40, 10, -8)),
   },
   {
     name: 'night-light',

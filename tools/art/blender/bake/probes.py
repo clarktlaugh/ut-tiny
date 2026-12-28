@@ -8,10 +8,12 @@ at index ``(iz × dims.y + iy) × dims.x + ix``, 9 coefficients × RGB in the or
 Y20, Y21, Y22), in game axes (Y up).
 
 How a probe is measured: every probe is a small white sphere (1 cm) and one Cycles bake of
-the **diffuse lighting without colour**, all lights on (the bulb included: for a moving
-object the bulb's bounce is indirect light, and its direct term is the real-time light on
-top), writes each sphere's irradiance E(n) over the sphere of normals into a tile of one
-image. That is the cosine-convolved radiance, exactly what an SH9 irradiance probe
+the **diffuse lighting without colour** writes each sphere's irradiance E(n) over the sphere
+of normals into a tile of one image. The mixed-lighting rule holds as in the atlas (P160): one
+pass bakes every light but the map's real-time one, direct and indirect, a second bakes the
+real-time light's indirect term alone (its bounce), and they add; the real-time light's
+direct term is the renderer's ``PointLight`` or ``DirectionalLight`` on top, so a moving
+object is never lit by it twice. That is the cosine-convolved radiance, exactly what an SH9 irradiance probe
 represents, so the radiance coefficients three.js expects are ``∫ E(n) Y_lm(n) dn / Â_l``
 with ``Â = (π, 2π/3, π/4)`` per band. One bake for the whole grid replaces hundreds of
 cubemap renders and gives a band-limited result with no aliasing from l > 2 content.
@@ -245,6 +247,38 @@ def fill_invalid(coeffs: np.ndarray, valid: np.ndarray, dims) -> np.ndarray:
 # ---------------------------------------------------------------------------
 
 
+def bake_split(scene, spheres, image, mapdef) -> tuple[np.ndarray, dict]:
+    """Every light but the real-time one (direct + indirect), plus the real-time light's
+    indirect term alone, the split ``lightmaps.bake_passes`` makes for the atlas."""
+    lights = common.scene_lights()
+    realtime = common.realtime_lights(mapdef)
+    others = [o for o in lights.values() if o not in realtime]
+    for o in realtime:
+        o.hide_render = True
+    a = common.bake_diffuse(scene, spheres, image, {"DIRECT", "INDIRECT"}, common.LIGHTMAP_UV, 0)
+    for o in realtime:
+        o.hide_render = False
+    out = a
+    if realtime:
+        world = scene.world
+        bg = world.node_tree.nodes.get("Background") if world and world.use_nodes else None
+        strength = bg.inputs["Strength"].default_value if bg else None
+        for o in others:
+            o.hide_render = True
+        if bg:
+            bg.inputs["Strength"].default_value = 0.0
+        b = common.bake_diffuse(scene, spheres, image, {"INDIRECT"}, common.LIGHTMAP_UV, 0)
+        for o in others:
+            o.hide_render = False
+        if bg:
+            bg.inputs["Strength"].default_value = strength
+        out = a.copy()
+        out[..., :3] += b[..., :3]
+    lighting = {"realtimeRule": common.realtime_record(mapdef, realtime),
+                "directExcluded": [o.name for o in realtime], "directBaked": [o.name for o in others]}
+    return out, lighting
+
+
 def main() -> None:
     args = common.parse_args("probes.py", _extra)
     timer = common.Timer()
@@ -281,8 +315,9 @@ def main() -> None:
     image = common.new_float_image("Probes", width, height)
     common.point_materials_at(spheres, image)
     common.configure_cycles(scene, samples)
-    rgba = common.bake_diffuse(scene, spheres, image, {"DIRECT", "INDIRECT"}, common.LIGHTMAP_UV, 0)
-    print(f"baked {len(spheres)} probe spheres ({width}×{height}, {samples} spp) in {timer.mark('bake')} s")
+    rgba, lighting = bake_split(scene, spheres, image, mapdef)
+    print(f"baked {len(spheres)} probe spheres ({width}×{height}, {samples} spp) in {timer.mark('bake')} s; "
+          f"direct term left to the renderer: {', '.join(lighting['directExcluded']) or 'none'}")
 
     dirs, weight = tile_directions()
     coeffs = np.zeros((n, 9, 3), dtype=np.float64)
@@ -305,7 +340,7 @@ def main() -> None:
         "dims": dict(zip("xyz", dims)), "count": n, "bytes": out.stat().st_size,
         "valid": int(valid.sum()), "invalid": [i for i in range(n) if not valid[i]],
         "samples": samples, "sphereRadius": SPHERE_RADIUS, "tile": [TILE_W, TILE_H],
-        "irradianceScale": IRRADIANCE_SCALE,
+        "irradianceScale": IRRADIANCE_SCALE, "lighting": lighting,
         "ambient": {"min": round(float(dc.min()), 6), "median": round(float(np.median(dc)), 6),
                     "max": round(float(dc.max()), 6)},
         "seconds": timer.marks, "totalSeconds": timer.total(),

@@ -8,6 +8,7 @@ import {
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PointLight,
   Quaternion,
   Vector3,
   type Object3D,
@@ -43,6 +44,11 @@ import {
 } from './entityViews';
 import { pickupMotion, PICKUP_HOVER, WorldModelLibrary } from '../viewmodel/worldModels';
 import { LAUNDRY_SKETCH } from './fixtures/laundrySketch';
+import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
+import { LAUNDRY_ROOM } from '../../maps/laundry-room';
+import { SUN_UNIFORMS, apertureAt } from '../art/sunAperture';
+import { DEFAULT_SUN_LUX, SUN_DRIFT_PERIOD, findSunWindow, sunFootprint } from '../art/sunlight';
+import { luminance } from '../art/lightmapped';
 import { MapView, mapBounds, DEFAULT_LIGHTS } from './mapView';
 import { MaterialLibrary, kelvinToRgb, placeholderColor, PLACEHOLDER_COLORS } from './materials';
 import { SceneView } from './sceneView';
@@ -769,6 +775,112 @@ describe('MapView art layer', () => {
     expect(view.lights.children.every((l) => l.visible)).toBe(true);
     expect(bulb.decay).toBe(0);
     expect(bulb.intensity).toBe(1.4);
+    view.dispose();
+  });
+
+  /** An art root with one mesh per slot, tagged the way `applyArtScene` and `applyDetailScene` do. */
+  function artRoot(slots: readonly string[], detail: readonly string[] = []): Group {
+    const root = new Group();
+    for (const slot of slots) {
+      const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+      mesh.name = slot;
+      mesh.userData = { art: { slot } };
+      root.add(mesh);
+    }
+    for (const slot of detail) {
+      const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+      mesh.name = `detail:${slot}`;
+      mesh.userData = { art: { slot, detail: true } };
+      root.add(mesh);
+    }
+    return root;
+  }
+
+  const visibleLights = (view: MapView) => {
+    const out: Object3D[] = [];
+    for (const child of view.lights.children) {
+      if (!child.visible) continue;
+      child.traverse((o) => {
+        if ((o as { isLight?: boolean }).isLight) out.push(o);
+      });
+    }
+    return out;
+  };
+
+  it("keeps a map's first castShadow light real-time whatever its kind: the bedroom's sun (P160)", () => {
+    const view = new MapView(KIDS_BEDROOM);
+    const sun = view.realtimeLight;
+    expect(sun).toBeInstanceOf(DirectionalLight);
+    expect(view.bulb).toBeNull();
+    const root = artRoot(
+      ['plastic-blind', 'glass-window', 'carpet-floor', 'wall-paint', 'fabric-duvet'],
+      ['fabric-dustbunny'],
+    );
+    view.addArt(root);
+    view.setArtVisible(true);
+    // One real-time light: the sun with its shadow; no shadow-casting point light is live.
+    const live = visibleLights(view);
+    expect(live).toEqual([sun]);
+    expect(live.some((l) => l instanceof PointLight && l.castShadow)).toBe(false);
+    const light = sun as DirectionalLight;
+    expect(light.castShadow).toBe(true);
+    expect(light.shadow.mapSize.x).toBe(2048);
+    expect(light.intensity).toBeCloseTo(DEFAULT_SUN_LUX / 683 / luminance(light.color), 6);
+    expect(view.artSun).toBe(light);
+    // The blinds and the bed cast; glass, the room's slabs and the detail only receive.
+    const casts = (name: string) => (root.getObjectByName(name) as Mesh).castShadow;
+    expect(casts('plastic-blind')).toBe(true);
+    expect(casts('fabric-duvet')).toBe(true);
+    expect(casts('glass-window')).toBe(false);
+    expect(casts('carpet-floor')).toBe(false);
+    expect(casts('wall-paint')).toBe(false);
+    expect(casts('detail:fabric-dustbunny')).toBe(false);
+
+    // The shadow camera holds the whole beam: every footprint corner projects inside it.
+    const window = findSunWindow(KIDS_BEDROOM, KIDS_BEDROOM.lights[1]!.direction!)!;
+    expect(window).not.toBeNull();
+    const dir = light.target.position.clone().sub(light.position).normalize();
+    light.shadow.camera.position.copy(light.position);
+    light.shadow.camera.lookAt(light.target.position);
+    light.shadow.camera.updateMatrixWorld();
+    for (const p of sunFootprint(window, dir, view.bounds)) {
+      const ndc = p.clone().project(light.shadow.camera);
+      for (const c of [ndc.x, ndc.y, ndc.z]) expect(Math.abs(c)).toBeLessThanOrEqual(1);
+    }
+    // The aperture is on and passes the beam only: the bed plateau in it, the desk corner not.
+    expect(SUN_UNIFORMS.utSunOn.value).toBe(1);
+    expect(apertureAt(new Vector3(-40, 22, -10), window, dir)).toBe(true);
+    expect(apertureAt(new Vector3(60, 0, 40), window, dir)).toBe(false);
+
+    // The bars drift: a quarter period swings the direction a degree about the vertical.
+    view.updateSun(SUN_DRIFT_PERIOD / 4);
+    const drifted = light.target.position.clone().sub(light.position).normalize();
+    expect((drifted.angleTo(dir) * 180) / Math.PI).toBeCloseTo(1, 1);
+    expect(drifted.y).toBeCloseTo(dir.y, 6);
+
+    view.setArtVisible(false);
+    expect(SUN_UNIFORMS.utSunOn.value).toBe(0);
+    expect(view.artSun).toBeNull();
+    expect(view.lights.children.every((l) => l.visible)).toBe(true);
+    expect(light.intensity).toBe(1.1);
+    view.dispose();
+  });
+
+  it('still keeps the laundry room its bulb, with the aperture off', () => {
+    const view = new MapView(LAUNDRY_ROOM);
+    view.addArt(artRoot(['plastic-blind', 'wood-shelf']));
+    view.setArtVisible(true);
+    const live = visibleLights(view);
+    expect(live).toHaveLength(1);
+    expect(live[0]).toBeInstanceOf(PointLight);
+    expect((live[0] as PointLight).castShadow).toBe(true);
+    expect(view.realtimeLight).toBe(live[0]);
+    expect(view.artSun).toBeNull();
+    expect(SUN_UNIFORMS.utSunOn.value).toBe(0);
+    // A bulb map leaves the statics casting nothing, as before.
+    view.art.traverse((o) => {
+      if (o instanceof Mesh) expect(o.castShadow).toBe(false);
+    });
     view.dispose();
   });
 

@@ -6,12 +6,15 @@
  * A static material comes from P65's `ArtMaterialLibrary` by slot name and is
  * extended so that
  *
- * - **direct light from every light except the bulb is zero**: the atlas
- *   already holds the window's direct light, the sky fill, the drum lamp and
- *   all indirect light, so the hooked `lights_fragment_begin` drops the
- *   directional, spot, sun, rect-area, hemisphere and ambient terms and the
- *   scene light probe, and keeps the point-light loop (the bulb, whose
- *   direct term and shadow stay real-time, plus any transient FX flash);
+ * - **direct light from every light except the map's real-time one is
+ *   zero**: the atlas already holds the other lights' direct terms and all
+ *   indirect light, so the hooked `lights_fragment_begin` drops the spot,
+ *   sun, rect-area, hemisphere and ambient terms and the scene light probe,
+ *   and keeps the point-light loop (the laundry's bulb, plus any transient
+ *   FX flash) and the directional loop (the bedroom's sun through the
+ *   blinds, P160), each masked by the sun aperture (`sunAperture.ts`). With
+ *   the art on, `MapView` hides every map light but the real-time one, so a
+ *   loop that is kept only ever sees that light;
  * - `lightMap` is the atlas through the `Lightmap` UV set (`uv1`, texture
  *   channel 1), decoded from RGBM by the manifest `range` in
  *   `lights_fragment_maps`, with the diffuse IBL term removed (the lightmap
@@ -36,6 +39,7 @@ import type { LightDef, MaterialId } from '../../sim/types';
 import type { HookableShader } from '../materials/detailShader';
 import { kelvinToColor } from '../scene/materials';
 import type { ArtLightmap } from './manifest';
+import { SUN_APERTURE_EDIT, SUN_PARS, bindSunUniforms } from './sunAperture';
 
 /** Chunks the static extension replaces; a missing one means three.js renamed it. */
 export const STATIC_HOOK_CHUNKS = [
@@ -55,7 +59,7 @@ export interface StaticLightingUniforms {
 /** `Material.userData` key of the static extension's uniforms. */
 const USER_DATA_KEY = 'utStaticLit';
 /** Bump when the GLSL changes so three.js does not reuse a stale program. */
-const CACHE_KEY = 'ut-static-1';
+const CACHE_KEY = 'ut-static-2';
 
 /** Luminous efficacy Cycles assumes for a white light (lm per W), as `lib/lighting.py`. */
 export const LUMENS_PER_WATT = 683;
@@ -171,13 +175,13 @@ interface Edit {
   readonly what: string;
 }
 
-/** Edits to `lights_fragment_begin`: every direct term but the point lights goes. */
+/**
+ * Edits to `lights_fragment_begin`: every direct term but the point and
+ * directional lights goes (the one real-time light is one of those, P160),
+ * and the directional term passes the sun aperture.
+ */
 export const DIRECT_LIGHT_EDITS: readonly Edit[] = [
-  {
-    what: 'directional lights',
-    find: '#if ( NUM_DIR_LIGHTS > 0 ) && defined( RE_Direct )',
-    replace: '#if 0 // ut-tiny: directional light is baked',
-  },
+  SUN_APERTURE_EDIT,
   {
     what: 'spot lights',
     find: '#if ( NUM_SPOT_LIGHTS > 0 ) && defined( RE_Direct )',
@@ -260,8 +264,12 @@ export function applyStaticLightingHooks(
   if (!begin || !maps) throw new Error('lightmapped: three.js is missing a lights chunk');
   shader.uniforms.utLightmapRange = uniforms.utLightmapRange;
   shader.uniforms.utLightmapRgbm = uniforms.utLightmapRgbm;
+  bindSunUniforms(shader.uniforms);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <lightmap_pars_fragment>', `#include <lightmap_pars_fragment>${PARS}`)
+    .replace(
+      '#include <lightmap_pars_fragment>',
+      `#include <lightmap_pars_fragment>${PARS}${SUN_PARS}`,
+    )
     .replace(
       '#include <lights_fragment_begin>',
       editChunk('lights_fragment_begin', begin, DIRECT_LIGHT_EDITS),

@@ -10,10 +10,13 @@ From the assembled scene (``rooms/<map>_scene.py`` → ``.cache/<map>-scene.blen
 3. bakes the diffuse lighting **without colour** (irradiance, so the game multiplies it by the
    real albedo) in two Cycles passes and adds them, the **mixed-lighting rule**:
 
-   - pass A, the bulb hidden: direct + indirect light from the window, the sky fill and the
-     static practicals (the dryer's drum lamp);
-   - pass B, only the bulb on: its indirect light alone. The bulb's direct term and shadow
-     stay a real-time ``PointLight`` so pawns cast a shadow from the key light.
+   - pass A, the map's real-time light hidden: direct + indirect light from every other
+     light (the laundry's window, sky fill and drum lamp; the bedroom's fixture, night-light,
+     laptop and sky fill);
+   - pass B, only the real-time light on: its indirect light alone. Its direct term and
+     shadow stay real-time so pawns cast a shadow from the key light. The real-time light is
+     the first ``castShadow`` entry of ``MapDef.lights`` of any kind (P160,
+     ``common.realtime_lights``): the laundry's bulb, the bedroom's sun through the blinds.
 
    The sum is multiplied by π so the atlas holds irradiance in three.js' convention (a
    ``lightMap`` texel is what ``RE_IndirectDiffuse`` multiplies by ``albedo / π``), flooded
@@ -523,12 +526,15 @@ def _bake_groups(scene, objs, image, pass_filter: set[str], margin_px: int) -> n
     return out
 
 
-def bake_passes(scene, objs, image, samples: int, margin_px: int) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Pass A (everything but the bulb, direct + indirect) and pass B (bulb only, indirect)."""
+def bake_passes(scene, objs, image, samples: int, margin_px: int,
+                mapdef: dict) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Pass A (everything but the real-time light, direct + indirect) and pass B (the
+    real-time light only, indirect)."""
     lights = common.scene_lights()
-    bulbs = common.realtime_lights()
+    bulbs = common.realtime_lights(mapdef)
     if not bulbs:
-        raise RuntimeError("no real-time bulb in the scene (lights named Bulb*)")
+        raise RuntimeError("no Cycles light matches the MapDef's real-time light "
+                           f"({common.realtime_record(mapdef, [])})")
     others = [o for o in lights.values() if o not in bulbs]
     world = scene.world
     world_strength = world.node_tree.nodes["Background"].inputs["Strength"].default_value if world and world.use_nodes else None
@@ -551,6 +557,8 @@ def bake_passes(scene, objs, image, samples: int, margin_px: int) -> tuple[np.nd
         world.node_tree.nodes["Background"].inputs["Strength"].default_value = world_strength
 
     report = {"realtime": [o.name for o in bulbs], "baked": [o.name for o in others],
+              "realtimeRule": common.realtime_record(mapdef, bulbs),
+              "directExcluded": [o.name for o in bulbs], "directBaked": [o.name for o in others],
               "metalMaterials": sorted(m.name for m in _metal_materials(objs)),
               "passA": _stats(a), "passB": _stats(b)}
     return a, b, report
@@ -614,7 +622,8 @@ def main() -> None:
     for o in objs:
         common.ensure_lightmap_uv(o)
     timer.mark("prepare")
-    packing = pack_atlas(objs, atlas, common.room_interior(common.load_mapdef(args)))
+    mapdef = common.load_mapdef(args)
+    packing = pack_atlas(objs, atlas, common.room_interior(mapdef))
     print(f"packed {len(objs)} meshes ({packing['islands']} islands, {packing['hiddenFaces']} of {packing['faces']} faces hidden) "
           f"into {atlas}²: {packing['texelsPerMeter']} texels/m ({packing['texelMm']} mm) on the big surfaces, "
           f"coverage {packing['coverage']:.2f}, in {timer.mark('pack')} s")
@@ -627,7 +636,7 @@ def main() -> None:
     _set_transmission(mats, False)
     margin_px = max(1, round(BAKE_MARGIN_PER_1K * atlas / 1024))
     try:
-        a, b, lighting = bake_passes(scene, objs, image, samples, margin_px)
+        a, b, lighting = bake_passes(scene, objs, image, samples, margin_px, mapdef)
     finally:
         _set_transmission(mats, True)
     print(f"baked two passes at {samples} spp in {timer.mark('bake')} s: "
