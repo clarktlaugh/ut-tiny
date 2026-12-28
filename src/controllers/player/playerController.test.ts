@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { Buttons } from '../../sim/types';
+import { afterEach, describe, expect, it } from 'vitest';
+import { Buttons, TICK_RATE, type MoverDef, type PawnState } from '../../sim/types';
+import { createWorld, type SimWorld } from '../../sim/world';
+import { TEST_WORLD_RULES, flatMap, worldOptions } from '../../sim/world/testing';
 import { defaultBindings, WHEEL_DOWN, WHEEL_UP } from './bindings';
 import { PITCH_LIMIT, PlayerController, RADIANS_PER_COUNT, wrapAngle } from './playerController';
 import { pawn, worldState } from './testUtil';
@@ -140,5 +142,74 @@ describe('PlayerController', () => {
   it('produces neutral movement when nothing is pressed', () => {
     const cmd = make().produce(0, worldState());
     expect(cmd).toMatchObject({ moveX: 0, moveY: 0, buttons: 0, weapon: 0 });
+  });
+});
+
+describe('PlayerController on a spinning mover', () => {
+  const RATE = 1;
+  const DISC: MoverDef = {
+    brush: {
+      shape: 'cylinder',
+      position: { x: 0, y: 0.25, z: 0 },
+      size: { x: 10, y: 0.5, z: 0 },
+      material: 'test',
+    },
+    motion: {
+      kind: 'spin',
+      pivot: { x: 0, y: 0.25, z: 0 },
+      axis: { x: 0, y: 1, z: 0 },
+      rate: RATE,
+    },
+  };
+  const worlds: SimWorld[] = [];
+  afterEach(() => {
+    for (const w of worlds.splice(0)) w.dispose();
+  });
+
+  async function start(x: number) {
+    const map = flatMap({
+      movers: [DISC],
+      spawns: [{ position: { x, y: 0.5, z: 0 }, yaw: 0, pitch: 0 }],
+    });
+    const w = await createWorld(
+      worldOptions({ map, rules: { ...TEST_WORLD_RULES, spawnProtection: 0 } }),
+    );
+    worlds.push(w);
+    const id = w.addPlayer('p', { name: 'P', isBot: false });
+    const c = new PlayerController({ pawnId: id, settings });
+    const tick = () => {
+      const cmd = c.produce(w.tick + 1, w.getState());
+      w.step(new Map([[id, cmd]]));
+      return cmd;
+    };
+    for (let i = 0; i < 20; i++) tick();
+    return { w, c, tick, pawnOf: () => w.getEntity(id) as PawnState };
+  }
+
+  it('turns the sent yaw and the snapshot yaw by rate × dt each tick while riding', async () => {
+    const { tick, pawnOf } = await start(3);
+    const dt = 1 / TICK_RATE;
+    let prev = tick().yaw;
+    for (let i = 0; i < 30; i++) {
+      const cmd = tick();
+      expect(wrapAngle(cmd.yaw - prev)).toBeCloseTo(RATE * dt, 6);
+      prev = cmd.yaw;
+    }
+    expect(wrapAngle(pawnOf().yaw - prev)).toBeCloseTo(RATE * dt, 6);
+  });
+
+  it('leaves the yaw unchanged off the disc', async () => {
+    const { tick } = await start(30);
+    const yaw = tick().yaw;
+    for (let i = 0; i < 30; i++) expect(tick().yaw).toBeCloseTo(yaw, 9);
+  });
+
+  it('applies mouse look on top of the turn', async () => {
+    const { c, tick } = await start(3);
+    const dt = 1 / TICK_RATE;
+    const prev = tick().yaw;
+    c.input.look(100, 0);
+    const cmd = tick();
+    expect(wrapAngle(cmd.yaw - prev)).toBeCloseTo(RATE * dt - 100 * RADIANS_PER_COUNT, 6);
   });
 });

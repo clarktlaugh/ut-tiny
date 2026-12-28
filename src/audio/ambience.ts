@@ -34,6 +34,28 @@ export interface AmbienceSoundDef {
   interval?: readonly [number, number];
   /** Extra gain on top of the sound's own volume. Default 1. */
   volume?: number;
+  /**
+   * The mover the sound rides: a name in `AMBIENCE_MOVERS` or an index into
+   * `MapDef.movers`. A `loop` voice follows it every `update`.
+   */
+  mover?: string | number;
+}
+
+/** Named movers for `AmbienceSoundDef.mover`: `MapDef.movers` indices. */
+export const AMBIENCE_MOVERS: Readonly<Record<string, number>> = {
+  // The Kid's Bedroom train's engine: the first car, which leads the loop.
+  train: 0,
+};
+
+/** Where the movers are right now, by `MapDef.movers` index; undefined for an unknown index. */
+export type MoverPositions = (index: number) => Readonly<Vec3> | undefined;
+
+/** The mover index an ambience entry rides, or undefined. */
+export function moverIndex(def: Readonly<AmbienceSoundDef>): number | undefined {
+  const m = def.mover;
+  if (m === undefined) return undefined;
+  if (typeof m === 'number') return m;
+  return Object.hasOwn(AMBIENCE_MOVERS, m) ? AMBIENCE_MOVERS[m] : undefined;
 }
 
 /** Ambience keys the audio module knows. Unknown keys in a map are skipped. */
@@ -44,7 +66,7 @@ export const AMBIENCE_SOUNDS: Readonly<Record<string, AmbienceSoundDef>> = {
   // Kid's Bedroom (P106).
   'tv-through-wall': { sound: 'ambTvThroughWall', mode: 'loop' },
   'clock-tick': { sound: 'ambClockTick', mode: 'loop' },
-  'train-clatter': { sound: 'ambTrainClatter', mode: 'loop' },
+  'train-clatter': { sound: 'ambTrainClatter', mode: 'loop', mover: 'train' },
 };
 
 const L = LAUNDRY_LANDMARKS;
@@ -71,9 +93,8 @@ export const AMBIENCE_POSITIONS: Readonly<Record<string, Readonly<Record<string,
     'tv-through-wall': B.doorFloor && { x: B.doorFloor.x, y: 30, z: 59 },
     // A wind-up alarm clock on the headboard.
     'clock-tick': at(B.bedHead, (B.bedHead?.y ?? 22) + 6),
-    // The train runs round the rug on a 36 × 68 m loop centred on it: one fixed
-    // source at the loop's centre, at the cars' height, is the same distance
-    // from every stretch of track. (Loop voices have no moving position.)
+    // Where the clatter starts, until the first frame moves it onto the engine
+    // (`mover: 'train'`): the rug, at the cars' height.
     'train-clatter': at(B.rug, B.trainRoof?.y ?? 1.8),
   }),
 };
@@ -139,6 +160,7 @@ export class Ambience {
   private wanted = false;
   private loopsStarted = false;
   private readonly handles: VoiceHandle[] = [];
+  private readonly riders: { handle: VoiceHandle; mover: number }[] = [];
   private readonly intervals: IntervalState[] = [];
 
   constructor(
@@ -183,11 +205,21 @@ export class Ambience {
     this.audio.setReverb('none');
   }
 
-  /** Call every frame: starts the loops once the context runs and fires due ticks. */
-  update(): void {
+  /**
+   * Call every frame: starts the loops once the context runs, moves loops that
+   * ride a mover to it (`movers` reads the world; the audio code does not) and
+   * fires due ticks.
+   */
+  update(movers?: MoverPositions): void {
     if (!this.wanted || !this.audio.running) return;
     const now = this.audio.backend.now();
-    if (!this.loopsStarted) this.startLoops(now);
+    if (!this.loopsStarted) this.startLoops(now, movers);
+    if (movers) {
+      for (const r of this.riders) {
+        const p = movers(r.mover);
+        if (p) r.handle.setPosition(p);
+      }
+    }
     for (const it of this.intervals) {
       if (now < it.nextAt) continue;
       const { layer } = it;
@@ -207,26 +239,32 @@ export class Ambience {
     this.stop();
   }
 
-  private startLoops(now: number): void {
+  private startLoops(now: number, movers?: MoverPositions): void {
     this.loopsStarted = true;
     for (const layer of this.layers) {
       if (layer.def.mode === 'interval') {
         this.intervals.push({ layer, nextAt: now + this.spacing(layer.def) });
         continue;
       }
+      const mover = moverIndex(layer.def);
+      const start = mover === undefined ? undefined : movers?.(mover);
+      const position = start ?? layer.position;
       const handle = this.audio.startLoop({
         sound: layer.def.sound,
         bus: 'music',
-        ...(layer.position ? { position: { ...layer.position } } : {}),
+        ...(position ? { position: { ...position } } : {}),
         volume: layer.def.volume ?? 1,
       });
-      if (handle) this.handles.push(handle);
+      if (!handle) continue;
+      this.handles.push(handle);
+      if (mover !== undefined && position) this.riders.push({ handle, mover });
     }
   }
 
   private stopLoops(): void {
     for (const h of this.handles) h.stop();
     this.handles.length = 0;
+    this.riders.length = 0;
     this.intervals.length = 0;
     this.loopsStarted = false;
   }

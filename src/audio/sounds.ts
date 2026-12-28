@@ -562,7 +562,8 @@ export const SOUNDS: Readonly<Record<EffectSoundId, SoundDef>> = {
       ],
     },
     0.3,
-    { refDistance: 30 },
+    // Heard passing by: the loop follows the engine round the rug (P161).
+    { refDistance: 10 },
   ),
 };
 
