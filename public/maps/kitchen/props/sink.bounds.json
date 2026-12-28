@@ -1,0 +1,110 @@
+{
+  "prop": "sink",
+  "map": "kitchen",
+  "scale": 40.0,
+  "placement": {
+    "x": -34.0,
+    "y": 27.5,
+    "z": -58.0
+  },
+  "bounds": {
+    "min": {
+      "x": -56.0,
+      "y": 19.4,
+      "z": -69.2
+    },
+    "max": {
+      "x": -26.0,
+      "y": 49.9495,
+      "z": -46.8
+    }
+  },
+  "parts": {
+    "basin": {
+      "min": {
+        "x": -42.0,
+        "y": 27.5,
+        "z": -69.2
+      },
+      "max": {
+        "x": -26.0,
+        "y": 36.0,
+        "z": -46.8
+      }
+    },
+    "disposal": {
+      "min": {
+        "x": -36.2,
+        "y": 19.4,
+        "z": -60.2
+      },
+      "max": {
+        "x": -31.8,
+        "y": 28.0,
+        "z": -55.8
+      }
+    },
+    "faucet": {
+      "min": {
+        "x": -41.25,
+        "y": 28.0,
+        "z": -65.75
+      },
+      "max": {
+        "x": -38.75,
+        "y": 49.9495,
+        "z": -56.55
+      }
+    },
+    "rack": {
+      "min": {
+        "x": -56.0,
+        "y": 36.0335,
+        "z": -69.01
+      },
+      "max": {
+        "x": -44.0,
+        "y": 45.9665,
+        "z": -48.99
+      }
+    },
+    "dripTray": {
+      "min": {
+        "x": -55.7,
+        "y": 36.0,
+        "z": -68.7
+      },
+      "max": {
+        "x": -44.0,
+        "y": 36.45,
+        "z": -49.3
+      }
+    },
+    "sponge": {
+      "min": {
+        "x": -37.0,
+        "y": 28.0,
+        "z": -66.0
+      },
+      "max": {
+        "x": -33.0,
+        "y": 29.0,
+        "z": -62.0
+      }
+    }
+  },
+  "materials": [
+    "fabric-scourpad",
+    "foam-sponge",
+    "plastic-draintray",
+    "rubber-disposal",
+    "rubber-sprayface",
+    "steel-disposal",
+    "steel-faucet",
+    "steel-rack",
+    "steel-sink"
+  ],
+  "triangles": 3956,
+  "glbBytes": 91144,
+  "generator": "sink.py"
+}

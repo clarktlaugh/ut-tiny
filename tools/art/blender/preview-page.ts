@@ -84,6 +84,20 @@ const HIDES: Record<string, Record<string, string[]>> = {
     pads: ['foam-block'],
     night_light: ['emissive-nightlight'],
   },
+  kitchen: {
+    // P110, batch 1: counters, sink and what stands on them.
+    cabinets: ['wood-cabinet', 'stone-counter', 'tile-backsplash'],
+    sink: ['steel-sink', 'steel-disposal', 'steel-faucet', 'foam-sponge', 'steel-rack'],
+    counter_props: [
+      'wood-board',
+      'steel-knife',
+      'wood-knifehandle',
+      'porcelain-bowl',
+      'food-orange',
+      'plastic-toaster',
+      'paper-flourbag',
+    ],
+  },
 };
 
 /** Brushes a shared material leaves in place (no prop replaces them yet), per map directory. */
@@ -114,8 +128,16 @@ const entry = mapEntry(dir);
 const map = entry && mapByKey(entry.key);
 const mapHides = HIDES[dir];
 if (!map || !mapHides) throw new Error(`no map or props for ${dir}`);
-const PROPS = Object.keys(mapHides);
-const hidden = new Set(Object.values(mapHides).flat());
+// Batches of one map land in parallel: a prop whose GLB is not committed yet keeps its brushes.
+const present = await Promise.all(
+  Object.keys(mapHides).map(async (name) => {
+    const res = await fetch(`/maps/${dir}/props/${name}.bounds.json`);
+    const json = res.ok && (res.headers.get('content-type') ?? '').includes('json');
+    return json ? name : null;
+  }),
+);
+const PROPS = present.filter((n): n is string => n !== null);
+const hidden = new Set(PROPS.flatMap((name) => mapHides[name] ?? []));
 const isHidden = (b: Hidden): boolean => hidden.has(b.material) && !KEEP[dir]?.(b);
 const camDef = map.cameras?.find((c) => c.name === cameraName);
 if (!camDef) throw new Error(`no camera ${cameraName} in ${map.name}`);
