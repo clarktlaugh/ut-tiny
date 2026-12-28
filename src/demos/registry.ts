@@ -40,6 +40,24 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'bedroom-art-tour',
+    title: "Kid's Bedroom art tour",
+    map: 'kids-bedroom',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P107',
+    updated: '2026-12-28',
+    whatToCheck:
+      "The realistic Kid's Bedroom on a guided tour: six cameras and seven close-ups, materials at 0.5 m in Macro mode, the window, night-light and drum fixture, the train, the ambience and the frame rate on the phone.",
+    checklist: [
+      'Next and Back through the thirteen stops: the room reads as a real kid’s bedroom seen by someone 4.5 cm tall; carpet, pine, laminate, duvet cotton, foam, plastic and the paper drum all look like their materials from 5 m.',
+      'Macro (M) at any stop locks the camera 0.5 m from the surface under the crosshair: carpet pile, wood grain, the sheet’s weave, the laptop screen’s grain still show; no blurry texels. Detail off in Options shows the macro texture alone.',
+      'Lighting: the window with its tilted blinds casting bar shadows on the carpet, the night-light’s warm pool at the socket, the paper drum overhead, the laptop screen’s glow, the dusk fill. Grey box in Options reloads the brushes for comparison.',
+      'Frame rate with the Perf overlay: low on the phone stays playable while the train runs; high on desktop keeps bloom and AO without stutter. Switch presets live in Options.',
+      'Ambience: a TV through the wall from the door side, the clock on the shelf, the train’s clatter round the loop; Free walk (G) roams from the current camera with the full movement set.',
+    ],
+  },
+  {
     slug: 'kitchen-layout',
     title: 'Kitchen layout',
     map: 'kitchen',
