@@ -1,0 +1,256 @@
+{
+  "prop": "fridge",
+  "map": "kitchen",
+  "scale": 40.0,
+  "placement": {
+    "x": 66.0,
+    "y": 0.0,
+    "z": -56.0
+  },
+  "bounds": {
+    "min": {
+      "x": 36.0,
+      "y": 0.0,
+      "z": -70.0
+    },
+    "max": {
+      "x": 80.0,
+      "y": 82.0,
+      "z": -14.0
+    }
+  },
+  "parts": {
+    "cabinet": {
+      "min": {
+        "x": 52.0,
+        "y": 0.0,
+        "z": -70.0
+      },
+      "max": {
+        "x": 80.0,
+        "y": 72.0,
+        "z": -41.96
+      }
+    },
+    "freezerDoor": {
+      "min": {
+        "x": 52.0,
+        "y": 52.15,
+        "z": -44.3
+      },
+      "max": {
+        "x": 80.0,
+        "y": 72.0,
+        "z": -42.0
+      }
+    },
+    "fridgeLamp": {
+      "min": {
+        "x": 64.0,
+        "y": 47.3,
+        "z": -47.0
+      },
+      "max": {
+        "x": 68.0,
+        "y": 48.0,
+        "z": -44.6
+      }
+    },
+    "door": {
+      "min": {
+        "x": 48.0,
+        "y": 2.0,
+        "z": -42.0
+      },
+      "max": {
+        "x": 52.25,
+        "y": 50.0,
+        "z": -14.0
+      }
+    },
+    "doorHandle": {
+      "min": {
+        "x": 46.35,
+        "y": 18.0,
+        "z": -16.95
+      },
+      "max": {
+        "x": 48.0,
+        "y": 42.0,
+        "z": -15.85
+      }
+    },
+    "doorBins": {
+      "min": {
+        "x": 52.0,
+        "y": 24.0,
+        "z": -39.5
+      },
+      "max": {
+        "x": 54.6,
+        "y": 44.3,
+        "z": -15.5
+      }
+    },
+    "eggTray": {
+      "min": {
+        "x": 52.0,
+        "y": 0.0,
+        "z": -42.0
+      },
+      "max": {
+        "x": 56.0,
+        "y": 12.0,
+        "z": -14.0
+      }
+    },
+    "shelf": {
+      "min": {
+        "x": 54.0,
+        "y": 11.8,
+        "z": -56.0
+      },
+      "max": {
+        "x": 78.0,
+        "y": 13.0,
+        "z": -43.0
+      }
+    },
+    "jug": {
+      "min": {
+        "x": 57.05,
+        "y": 1.0,
+        "z": -58.95
+      },
+      "max": {
+        "x": 62.95,
+        "y": 12.0,
+        "z": -53.02
+      }
+    },
+    "crispers": {
+      "min": {
+        "x": 54.0,
+        "y": 1.0,
+        "z": -68.0
+      },
+      "max": {
+        "x": 78.0,
+        "y": 11.0,
+        "z": -58.0
+      }
+    },
+    "magnet1": {
+      "min": {
+        "x": 54.0,
+        "y": 61.0,
+        "z": -42.0
+      },
+      "max": {
+        "x": 62.0,
+        "y": 62.0,
+        "z": -30.0
+      }
+    },
+    "sideMagnetA": {
+      "min": {
+        "x": 44.0,
+        "y": 62.0,
+        "z": -57.0
+      },
+      "max": {
+        "x": 52.0,
+        "y": 63.0,
+        "z": -48.0
+      }
+    },
+    "sideMagnetB": {
+      "min": {
+        "x": 44.0,
+        "y": 52.0,
+        "z": -50.0
+      },
+      "max": {
+        "x": 52.0,
+        "y": 53.0,
+        "z": -42.0
+      }
+    },
+    "notepad": {
+      "min": {
+        "x": 52.0,
+        "y": 53.8,
+        "z": -42.0
+      },
+      "max": {
+        "x": 68.0,
+        "y": 56.05,
+        "z": -30.0
+      }
+    },
+    "drawing": {
+      "min": {
+        "x": 36.0,
+        "y": 41.4,
+        "z": -42.0
+      },
+      "max": {
+        "x": 48.0,
+        "y": 43.15,
+        "z": -30.0
+      }
+    },
+    "cereal": {
+      "min": {
+        "x": 70.05,
+        "y": 72.0,
+        "z": -68.95
+      },
+      "max": {
+        "x": 77.95,
+        "y": 82.0,
+        "z": -66.1816
+      }
+    }
+  },
+  "materials": [
+    "cardboard-backing",
+    "cardboard-cereal",
+    "emissive-fridgelamp",
+    "food-apple",
+    "food-carrot",
+    "food-egg",
+    "food-lettuce",
+    "glass-crisper",
+    "glass-jar",
+    "glass-shelf",
+    "paper-binding",
+    "paper-cereallabel",
+    "paper-drawing",
+    "paper-label",
+    "paper-notepad",
+    "plastic-bottle",
+    "plastic-cap",
+    "plastic-crisper",
+    "plastic-doorbin",
+    "plastic-doorliner",
+    "plastic-eggtray",
+    "plastic-fridgeliner",
+    "plastic-grille",
+    "plastic-jug",
+    "plastic-ketchup",
+    "plastic-magnet",
+    "plastic-magnet-blue",
+    "plastic-magnet-red",
+    "plastic-magnet-yellow",
+    "plastic-mustard",
+    "plastic-trim",
+    "rubber-gasket",
+    "steel-fridge",
+    "steel-fridgedoor",
+    "steel-handle"
+  ],
+  "triangles": 9208,
+  "glbBytes": 233048,
+  "generator": "fridge.py"
+}

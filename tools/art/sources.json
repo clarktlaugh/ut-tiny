@@ -203,6 +203,25 @@
       "license": "CC0",
       "url": "https://ambientcg.com/view?id=WoodFloor064",
       "fetched": "2026-12-25"
+    },
+    {
+      "id": "Granite002A",
+      "source": "ambientcg",
+      "families": ["stone"],
+      "tileMeters": 0.6,
+      "size": 1024,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Granite002A",
+      "fetched": "2026-12-28"
+    },
+    {
+      "id": "Pizza002",
+      "source": "ambientcg",
+      "families": ["food"],
+      "tileMeters": 0.2,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Pizza002",
+      "fetched": "2026-12-28"
     }
   ]
 }

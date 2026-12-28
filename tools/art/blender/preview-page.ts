@@ -97,6 +97,22 @@ const HIDES: Record<string, Record<string, string[]>> = {
       'plastic-toaster',
       'paper-flourbag',
     ],
+    // P111; the back burners glow from `VolumeState.active` (the sidecar's `scheduled` table).
+    stove: ['enamel-stove', 'steel-burner', 'steel-pot', 'steel-lid', 'steel-hood', 'fabric-towel'],
+    fridge: [
+      'steel-fridge',
+      'plastic-fridgeliner',
+      'steel-fridgedoor',
+      'glass-shelf',
+      'plastic-jug',
+      'plastic-crisper',
+      'plastic-eggtray',
+      'food-egg',
+      'plastic-magnet',
+      'paper-notepad',
+      'paper-drawing',
+      'cardboard-cereal',
+    ],
   },
 };
 
