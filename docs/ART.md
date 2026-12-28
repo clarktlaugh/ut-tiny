@@ -1418,6 +1418,31 @@ P106 baked with P104's rule for the real-time light (the first `Bulb*`, the ceil
 fixture; the sun's direct term baked). P160 (#284) moved the real-time shadow to the sun and
 re-baked this bundle with the new rule: see "The sun re-bake (P160)" below.
 
+#### The sun re-bake (P160)
+
+`npm run art:bake -- bedroom --quality production --samples 128 --force-scene` on the same
+4-core container (2026-12-28), after the rule change of section 8: the sun (`Daylight`) is the
+real-time light, so pass A bakes the fixture (`Bulb`), the night-light, the laptop and the sky
+fill whole and pass B the sun's bounce alone; the probes split the same way. `bake.json` and
+`probes.json` record `directExcluded: ["Daylight"]` and `directBaked: ["Bulb", "LaptopScreen",
+"NightLight", "SkyFill"]`. A preview run first (`--quality preview`, 64 spp) recorded the same
+split in 8 min.
+
+| Step        | Result                                                                                               | Time     |
+| ----------- | ---------------------------------------------------------------------------------------------------- | -------- |
+| lightmaps   | 2048² atlas, 174.3 texels/m, coverage 0.69, 128 spp × 2; pass A median 0.0051, pass B median 0.0008  | 29 min   |
+| probes      | 8 × 6 × 7 grid, 318 of 336 valid, 256 spp, two passes                                                | 4.6 min  |
+| environment | six 256² faces at 384 spp (every light on: reflections)                                              | 3.3 min  |
+| pack        | `scene.glb` unchanged (same geometry), new atlas, `probes.bin`, `env.ktx2`; `budget.bytes` 7 641 321 | 33 s     |
+| total       |                                                                                                      | 37.6 min |
+
+Whole frame with the sun on (production build, SwiftShader, art tour frozen at a stop, as
+P92): high overview 288 calls / 224 k triangles (P107: 268 / 186 k), blind bars 162 / 174 k,
+bed 144 / 170 k; low overview 171 / 122 k (unchanged: no shadow maps on low), blind bars
+74 / 88 k. The statics that cast into the sun's single shadow pass cost more than the
+fixture's six cube faces of dynamic casters did; the high overview stays inside §12's 300 with
+12 to spare.
+
 #### Budgets
 
 | Budget                 | Limit   | Kid's Bedroom                                                                        |
