@@ -34,6 +34,12 @@ import { renderImpulse, type StereoSamples } from './synth';
 
 export interface VoiceHandle {
   stop(): void;
+  /**
+   * Move a positional voice. The panner ramps to the new position over a few
+   * milliseconds so a voice moving at mover speed does not zipper. No effect
+   * on a voice that has no position or has stopped.
+   */
+  setPosition(p: Readonly<Vec3>): void;
 }
 
 /** A looping voice: plays until stopped (ambience beds). */
@@ -204,6 +210,9 @@ export class AudioSystem<TBuffer = unknown> {
       stop: () => {
         if (!this.loops.delete(handle)) return;
         inner.stop();
+      },
+      setPosition: (p) => {
+        if (this.loops.has(handle)) inner.setPosition(p);
       },
     };
     this.loops.add(handle);

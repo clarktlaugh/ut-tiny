@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { createWorld } from '../sim/world';
+import { worldOptions } from '../sim/world/testing';
+import { TICK_RATE } from '../sim/types';
 import { KIDS_BEDROOM, KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../maps/laundry-room';
 import type { Vec3 } from '../sim/types';
@@ -9,6 +12,7 @@ import {
   AMBIENCE_POSITIONS,
   AMBIENCE_SOUNDS,
   ambienceLayers,
+  moverIndex,
   type AmbienceAudio,
 } from './ambience';
 import type { LoopCue } from './audioSystem';
@@ -20,15 +24,18 @@ class FakeAudio implements AmbienceAudio {
   running = false;
   time = 0;
   readonly backend = { now: () => this.time };
-  loops: { cue: LoopCue; stopped: number }[] = [];
+  loops: { cue: LoopCue; stopped: number; moves: Vec3[] }[] = [];
   shots: SoundCue[] = [];
   reverbs: string[] = [];
 
   startLoop(cue: Readonly<LoopCue>) {
     if (!this.running) return null;
-    const rec = { cue: { ...cue }, stopped: 0 };
+    const rec = { cue: { ...cue }, stopped: 0, moves: [] as Vec3[] };
     this.loops.push(rec);
-    return { stop: () => void rec.stopped++ };
+    return {
+      stop: () => void rec.stopped++,
+      setPosition: (p: Vec3) => void rec.moves.push({ ...p }),
+    };
   }
   play(cue: Readonly<SoundCue>): boolean {
     this.shots.push({ ...cue });
@@ -352,7 +359,7 @@ describe('ambiencePlugin', () => {
     const plugin = ambiencePlugin(audio, LAUNDRY_ROOM);
     expect(audio.reverbs).toEqual(['small-room']);
     audio.running = true;
-    plugin.frame!({} as never);
+    plugin.frame!({ state: { entities: [] } } as never);
     expect(audio.live).toBe(2);
     plugin.dispose!();
     expect(audio.live).toBe(0);
@@ -440,5 +447,62 @@ describe('reverb impulse', () => {
     const tail = rms(imp.left, 4480, 4880);
     expect(tail / head).toBeLessThan(0.01);
     expect(imp.left).not.toEqual(imp.right);
+  });
+});
+
+describe('moving loops (P161)', () => {
+  it("the bedroom's train clatter rides the engine mover and is heard passing by", () => {
+    const layer = ambienceLayers(KIDS_BEDROOM.ambience, KIDS_BEDROOM.name).find(
+      (l) => l.key === 'train-clatter',
+    )!;
+    expect(layer.def.mover).toBe('train');
+    expect(moverIndex(layer.def)).toBe(0);
+    expect(SOUNDS.ambTrainClatter.refDistance).toBeLessThanOrEqual(10);
+  });
+
+  it('tracks the engine over a lap of the real world', async () => {
+    const world = await createWorld(worldOptions({ map: KIDS_BEDROOM, seed: 3 }));
+    try {
+      const lookup = (i: number) =>
+        world.getState().entities.find((e) => e.kind === 'mover' && e.placementIndex === i)
+          ?.position;
+      const audio = new FakeAudio();
+      audio.running = true;
+      const a = new Ambience(audio, KIDS_BEDROOM);
+      a.start();
+      const loop = audio.loops.find((l) => l.cue.sound === 'ambTrainClatter')!;
+      const input = new Map();
+      // One lap: loop length 2 * (36 + 68) = 208 m at 9 m/s.
+      const ticks = Math.ceil((208 / 9) * TICK_RATE);
+      let maxSpan = 0;
+      for (let t = 0; t < ticks; t++) {
+        world.step(input);
+        a.update(lookup);
+        const want = lookup(0)!;
+        const got = loop.moves[loop.moves.length - 1]!;
+        expect(got).toEqual(want);
+        maxSpan = Math.max(maxSpan, dist(got, loop.moves[0]!));
+      }
+      expect(loop.moves.length).toBe(ticks);
+      // It went round the rug: well away from where it started.
+      expect(maxSpan).toBeGreaterThan(30);
+    } finally {
+      world.dispose();
+    }
+  });
+
+  it('starts a mover-riding loop at the mover and leaves other loops fixed', () => {
+    const audio = new FakeAudio();
+    audio.running = true;
+    const amb = new Ambience(audio, KIDS_BEDROOM);
+    const engine: Vec3 = { x: 4, y: 1, z: -32 };
+    amb.start();
+    amb.update((i) => (i === 0 ? engine : undefined));
+    const train = audio.loops.find((l) => l.cue.sound === 'ambTrainClatter')!;
+    const clock = audio.loops.find((l) => l.cue.sound === 'ambClockTick')!;
+    expect(clock.moves).toEqual([]);
+    amb.update((i) => (i === 0 ? { x: 5, y: 1, z: -32 } : undefined));
+    expect(train.moves.at(-1)).toEqual({ x: 5, y: 1, z: -32 });
+    expect(clock.moves).toEqual([]);
   });
 });
