@@ -42,6 +42,7 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -57,7 +58,16 @@ import {
   type Primitive,
 } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
-import { dedup, flatten, joinPrimitives, meshopt, prune, weld } from '@gltf-transform/functions';
+import {
+  copyToDocument,
+  dedup,
+  flatten,
+  joinPrimitives,
+  meshopt,
+  prune,
+  unpartition,
+  weld,
+} from '@gltf-transform/functions';
 import { MeshoptEncoder } from 'meshoptimizer';
 // @ts-expect-error -- sharp ships its own types but is installed under tools/art only.
 import sharp from 'sharp';
@@ -181,6 +191,117 @@ async function packScene(
     }
   }
   return { triangles, drawCalls, materials: [...materials].sort(), bytes: size(output) };
+}
+
+/**
+ * The mover parts the lightmap step took out of the bake (P106, `movers-raw.glb`): one node
+ * per `MapDef.movers` entry, in mover-local game meters (world axes, the rest position at
+ * the origin). Unlike `scene.glb` nothing is flattened or joined across nodes, as each car
+ * rides its own mover, and the atlas UVs go: a moving mesh has no lightmap. Decals the
+ * detail record (`decals/detail.json`) places on a mover are copied from `decals.glb` onto
+ * its node, moved by the prop sidecar's `rest`, and the node's extras name the static
+ * copies for the renderer to drop (`replacesDetail`) beside its index (`mover`).
+ */
+async function packMovers(
+  input: string,
+  outDir: string,
+): Promise<{
+  triangles: number;
+  drawCalls: number;
+  materials: string[];
+  movers: number[];
+  decals: number;
+}> {
+  await Promise.all([MeshoptDecoder.ready, MeshoptEncoder.ready]);
+  const io = new NodeIO()
+    .registerExtensions(ALL_EXTENSIONS)
+    .registerDependencies({ 'meshopt.decoder': MeshoptDecoder, 'meshopt.encoder': MeshoptEncoder });
+  const document = await io.read(input);
+  document.setLogger(new Logger(Logger.Verbosity.ERROR));
+  const byIndex = new Map<number, Node>();
+  for (const node of document.getRoot().listNodes()) {
+    const m = /^mover:(\d+)$/.exec(node.getName());
+    if (!m)
+      throw new Error(`${input}: node ${JSON.stringify(node.getName())} is not mover:<index>`);
+    const index = Number(m[1]);
+    byIndex.set(index, node);
+    node.setName(`mover-${index}`);
+    node.setExtras({ mover: index, replacesDetail: [] });
+    for (const prim of node.getMesh()?.listPrimitives() ?? []) {
+      prim.getAttribute('TEXCOORD_1')?.dispose();
+    }
+  }
+
+  // Each mover's rest position, from the prop sidecars' `movers` tables (P103).
+  const rest = new Map<number, number[]>();
+  const propsDir = `${outDir}/props`;
+  if (existsSync(propsDir)) {
+    for (const f of readdirSync(propsDir) as string[]) {
+      if (!f.endsWith('.bounds.json')) continue;
+      const table = readJson<{ movers?: Record<string, { index: number; rest: Vec3Json }> }>(
+        `${propsDir}/${f}`,
+      ).movers;
+      for (const row of Object.values(table ?? {})) {
+        rest.set(row.index, [row.rest.x, row.rest.y, row.rest.z]);
+      }
+    }
+  }
+
+  let decals = 0;
+  const record = `${outDir}/decals/detail.json`;
+  const decalsGlb = `${outDir}/decals/decals.glb`;
+  if (existsSync(record) && existsSync(decalsGlb)) {
+    const placed =
+      readJson<{ decals?: { placed?: { object: string; mover?: number }[] } }>(record).decals
+        ?.placed ?? [];
+    const onMovers = placed.filter((d) => typeof d.mover === 'number' && byIndex.has(d.mover));
+    if (onMovers.length > 0) {
+      const source = await io.read(decalsGlb);
+      const nodes = new Map(
+        source
+          .getRoot()
+          .listNodes()
+          .map((n) => [n.getName(), n] as const),
+      );
+      for (const d of onMovers) {
+        // `decal:<name>:<n>` in the scene is the node `decal-<name>-<n>` in the GLB.
+        const name = d.object.replace(/:/g, '-');
+        const node = nodes.get(name);
+        const at = rest.get(d.mover!);
+        if (!node) throw new Error(`${decalsGlb} has no node ${name} for ${d.object}`);
+        if (!at) throw new Error(`no rest position for mover ${d.mover} (props/*.bounds.json)`);
+        const copy = copyToDocument(document, source, [node]).get(node) as Node;
+        const [x, y, z] = copy.getTranslation();
+        copy.setTranslation([x - at[0]!, y - at[1]!, z - at[2]!]);
+        for (const scene of document.getRoot().listScenes()) scene.removeChild(copy);
+        const parent = byIndex.get(d.mover!)!;
+        parent.addChild(copy);
+        (parent.getExtras() as { replacesDetail: string[] }).replacesDetail.push(name);
+        decals++;
+      }
+    }
+  }
+
+  await document.transform(
+    unpartition(),
+    dedup({ propertyTypes: [PropertyType.ACCESSOR] }),
+    prune({ keepAttributes: false, keepLeaves: false, keepExtras: true }),
+    weld(),
+    meshopt({ encoder: MeshoptEncoder, level: 'medium' }),
+  );
+  const output = `${outDir}/movers.glb`;
+  await io.write(output, document);
+  return {
+    ...(await summarizeGlb(output, io)),
+    movers: [...byIndex.keys()].sort((a, b) => a - b),
+    decals,
+  };
+}
+
+interface Vec3Json {
+  x: number;
+  y: number;
+  z: number;
 }
 
 /**
@@ -773,6 +894,16 @@ async function main(): Promise<number> {
       `env.ktx2: ${envOut.width}×${envOut.height} RGBA16F, ${envOut.bytes} bytes, max ${envOut.max}`,
     );
 
+    const moversIn = `${inDir}/movers-raw.glb`;
+    const movers = existsSync(moversIn)
+      ? await packMovers(moversIn, outDir)
+      : (rmSync(`${outDir}/movers.glb`, { force: true }), null);
+    if (movers) {
+      lap('movers');
+      console.log(
+        `movers.glb: movers ${movers.movers.join(', ')} with ${movers.decals} decals, ${movers.triangles} triangles, ${movers.drawCalls} draw calls`,
+      );
+    }
     const detail = await readDetail(outDir, mods);
     if (detail) {
       console.log(
@@ -780,7 +911,13 @@ async function main(): Promise<number> {
       );
     }
     const materials = materialsFor(
-      [...new Set([...scene.materials, ...(detail?.materials ?? [])])].sort(),
+      [
+        ...new Set([
+          ...scene.materials,
+          ...(movers?.materials ?? []),
+          ...(detail?.materials ?? []),
+        ]),
+      ].sort(),
       mods,
     );
     const manifestPath = `${outDir}/art.json`;
@@ -789,12 +926,17 @@ async function main(): Promise<number> {
       'lightmaps/atlas-0.ktx2',
       'probes.bin',
       'env.ktx2',
+      ...(movers ? ['movers.glb'] : []),
       ...(detail?.files ?? []),
     ];
     const manifest: Record<string, unknown> = {
       version: 1,
       map: bake.mapName,
-      scene: [{ file: 'scene.glb', lightmap: 0 }, ...(detail?.scene ?? [])],
+      scene: [
+        { file: 'scene.glb', lightmap: 0 },
+        ...(movers ? [{ file: 'movers.glb' }] : []),
+        ...(detail?.scene ?? []),
+      ],
       lightmaps: [{ file: 'lightmaps/atlas-0.ktx2', encoding: 'rgbm16', range, size: atlas.size }],
       probes: { file: 'probes.bin', bounds: probes.bounds, dims: probes.dims, bytes: probeBytes },
       environment: { file: 'env.ktx2' },
@@ -804,8 +946,8 @@ async function main(): Promise<number> {
       hideBrushes: true,
       budget: {
         bytes: 0,
-        triangles: scene.triangles + (detail?.triangles ?? 0),
-        drawCalls: scene.drawCalls + (detail?.drawCalls ?? 0),
+        triangles: scene.triangles + (movers?.triangles ?? 0) + (detail?.triangles ?? 0),
+        drawCalls: scene.drawCalls + (movers?.drawCalls ?? 0) + (detail?.drawCalls ?? 0),
       },
       notes: {
         lightmap: `irradiance in three.js' lightMap convention (E; Cycles' diffuse pass × π); decode rgb × a × range, range = ${RGBM_WHITE}π / exposure`,
@@ -814,6 +956,12 @@ async function main(): Promise<number> {
           'equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular',
         quality: bake.quality,
         texelsPerMeter: bake.atlas.texelsPerMeter,
+        ...(movers
+          ? {
+              movers:
+                'movers.glb (P106): one node mover:<index> per MapDef.movers entry in mover-local game meters, probe-lit like a detail file; the renderer parents each to its mover view',
+            }
+          : {}),
         ...(detail
           ? {
               detail:

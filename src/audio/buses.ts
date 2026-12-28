@@ -69,6 +69,9 @@ export const REVERB_PRESETS: Readonly<Record<string, ReverbPreset | null>> = {
   none: null,
   // A bare laundry room: hard walls, short bright tail.
   'small-room': { decay: 0.8, preDelay: 0.008, damping: 4500, wet: 1.2 },
+  // The Kid's Bedroom (P106): a bigger room than the laundry, but carpet, a bed,
+  // curtains of books and toys soak it up: a later, shorter, darker, drier tail.
+  'medium-room': { decay: 0.55, preDelay: 0.014, damping: 2800, wet: 0.8 },
 };
 
 /** The preset for a key, or null for none / unknown. */

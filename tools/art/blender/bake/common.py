@@ -22,7 +22,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
 from lib import maps, units, uv
 
@@ -98,8 +98,11 @@ def parse_args(prog: str, add=None) -> argparse.Namespace:
     return args
 
 
-def open_scene(args) -> bpy.types.Scene:
-    """Open the assembled ``.blend`` (fails loudly: the scene script makes it in seconds)."""
+def open_scene(args, movers_glb: Path | None = None) -> bpy.types.Scene:
+    """Open the assembled ``.blend`` (fails loudly: the scene script makes it in seconds).
+
+    The detail collections and the mover parts (``take_movers``) leave the scene; with
+    ``movers_glb`` the movers are exported there first (the lightmap step does that)."""
     if not args.blend_path.exists():
         raise SystemExit(f"{args.blend_path} missing; run: tools/art/blender/run.sh rooms/{args.map}_scene.py --no-stills")
     bpy.ops.wm.open_mainfile(filepath=str(args.blend_path))
@@ -111,6 +114,10 @@ def open_scene(args) -> bpy.types.Scene:
     dropped = drop_detail()
     if dropped:
         print(f"dropped {dropped} detail objects (decals and scatter ship in their own GLBs)")
+    movers = take_movers(args, movers_glb)
+    if movers:
+        print(f"took {movers['objects']} mover objects out of the bake ({movers['movers']} movers"
+              f"{', exported to ' + movers['file'] if movers.get('file') else ''})")
     return scene
 
 
@@ -126,6 +133,95 @@ def drop_detail() -> int:
             n += 1
         bpy.data.collections.remove(col)
     return n
+
+
+def mover_parts(args) -> dict[str, dict]:
+    """Scene object name -> ``{"index", "rest"}`` for every prop node a sidecar's ``movers``
+    table names (P103's train: ``train:trainEngine`` is ``MapDef.movers[0]``, modelled at
+    ``rest``, the mover brush's position, in game meters)."""
+    out: dict[str, dict] = {}
+    props = ROOT / "public" / "maps" / args.map / "props"
+    for side in sorted(props.glob("*.bounds.json")) if props.exists() else []:
+        table = json.loads(side.read_text()).get("movers") or {}
+        prop = side.name[: -len(".bounds.json")]
+        for node, row in table.items():
+            out[f"{prop}:{node}"] = {"index": int(row["index"]), "rest": row["rest"]}
+    return out
+
+
+def take_movers(args, export: Path | None = None) -> dict | None:
+    """Remove the mover parts (``mover_parts``) from the open scene: they move, so the atlas,
+    the probes, the environment and ``scene.glb`` must not hold them where the props have
+    them (all three cars at the loop's first corner). With ``export``, write them first as a
+    GLB in game meters, Y-up, one node ``mover:<index>`` per mover in mover-local space (the
+    rest position at the origin), for the renderer to hang on the mover's view (P106)."""
+    parts = mover_parts(args)
+    if not parts:
+        if export is not None and export.exists():
+            export.unlink()
+        return None
+    by_index: dict[int, list] = {}
+    rest_of: dict[int, dict] = {}
+    for o in bpy.data.objects:
+        root = o
+        while root is not None and root.name not in parts:
+            root = root.parent
+        if root is None or o.type != "MESH":
+            continue
+        row = parts[root.name]
+        by_index.setdefault(row["index"], []).append(o)
+        rest_of[row["index"]] = row["rest"]
+    if not by_index:
+        return None
+    objs = [o for group in by_index.values() for o in group]
+    report: dict = {"movers": len(by_index), "objects": len(objs)}
+    if export is not None:
+        report.update(_export_movers(by_index, rest_of, export))
+    for o in objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.context.view_layer.update()
+    return report
+
+
+def _export_movers(by_index: dict, rest_of: dict, path: Path) -> dict:
+    """One joined mesh per mover, its rest position at the origin, in game meters, Y-up."""
+    made = []
+    for index in sorted(by_index):
+        rest = rest_of[index]
+        offset = Vector(units.blender_from_game((rest["x"], rest["y"], rest["z"])))
+        pieces = []
+        for o in by_index[index]:
+            me = o.data.copy()
+            me.transform(o.matrix_world)
+            if o.matrix_world.determinant() < 0:
+                me.flip_normals()
+            me.transform(Matrix.Translation(-offset))
+            me.transform(Matrix.Scale(units.SCALE, 4))
+            piece = bpy.data.objects.new(f"mover-piece:{index}", me)
+            bpy.context.scene.collection.objects.link(piece)
+            pieces.append(piece)
+        select_only(pieces)
+        bpy.context.view_layer.objects.active = pieces[0]
+        if len(pieces) > 1:
+            bpy.ops.object.join()
+        car = bpy.context.view_layer.objects.active
+        car.name = f"mover:{index}"
+        made.append(car)
+    select_only(made)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=str(path), export_format="GLB", use_selection=True, export_apply=True,
+        export_yup=True, export_texcoords=True, export_normals=True, export_materials="EXPORT",
+        export_image_format="NONE", export_cameras=False, export_lights=False,
+        export_animations=False, export_skins=False, export_morph=False, export_extras=False,
+    )
+    triangles = 0
+    for car in made:
+        triangles += sum(len(p.vertices) - 2 for p in car.data.polygons)
+        me = car.data
+        bpy.data.objects.remove(car, do_unlink=True)
+        bpy.data.meshes.remove(me)
+    return {"file": str(path.relative_to(ROOT)), "bytes": path.stat().st_size, "triangles": triangles}
 
 
 def load_mapdef(args) -> dict:
@@ -174,23 +270,50 @@ def realtime_lights() -> list[bpy.types.Object]:
     return [o for n, o in scene_lights().items() if n.startswith(REALTIME_LIGHT_PREFIX)]
 
 
+#: Material-id prefixes of the brushes that make a room's shell: the laundry's
+#: ``floor-concrete``, ``ceiling-drywall`` and ``wall-<side>``, the bedroom's
+#: ``carpet-floor`` pieces and its four ``wall-paint`` slabs (P106).
+SHELL_PREFIXES = ("floor-", "carpet-floor", "ceiling-", "wall-")
+
+
+def shell_slabs(mapdef: dict) -> list[dict]:
+    """The floor, ceiling and wall slabs: unrotated shell-material brushes that are thin on
+    one axis (under a quarter of the smaller of the other two). A map may split a slab into
+    pieces (the bedroom's floor round its register)."""
+    out = []
+    for b in mapdef["brushes"]:
+        if not str(b.get("material", "")).startswith(SHELL_PREFIXES) or b.get("yaw"):
+            continue
+        s = sorted((b["size"]["x"], b["size"]["y"], b["size"]["z"]))
+        if s[0] < 0.25 * s[1]:
+            out.append(b)
+    return out
+
+
 def room_interior(mapdef: dict):
-    """Game-space box of the air inside the six ``shell`` brushes (each brush's inner face is
-    the one nearer the room center). Returns (min, max) tuples."""
-    shells = [b for b in mapdef["brushes"] if b.get("material") in (
-        "floor-concrete", "ceiling-drywall", "wall-back", "wall-front", "wall-left", "wall-right")]
-    if len(shells) != 6:
-        raise RuntimeError(f"expected six shell brushes, found {len(shells)}")
-    lo = [-math.inf] * 3
-    hi = [math.inf] * 3
+    """Game-space box of the air inside the shell slabs (``shell_slabs``): on each axis, the
+    inner faces of the slabs that are thin on it, those below the middle of the shell bounding
+    the room from below and those above from above. Returns (min, max) tuples."""
+    shells = shell_slabs(mapdef)
+    boxes = []
     for b in shells:
         p = (b["position"]["x"], b["position"]["y"], b["position"]["z"])
         s = (b["size"]["x"], b["size"]["y"], b["size"]["z"])
-        axis = min(range(3), key=lambda i: s[i])  # the thin axis of a slab
-        if p[axis] > (48.0 if axis == 1 else 0.0):
-            hi[axis] = min(hi[axis], p[axis] - s[axis] / 2)
-        else:
-            lo[axis] = max(lo[axis], p[axis] + s[axis] / 2)
+        boxes.append((p, s, min(range(3), key=lambda i: s[i])))  # the thin axis of a slab
+    lo = [-math.inf] * 3
+    hi = [math.inf] * 3
+    for axis in range(3):
+        on = [(p, s) for p, s, a in boxes if a == axis]
+        if not on:
+            continue
+        mid = (min(p[axis] for p, _ in on) + max(p[axis] for p, _ in on)) / 2
+        for p, s in on:
+            if p[axis] > mid:
+                hi[axis] = min(hi[axis], p[axis] - s[axis] / 2)
+            else:
+                lo[axis] = max(lo[axis], p[axis] + s[axis] / 2)
+    if not all(math.isfinite(v) for v in lo + hi):
+        raise RuntimeError(f"expected a floor, a ceiling and four walls among {len(shells)} shell brushes")
     return tuple(lo), tuple(hi)
 
 

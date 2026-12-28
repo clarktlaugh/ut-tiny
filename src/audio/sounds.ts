@@ -67,6 +67,10 @@ export const SOUND_IDS = [
   'ambDryerTumble',
   'ambWasherSlosh',
   'ambPipeTick',
+  // Kid's Bedroom ambience (P106)
+  'ambTvThroughWall',
+  'ambClockTick',
+  'ambTrainClatter',
 ] as const;
 
 export type EffectSoundId = (typeof SOUND_IDS)[number];
@@ -475,6 +479,90 @@ export const SOUNDS: Readonly<Record<EffectSoundId, SoundDef>> = {
     ],
     0.3,
     { maxVoices: 2, refDistance: 10, rateJitter: 0.2 },
+  ),
+  // Kid's Bedroom ambience (P106).
+  ambTvThroughWall: loopDef(
+    {
+      // A TV in the next room, heard through the wall: the wall keeps only the
+      // low end, so voices are a murmur. Two syllable rates beat against each
+      // other so the phrases never repeat inside the 8 s period, a slower swell
+      // makes sentences, and a low music bed hums under them.
+      period: 8,
+      layers: [
+        { wave: 'noise', freq: 380, gain: 0.55, amRate: 4.25, amDepth: 0.8, amSharpness: 2 },
+        {
+          wave: 'triangle',
+          freq: 140,
+          gain: 0.16,
+          amRate: 2.75,
+          amDepth: 0.85,
+          amSharpness: 2,
+          amPhase: 0.3,
+        },
+        { wave: 'noise', freq: 250, gain: 0.35, amRate: 0.375, amDepth: 0.7, amPhase: 0.6 },
+        { wave: 'sine', freq: 110, gain: 0.08, amRate: 0.5, amDepth: 0.5 },
+        { wave: 'sine', freq: 165, gain: 0.05, amRate: 0.25, amDepth: 0.6, amPhase: 0.5 },
+      ],
+    },
+    0.22,
+    { refDistance: 30 },
+  ),
+  ambClockTick: loopDef(
+    {
+      // A wind-up alarm clock: tick at 0.5 s, tock at 1.5 s, silence between.
+      // A very sharp LFO is a 20 ms click; the tick is brighter than the tock.
+      period: 2,
+      crossfade: 0.01,
+      layers: [
+        { wave: 'noise', freq: 0, gain: 0.5, amRate: 0.5, amDepth: 1, amSharpness: 800 },
+        { wave: 'sine', freq: 2600, gain: 0.6, amRate: 0.5, amDepth: 1, amSharpness: 600 },
+        {
+          wave: 'noise',
+          freq: 3000,
+          gain: 0.4,
+          amRate: 0.5,
+          amDepth: 1,
+          amSharpness: 800,
+          amPhase: 0.5,
+        },
+        {
+          wave: 'sine',
+          freq: 1700,
+          gain: 0.55,
+          amRate: 0.5,
+          amDepth: 1,
+          amSharpness: 600,
+          amPhase: 0.5,
+        },
+      ],
+    },
+    0.25,
+    { refDistance: 8 },
+  ),
+  ambTrainClatter: loopDef(
+    {
+      // The battery toy train on its wooden track: wheels rumbling on the
+      // wood, a clack pair at every track joint (three per second at 9 m/s on
+      // 3 m pieces) and the small motor's whine.
+      period: 4,
+      layers: [
+        { wave: 'noise', freq: 320, gain: 0.12, amRate: 0.25, amDepth: 0.2 },
+        { wave: 'noise', freq: 2400, gain: 0.9, amRate: 3, amDepth: 1, amSharpness: 60 },
+        {
+          wave: 'noise',
+          freq: 2000,
+          gain: 0.7,
+          amRate: 3,
+          amDepth: 1,
+          amSharpness: 60,
+          amPhase: 0.12,
+        },
+        { wave: 'square', freq: 230, gain: 0.04 },
+        { wave: 'sine', freq: 460, gain: 0.05, amRate: 0.5, amDepth: 0.3 },
+      ],
+    },
+    0.3,
+    { refDistance: 30 },
   ),
 };
 

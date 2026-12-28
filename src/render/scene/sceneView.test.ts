@@ -1,11 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   Box3,
+  BoxGeometry,
   BufferGeometry,
   DirectionalLight,
+  Group,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
+  Quaternion,
   Vector3,
   type Object3D,
 } from 'three';
@@ -43,6 +46,7 @@ import { LAUNDRY_SKETCH } from './fixtures/laundrySketch';
 import { MapView, mapBounds, DEFAULT_LIGHTS } from './mapView';
 import { MaterialLibrary, kelvinToRgb, placeholderColor, PLACEHOLDER_COLORS } from './materials';
 import { SceneView } from './sceneView';
+import { fakeArtSource, fakeManifest } from '../art/fakeArtSource';
 
 const EMPTY_MAP: MapDef = {
   name: 'empty',
@@ -449,6 +453,13 @@ describe('SceneView', () => {
     expect(view.entityCount).toBe(3);
     expect(view.objectFor(9)!.visible).toBe(false);
     expect(view.objectFor(1)!.parent).toBe(view.scene);
+    // Pickups hover: GTAO's normal pass leaves them out (P106); pawns stay in.
+    view.objectFor(9)!.traverse((o) => {
+      if ((o as Mesh).isMesh) expect(o.userData.noAO).toBe(true);
+    });
+    view.objectFor(1)!.traverse((o) => {
+      if ((o as Mesh).isMesh) expect(o.userData.noAO).toBeUndefined();
+    });
 
     view.sync(null, state(1, [pawn(2, { alive: false })]), 0);
     expect(view.entityCount).toBe(1);
@@ -880,5 +891,123 @@ describe('movers (P97)', () => {
     // Movers are entities, not static brushes.
     expect(mv.stats.brushes).toBe(0);
     mv.dispose();
+  });
+  /**
+   * A bundle with a movers file (P106): `movers.glb` holds a part tagged `mover: 0` that
+   * replaces the decal `decal-livery-0` of the detail file, whose other decal stays.
+   */
+  function moverArtSource() {
+    const base = fakeArtSource({
+      manifest: fakeManifest({
+        scene: [
+          { file: 'scene.glb', lightmap: 0 },
+          { file: 'movers.glb' },
+          { file: 'decals/decals.glb' },
+        ],
+      }),
+    });
+    const box = (name: string, slot: string) => {
+      const m = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ name: slot }));
+      m.name = name;
+      return m;
+    };
+    return {
+      ...base,
+      gltf(url: string, signal?: AbortSignal, onBytes?: (n: number) => void) {
+        if (/movers\.glb$/.test(url)) {
+          return Promise.resolve().then(() => {
+            onBytes?.(1000);
+            const root = new Group();
+            const part = new Group();
+            part.name = 'mover-0';
+            part.userData = { mover: 0, replacesDetail: ['decal-livery-0'] };
+            part.add(box('car', 'wood-train'), box('decal-livery-0', 'wood-trainstripe'));
+            root.add(part);
+            // A part for a mover the map does not have stays where it is (merged, drawn still).
+            const stray = new Group();
+            stray.userData = { mover: 7 };
+            stray.add(box('stray', 'wood-train'));
+            root.add(stray);
+            return root;
+          });
+        }
+        if (/decals\.glb$/.test(url)) {
+          return Promise.resolve().then(() => {
+            onBytes?.(1000);
+            const root = new Group();
+            root.add(box('decal-livery-0', 'wood-trainstripe'), box('decal-other-0', 'wood-trim'));
+            return root;
+          });
+        }
+        return base.gltf(url, signal, onBytes);
+      },
+    };
+  }
+
+  it('hangs a mover art part on its view in place of the brush, and gives it back on unload (P106)', async () => {
+    const view = new SceneView(MOVER_MAP);
+    // One mover view exists before the art, the other appears after it.
+    view.sync(null, state(1, [moverState(5, 0, { x: 2, y: 1, z: 0 })]), 1);
+    const result = await view.loadArt({
+      manifestUrl: '/maps/test/art.json',
+      source: moverArtSource(),
+      textureIndex: null,
+      warn: () => {},
+    });
+    expect(result.ok).toBe(true);
+    const platform = view.objectFor(5)!;
+    const part = platform.getObjectByName('mover-0')!;
+    expect(part).toBeDefined();
+    expect(part.parent).toBe(platform);
+    expectVecClose(part.position, { x: 0, y: 0, z: 0 });
+    expect(platform.getObjectByName('brush')!.visible).toBe(false);
+    expect(view.art!.movers.get(0)).toBe(part);
+    expect(view.art!.movers.has(7)).toBe(false);
+    // Out of GTAO's normal pass: the moving parts are too small to occlude (whole-frame budget).
+    part.traverse((o) => {
+      if ((o as Mesh).isMesh) expect(o.userData.noAO, o.name).toBe(true);
+    });
+    // The static copy of the livery decal is gone; the other decal stays.
+    const names: string[] = [];
+    view.mapView.art.traverse((o) => names.push(o.name));
+    expect(names).not.toContain('mover-0');
+    expect(names).not.toContain('car');
+    expect(names.filter((n) => n === 'decal-livery-0')).toHaveLength(0);
+    expect(names.join(' ')).toMatch(/wood-trim|decal-other-0/);
+    // The part follows the mover.
+    view.sync(null, state(2, [moverState(5, 0, { x: 6, y: 1, z: 0 })]), 1);
+    platform.updateWorldMatrix(true, true);
+    expectVecClose(part.getWorldPosition(new Vector3()), { x: 6, y: 1, z: 0 });
+    // A view made after the art (mover 0 again under a new id) gets the part.
+    view.sync(null, state(3, [moverState(9, 0, { x: 1, y: 1, z: 0 })]), 1);
+    expect(view.objectFor(9)!.getObjectByName('mover-0')).toBe(part);
+    expect(view.objectFor(9)!.getObjectByName('brush')!.visible).toBe(false);
+    view.unloadArt();
+    expect(part.parent).toBeNull();
+    expect(view.objectFor(9)!.getObjectByName('brush')!.visible).toBe(true);
+    view.dispose();
+  });
+
+  it('takes the brush yaw back out of a part on a turned mover', async () => {
+    const turned: MapDef = {
+      ...MOVER_MAP,
+      movers: [
+        { ...MOVER_MAP.movers![0]!, brush: { ...MOVER_MAP.movers![0]!.brush, yaw: Math.PI / 2 } },
+      ],
+    };
+    const view = new SceneView(turned);
+    await view.loadArt({
+      manifestUrl: '/maps/test/art.json',
+      source: moverArtSource(),
+      textureIndex: null,
+      warn: () => {},
+    });
+    view.sync(null, state(1, [moverState(5, 0, { x: 0, y: 1, z: 0 }, Math.PI / 2)]), 1);
+    const part = view.objectFor(5)!.getObjectByName('mover-0')!;
+    part.updateWorldMatrix(true, false);
+    // The group turns by the brush yaw; the part, modelled in world axes, ends up unturned.
+    const q = part.getWorldQuaternion(new Quaternion());
+    expect(Math.abs(q.w)).toBeCloseTo(1, 5);
+    view.dispose();
   });
 });

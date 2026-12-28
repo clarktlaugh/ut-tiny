@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { KIDS_BEDROOM, KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../maps/laundry-room';
 import type { Vec3 } from '../sim/types';
 import { ambiencePlugin } from '../client/plugins';
+import { reverbPreset } from './buses';
 import {
   Ambience,
   AMBIENCE_POSITIONS,
@@ -110,6 +112,111 @@ describe('position table', () => {
     });
     expect(layers.find((l) => l.key === 'pipe-tick')!.position).toEqual({ x: 1, y: 2, z: 3 });
     expect(layers.find((l) => l.key === 'dryer-tumble')!.position).toBeUndefined();
+  });
+});
+
+describe("Kid's Bedroom (P106)", () => {
+  const P = AMBIENCE_POSITIONS['kids-bedroom']!;
+  const B = KIDS_BEDROOM_LANDMARKS;
+
+  it('plays the TV, the clock and the train as loops, each placed', () => {
+    const layers = ambienceLayers(KIDS_BEDROOM.ambience, KIDS_BEDROOM.name);
+    expect(layers.map((l) => l.key)).toEqual(['tv-through-wall', 'clock-tick', 'train-clatter']);
+    expect(layers.map((l) => l.def.sound)).toEqual([
+      'ambTvThroughWall',
+      'ambClockTick',
+      'ambTrainClatter',
+    ]);
+    expect(layers.every((l) => l.def.mode === 'loop')).toBe(true);
+    for (const l of layers) expect(l.position, l.key).toEqual(P[l.key]);
+  });
+
+  it('puts the TV on the front wall by the door, the clock on the headboard, the train in its loop', () => {
+    const tv = P['tv-through-wall']!;
+    expect(tv.z).toBeGreaterThan(55); // the front wall is z = 60
+    expect(tv.x).toBeGreaterThanOrEqual(24); // the door spans x 24..56
+    expect(tv.x).toBeLessThanOrEqual(56);
+    expect(dist(tv, B.doorFloor!)).toBeLessThan(35);
+    const clock = P['clock-tick']!;
+    expect(dist(clock, B.bedHead!)).toBeLessThan(10);
+    expect(clock.y).toBeGreaterThan(B.bedHead!.y);
+    // The train source sits at the cars' height at the centre of the track loop
+    // (x −16..20, z −32..36), so every stretch of track is equally far.
+    const train = P['train-clatter']!;
+    expect(train.x).toBeCloseTo((-16 + 20) / 2);
+    expect(train.z).toBeCloseTo((-32 + 36) / 2);
+    expect(train.y).toBeCloseTo(B.trainRoof!.y);
+    for (const p of Object.values(P)) {
+      expect(p.y).toBeGreaterThan(0);
+      expect(p.y).toBeLessThan(96);
+      expect(Math.abs(p.x)).toBeLessThanOrEqual(70);
+      expect(Math.abs(p.z)).toBeLessThanOrEqual(60);
+    }
+  });
+
+  it('starts three positioned loops on the music bus under the medium-room reverb', () => {
+    const audio = new FakeAudio();
+    audio.running = true;
+    const amb = new Ambience(audio, KIDS_BEDROOM);
+    amb.start();
+    expect(audio.reverbs).toEqual(['medium-room']);
+    expect(audio.loops.map((l) => l.cue.sound)).toEqual([
+      'ambTvThroughWall',
+      'ambClockTick',
+      'ambTrainClatter',
+    ]);
+    for (const l of audio.loops) {
+      expect(l.cue.bus).toBe('music');
+      expect(l.cue.position).toBeDefined();
+    }
+    expect(audio.shots).toHaveLength(0);
+    amb.stop();
+    expect(audio.live).toBe(0);
+  });
+
+  it('medium-room is a real preset: later, shorter, darker and drier than small-room', () => {
+    const m = reverbPreset('medium-room')!;
+    const s = reverbPreset('small-room')!;
+    expect(m).not.toBeNull();
+    expect(m.preDelay).toBeGreaterThan(s.preDelay);
+    expect(m.decay).toBeLessThan(s.decay);
+    expect(m.damping).toBeLessThan(s.damping);
+    expect(m.wet).toBeLessThan(s.wet);
+  });
+
+  it('the clock ticks twice per 2 s period, at 0.5 s and 1.5 s, silent between', () => {
+    const rate = 8000;
+    const s = renderSound(SOUNDS.ambClockTick, rate, 11);
+    const rms = (from: number, to: number) => {
+      let e = 0;
+      for (let i = Math.round(from * rate); i < Math.round(to * rate); i++) e += s[i]! * s[i]!;
+      return Math.sqrt(e / ((to - from) * rate));
+    };
+    const tick = rms(0.45, 0.55);
+    const tock = rms(1.45, 1.55);
+    const gap = Math.max(rms(0.7, 1.3), rms(1.7, 2), rms(0, 0.3));
+    expect(tick).toBeGreaterThan(20 * gap);
+    expect(tock).toBeGreaterThan(20 * gap);
+  });
+
+  it('the train clacks three times a second', () => {
+    const rate = 8000;
+    const s = renderSound(SOUNDS.ambTrainClatter, rate, 11);
+    // Envelope in 10 ms windows; count windows that rise above twice the median.
+    const win = rate / 100;
+    const env: number[] = [];
+    for (let i = 0; i + win <= s.length; i += win) {
+      let e = 0;
+      for (let j = i; j < i + win; j++) e += s[j]! * s[j]!;
+      env.push(Math.sqrt(e / win));
+    }
+    const median = [...env].sort((a, b) => a - b)[env.length >> 1]!;
+    let rises = 0;
+    for (let i = 1; i < env.length; i++)
+      if (env[i]! > 1.6 * median && env[i - 1]! <= 1.6 * median) rises++;
+    // 12 joints in 4 s, each a clack pair 40 ms apart (one or two rises each).
+    expect(rises).toBeGreaterThanOrEqual(12);
+    expect(rises).toBeLessThanOrEqual(24);
   });
 });
 
@@ -265,7 +372,13 @@ describe('seamless loops', () => {
     return m;
   };
 
-  for (const id of ['ambDryerTumble', 'ambWasherSlosh'] as const) {
+  for (const id of [
+    'ambDryerTumble',
+    'ambWasherSlosh',
+    'ambTvThroughWall',
+    'ambClockTick',
+    'ambTrainClatter',
+  ] as const) {
     it(`${id}: the last sample runs into the first like any other step`, () => {
       for (const rate of [8000, 44100, 48000]) {
         const s = renderSound(SOUNDS[id], rate, 11);
@@ -299,7 +412,14 @@ describe('seamless loops', () => {
   });
 
   it('keeps the bed quiet under the weapons', () => {
-    for (const id of ['ambDryerTumble', 'ambWasherSlosh', 'ambPipeTick'] as const) {
+    for (const id of [
+      'ambDryerTumble',
+      'ambWasherSlosh',
+      'ambPipeTick',
+      'ambTvThroughWall',
+      'ambClockTick',
+      'ambTrainClatter',
+    ] as const) {
       expect(SOUNDS[id].volume, id).toBeLessThanOrEqual(0.4);
       expect(SOUNDS[id].volume, id).toBeLessThan(SOUNDS.assaultFire.volume);
     }

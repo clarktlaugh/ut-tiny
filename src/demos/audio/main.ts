@@ -5,10 +5,13 @@
  * listener (which sits at the origin facing -Z), and runs a short scripted
  * stream of `SimEvent`s through `AudioSystem.handleTick` the way a session does.
  *
- * The ambience section (P73) plays the laundry room's bed with the listener
- * at the drain (room centre) facing the machines: the dryer front right, the
- * washer ahead, the sink pipe tick behind left every 6–15 s. A reverb A/B
- * button plays the same shot dry, then through the `small-room` preset.
+ * The ambience section (P73) plays a map's bed with the listener at the room
+ * centre facing −Z. The laundry room: the dryer front right, the washer ahead,
+ * the sink pipe tick behind left every 6–15 s. The Kid's Bedroom (P106): the
+ * TV through the wall behind right by the door, the clock ahead left on the
+ * headboard, the train all round (its source is the track loop's centre, where
+ * the listener stands). `?ambience=kids-bedroom` picks the map. A reverb A/B
+ * button plays the same shot dry, then through the map's preset.
  */
 import type { VolumeSettings } from '../../app/settings';
 import type { AnnouncerLine, SimEvent, Vec3 } from '../../sim/types';
@@ -16,6 +19,7 @@ import { NO_ENTITY } from '../../sim/types';
 import { Ambience, AMBIENCE_POSITIONS } from '../../audio/ambience';
 import { AudioSystem } from '../../audio/audioSystem';
 import { REVERB_PRESETS } from '../../audio/buses';
+import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
 import { LAUNDRY_ROOM } from '../../maps/laundry-room';
 import { resumeOnGesture } from '../../audio/resume';
 import { announcerSoundId, SOUND_IDS, type SoundId } from '../../audio/sounds';
@@ -34,7 +38,30 @@ const volume: VolumeSettings = { ...DEFAULT_VOLUME };
 const audio = new AudioSystem(backend, { volume });
 audio.preload();
 
-const ambience = new Ambience(audio, LAUNDRY_ROOM);
+/** Maps whose ambience the board plays, with what the listener hears where. */
+const AMBIENCE_MAPS = {
+  'laundry-room': {
+    map: LAUNDRY_ROOM,
+    title: 'Ambience (laundry room)',
+    note:
+      'Listener at the drain facing the machines: dryer ahead right, washer ahead, ' +
+      'sink pipe tick behind left (every 6–15 s).',
+  },
+  'kids-bedroom': {
+    map: KIDS_BEDROOM,
+    title: "Ambience (Kid's Bedroom)",
+    note:
+      'Listener on the rug facing the window: the TV through the wall behind right (by the ' +
+      'door), the alarm clock ahead left on the headboard, the toy train round the rug.',
+  },
+} as const;
+type AmbienceMapKey = keyof typeof AMBIENCE_MAPS;
+const requested = new URLSearchParams(location.search).get('ambience');
+let ambienceKey: AmbienceMapKey =
+  requested && Object.hasOwn(AMBIENCE_MAPS, requested)
+    ? (requested as AmbienceMapKey)
+    : 'laundry-room';
+let ambience = new Ambience(audio, AMBIENCE_MAPS[ambienceKey].map);
 
 createDemoShell({
   slug: 'audio',
@@ -43,6 +70,7 @@ createDemoShell({
     distance: Number(distanceEl.value),
     angle: Number(angleEl.value),
     ambience: ambience.started,
+    ambienceMap: ambienceKey,
     reverb: audio.reverb,
     ...volume,
   }),
@@ -209,12 +237,28 @@ document.querySelector<HTMLButtonElement>('#firefight')!.onclick = () => {
 const ambienceEl = document.createElement('div');
 ambienceEl.id = 'ambience';
 const ambienceTitle = document.createElement('h2');
-ambienceTitle.textContent = 'Ambience (laundry room)';
 const ambienceNote = document.createElement('div');
-ambienceNote.textContent =
-  'Listener at the drain facing the machines: dryer ahead right, washer ahead, ' +
-  'sink pipe tick behind left (every 6–15 s). Loops follow the music slider. ' +
-  'Headphones help.';
+const describeAmbience = () => {
+  ambienceTitle.textContent = AMBIENCE_MAPS[ambienceKey].title;
+  ambienceNote.textContent = `${AMBIENCE_MAPS[ambienceKey].note} Loops follow the music slider. Headphones help.`;
+};
+describeAmbience();
+
+const mapLabel = document.createElement('label');
+const mapSel = document.createElement('select');
+mapSel.id = 'ambience-map';
+for (const key of Object.keys(AMBIENCE_MAPS)) mapSel.append(new Option(key, key));
+mapSel.value = ambienceKey;
+mapSel.onchange = () => {
+  const wasOn = ambience.started;
+  ambience.dispose();
+  ambienceKey = mapSel.value as AmbienceMapKey;
+  ambience = new Ambience(audio, AMBIENCE_MAPS[ambienceKey].map);
+  if (wasOn) ambience.start();
+  describeAmbience();
+  syncAmbienceBtn();
+};
+mapLabel.append('map ', mapSel);
 const ambienceStatus = document.createElement('div');
 ambienceStatus.id = 'ambience-status';
 ambienceStatus.style.fontFamily = 'monospace';
@@ -224,6 +268,7 @@ ambienceBtn.id = 'ambience-toggle';
 const syncAmbienceBtn = () => {
   ambienceBtn.textContent = ambience.started ? 'Stop ambience' : 'Start ambience';
   reverbSel.value = audio.reverb;
+  syncAbBtn();
 };
 ambienceBtn.onclick = () => {
   if (ambience.started) ambience.stop();
@@ -240,14 +285,16 @@ reverbLabel.append('reverb ', reverbSel);
 
 const abBtn = document.createElement('button');
 abBtn.id = 'reverb-ab';
-abBtn.textContent = 'Reverb A/B: shot dry, then small-room';
+const syncAbBtn = () => {
+  abBtn.textContent = `Reverb A/B: shot dry, then ${ambience.reverb}`;
+};
 abBtn.onclick = () => {
   const keep = audio.reverb;
   const shot = () => audio.play({ sound: 'shockFire', bus: 'local', volume: 1, rate: 1 });
   audio.setReverb('none');
   shot();
   setTimeout(() => {
-    audio.setReverb('small-room');
+    audio.setReverb(ambience.reverb);
     shot();
     setTimeout(() => {
       audio.setReverb(keep);
@@ -272,6 +319,7 @@ tickBtn.onclick = () => {
 ambienceEl.append(
   ambienceTitle,
   ambienceNote,
+  mapLabel,
   ambienceBtn,
   reverbLabel,
   abBtn,
@@ -291,6 +339,12 @@ const frame = () => {
 requestAnimationFrame(frame);
 
 /** Debug handle for scripted checks (the preview smoke and the P73 reverb measurement). */
-(window as unknown as { __soundBoard?: unknown }).__soundBoard = { audio, backend, ambience };
+(window as unknown as { __soundBoard?: unknown }).__soundBoard = {
+  audio,
+  backend,
+  get ambience() {
+    return ambience;
+  },
+};
 
 document.body.dataset.ready = '1';

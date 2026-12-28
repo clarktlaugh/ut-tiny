@@ -1006,6 +1006,9 @@ export const KIDS_BEDROOM: MapDef = {
   navLinks,
   cameras,
   ambience: { loops: ['tv-through-wall', 'clock-tick', 'train-clatter'], reverb: 'medium-room' },
+  // Realistic art bundle (M6, P106): render-only; collision and nav stay on the brushes,
+  // the train's cars ride their movers.
+  art: { manifest: '/maps/bedroom/art.json' },
 };
 
 export default KIDS_BEDROOM;

@@ -18,6 +18,7 @@
  * ambience.update();
  * ```
  */
+import { KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
 import { LAUNDRY_LANDMARKS } from '../maps/laundry-room';
 import type { AmbienceDef, MapDef, Vec3 } from '../sim/types';
 import type { LoopCue, VoiceHandle } from './audioSystem';
@@ -40,9 +41,14 @@ export const AMBIENCE_SOUNDS: Readonly<Record<string, AmbienceSoundDef>> = {
   'dryer-tumble': { sound: 'ambDryerTumble', mode: 'loop' },
   'washer-slosh': { sound: 'ambWasherSlosh', mode: 'loop' },
   'pipe-tick': { sound: 'ambPipeTick', mode: 'interval', interval: [6, 15] },
+  // Kid's Bedroom (P106).
+  'tv-through-wall': { sound: 'ambTvThroughWall', mode: 'loop' },
+  'clock-tick': { sound: 'ambClockTick', mode: 'loop' },
+  'train-clatter': { sound: 'ambTrainClatter', mode: 'loop' },
 };
 
 const L = LAUNDRY_LANDMARKS;
+const B = KIDS_BEDROOM_LANDMARKS;
 const at = (p: Vec3 | undefined, y: number): Vec3 | undefined =>
   p ? { x: p.x, y, z: p.z } : undefined;
 
@@ -58,6 +64,17 @@ export const AMBIENCE_POSITIONS: Readonly<Record<string, Readonly<Record<string,
     'washer-slosh': at(L.washerRim, (L.washerRim?.y ?? 34) - 6),
     // The drain pipe under the sink.
     'pipe-tick': at(L.sinkBasin, 12),
+  }),
+  'kids-bedroom': definedOnly({
+    // The TV is in the next room: on the front wall beside the door, at the
+    // height of a TV on a stand (0.75 m real), so it comes through the door.
+    'tv-through-wall': B.doorFloor && { x: B.doorFloor.x, y: 30, z: 59 },
+    // A wind-up alarm clock on the headboard.
+    'clock-tick': at(B.bedHead, (B.bedHead?.y ?? 22) + 6),
+    // The train runs round the rug on a 36 × 68 m loop centred on it: one fixed
+    // source at the loop's centre, at the cars' height, is the same distance
+    // from every stretch of track. (Loop voices have no moving position.)
+    'train-clatter': at(B.rug, B.trainRoof?.y ?? 1.8),
   }),
 };
 
