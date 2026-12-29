@@ -2,21 +2,21 @@
 
 Cycles, CPU, denoised, rendered by `npm run art:scene -- bedroom` from the six
 `KIDS_BEDROOM.cameras` poses at 960 × 540, tonemapped through three.js' ACES filmic at the
-map exposure **38.0546** (Blender +5.25 stops, Standard view
+map exposure **32.0** (Blender +5.00 stops, Standard view
 transform; `docs/ART.md` section 13, Kid's Bedroom). The look target for the art renderer
 and the art tour (P107). Props that have not merged are brush stand-ins (listed below).
 
 | Still | Camera | Samples | Seconds |
 | ----- | ------ | ------: | ------: |
-| ![overview](overview.jpg) | `overview` | 128 | 86 |
-| ![bed](bed.jpg) | `bed` | 128 | 83 |
-| ![chest](chest.jpg) | `chest` | 128 | 80 |
-| ![bookshelf](bookshelf.jpg) | `bookshelf` | 128 | 86 |
-| ![desk](desk.jpg) | `desk` | 128 | 86 |
-| ![train](train.jpg) | `train` | 128 | 84 |
+| ![overview](overview.jpg) | `overview` | 128 | 81 |
+| ![bed](bed.jpg) | `bed` | 128 | 80 |
+| ![chest](chest.jpg) | `chest` | 128 | 79 |
+| ![bookshelf](bookshelf.jpg) | `bookshelf` | 128 | 82 |
+| ![desk](desk.jpg) | `desk` | 128 | 84 |
+| ![train](train.jpg) | `train` | 128 | 83 |
 | ![nightlight](nightlight.jpg) | `nightlight` (extra view) | 128 | 82 |
-| ![underbed](underbed.jpg) | `underbed` (extra view) | 128 | 74 |
-| ![bars](bars.jpg) | `bars` (extra view) | 128 | 82 |
+| ![underbed](underbed.jpg) | `underbed` (extra view) | 128 | 83 |
+| ![bars](bars.jpg) | `bars` (extra view) | 128 | 90 |
 
 The three extra views are not `MapDef.cameras`: they frame what the design's light list
 asks for and the six cameras do not reach (the night-light's pool at the socket, the crawl

@@ -1590,11 +1590,13 @@ and `under-bed` stops. P164 changes the prop, the three material rows and the bu
 rendered the stills and a first bake (128 spp × 2 lightmaps as P106; the decals and scatter came
 out byte-identical). The roll was then thinned from 0.3 m to 0.4 m stations for the triangle
 budget below, and `npm run art:bake -- bedroom --quality production --samples 128 --force-scene`
-re-baked the committed bundle (the stills are unchanged at that spacing):
+re-baked the committed bundle. The stills were then rendered again on the final props with
+`npm run art:scene -- bedroom --exposure 32 --samples 128`. Like P160's, they are tonemapped
+at the map exposure; build-map's auto metering gave 38.05 with the sun's patch on the bed:
 
 | Step        | Result                                                                                                       | Time     |
 | ----------- | ------------------------------------------------------------------------------------------------------------ | -------- |
-| stills      | the nine reference stills at 128 samples (`docs/art/bedroom/README.md`), first run                           | 12.5 min |
+| stills      | the nine reference stills at 128 samples, final bundle, `art:scene -- bedroom --exposure 32` as P160         | 12.4 min |
 | lightmaps   | 2048² atlas, 175.2 texels/m (5.71 mm), coverage 0.69, 128 spp × 2; shell check 0 of 59 seen                  | 21.2 min |
 | probes      | 8 × 6 × 7 grid, 318 of 336 valid, 256 spp, two passes                                                        | 3.4 min  |
 | environment | six 256² faces at 384 spp                                                                                    | 2.4 min  |
