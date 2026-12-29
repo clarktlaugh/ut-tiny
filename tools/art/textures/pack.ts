@@ -13,7 +13,11 @@
  * and per family detail/<family>-normal.ktx2 (UASTC) and -rough.ktx2 (ETC1S),
  * 1 k tiling, from the high-frequency part of the set's normal / roughness map
  * or from a procedural weave, brushed or ripple pattern. Finally index.json.
- * Sets with `"procedural": true` (glass, water) have no photo source.
+ * Sets with `"procedural": true` (glass, water) have no photo source; nor have the lit
+ * screens (`SCREENS`, P166), whose albedo is a generated desktop the renderer shows as
+ * emission. `--procedural <id>` packs one procedural or screen set alone and merges it
+ * into the existing index.json, so a new generated set needs no CC0 fetch and leaves
+ * every other file byte for byte.
  * Output is deterministic (single-threaded encoders, seeded noise), so a re-run
  * reproduces the directory byte for byte. No source image is committed.
  */
@@ -76,6 +80,27 @@ interface ProceduralSet {
   roughness: number;
   metalness: number;
   detailPattern: 'ripple' | 'smudge';
+}
+
+/**
+ * A lit screen's content (P166): a generated desktop (wallpaper, a few windows with
+ * title bars and text-like lines, desktop icons, a taskbar), packed as the set's albedo.
+ * The renderer fits UV0 to the screen face and shows the albedo as emission
+ * (`applyScreenGlow` in `src/render/art/lightmapped.ts`); its brightest texel is the
+ * window paper, `SCREEN_PAPER`. One generator for every screen: the laptop (P166) and the
+ * Home Theater's TV take different seeds and palettes.
+ */
+interface ScreenSet {
+  id: string;
+  /** Edge in pixels; the renderer's panel pixel grid has this many cells across. */
+  size: number;
+  /** Matches the box-projected UV0 tile of the bake (any value: the renderer refits UV0). */
+  tileMeters: number;
+  seed: number;
+  /** Wallpaper gradient, sRGB 0..1, top then bottom. */
+  wallpaper: [[number, number, number], [number, number, number]];
+  /** Title bar of the focused window, sRGB 0..1. */
+  accent: [number, number, number];
 }
 
 const ROOT = fileURLToPath(new URL('../../..', import.meta.url));
@@ -528,7 +553,220 @@ const PROCEDURAL: ProceduralSet[] = [
   },
 ];
 
+// ---- screens (P166) -----------------------------------------------------------
+
+/** Window paper, the brightest texel of every screen (sRGB 0..1). */
+const SCREEN_PAPER = 0.92;
+
+type Rgb = [number, number, number];
+
+/** A desktop at `spec.size` square, sRGB bytes; deterministic for a seed. */
+function desktopAlbedo(spec: ScreenSet): Uint8Array {
+  const n = spec.size;
+  const k = n / 1024; // layout below is in 1 k pixels
+  const px = (v: number): number => Math.round(v * k);
+  const rand = rng(spec.seed);
+  const img = new Float32Array(n * n * 3);
+  const put = (x: number, y: number, c: Rgb, a = 1): void => {
+    if (x < 0 || y < 0 || x >= n || y >= n) return;
+    const o = (y * n + x) * 3;
+    for (let i = 0; i < 3; i++) img[o + i] = img[o + i] * (1 - a) + c[i] * a;
+  };
+  const rect = (x0: number, y0: number, w: number, h: number, c: Rgb, a = 1): void => {
+    for (let y = px(y0); y < px(y0 + h); y++)
+      for (let x = px(x0); x < px(x0 + w); x++) put(x, y, c, a);
+  };
+
+  // Wallpaper: a vertical gradient with two soft ridges of hills.
+  const hills = periodicNoise(n, 3, 1, spec.seed + 1);
+  const far = periodicNoise(n, 5, 1, spec.seed + 2);
+  const [top, bottom] = spec.wallpaper;
+  for (let y = 0; y < n; y++) {
+    const t = y / n;
+    for (let x = 0; x < n; x++) {
+      const c: Rgb = [0, 0, 0];
+      for (let i = 0; i < 3; i++) c[i] = top[i] * (1 - t) + bottom[i] * t;
+      const ridge1 = 0.62 + far[x] * 0.06;
+      const ridge2 = 0.74 + hills[x] * 0.07;
+      if (t > ridge1) for (let i = 0; i < 3; i++) c[i] *= 0.82;
+      if (t > ridge2) for (let i = 0; i < 3; i++) c[i] *= 0.78;
+      put(x, y, c);
+    }
+  }
+
+  // Text-like lines: runs of 3x5 glyphs (a random bit mask per glyph) in words.
+  const text = (x0: number, y0: number, w: number, lines: number, c: Rgb, scale = 2): void => {
+    const g = scale; // glyph pixel, 1 k pixels
+    for (let l = 0; l < lines; l++) {
+      let x = x0;
+      const end = x0 + w * (l === lines - 1 ? 0.3 + rand() * 0.5 : 0.85 + rand() * 0.15);
+      while (x < end) {
+        const word = 2 + Math.floor(rand() * 7);
+        for (let ch = 0; ch < word && x + 4 * g <= end; ch++) {
+          const bits = Math.floor(rand() * 32768) | 0x2;
+          for (let b = 0; b < 15; b++) {
+            if (bits & (1 << b))
+              rect(x + (b % 3) * g, y0 + l * 9 * g + Math.floor(b / 3) * g, g, g, c);
+          }
+          x += 4 * g;
+        }
+        x += 3 * g;
+      }
+    }
+  };
+
+  const paper: Rgb = [SCREEN_PAPER, SCREEN_PAPER, SCREEN_PAPER];
+  const ink: Rgb = [0.24, 0.25, 0.28];
+  const drawWindow = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    bar: Rgb,
+    body: (bx: number, by: number, bw: number, bh: number) => void,
+  ): void => {
+    rect(x + 10, y + 12, w, h, [0, 0, 0], 0.35); // drop shadow
+    rect(x - 1, y - 1, w + 2, h + 2, [0.3, 0.32, 0.36]); // frame
+    rect(x, y, w, 34, bar);
+    text(x + 14, y + 13, Math.min(160, w * 0.4), 1, [0.95, 0.95, 0.95]);
+    for (let i = 0; i < 3; i++) rect(x + w - 30 - i * 30, y + 11, 14, 12, [0.9, 0.9, 0.9], 0.8);
+    rect(x, y + 34, w, h - 34, paper);
+    body(x, y + 34, w, h - 34);
+  };
+
+  // Desktop icons down the left edge.
+  for (let i = 0; i < 4; i++) {
+    const c: Rgb = [0.3 + rand() * 0.6, 0.3 + rand() * 0.6, 0.3 + rand() * 0.6];
+    rect(34, 40 + i * 120, 64, 56, c);
+    text(30, 104 + i * 120, 72, 1, [0.96, 0.96, 0.96]);
+  }
+  const grey: Rgb = [0.46, 0.5, 0.56];
+  // A file browser at the back, top right.
+  drawWindow(470, 60, 500, 360, grey, (bx, by, bw, bh) => {
+    rect(bx, by, 120, bh, [0.82, 0.84, 0.87]);
+    text(bx + 14, by + 16, 90, 8, ink);
+    for (let r = 0; r < 3; r++)
+      for (let c = 0; c < 4; c++) {
+        rect(bx + 150 + c * 84, by + 20 + r * 96, 56, 48, [0.55 + rand() * 0.3, 0.6, 0.75]);
+        text(bx + 146 + c * 84, by + 76 + r * 96, 64, 1, ink);
+      }
+  });
+  // A drawing program, left: a canvas with blocks of colour.
+  drawWindow(150, 150, 420, 420, grey, (bx, by, bw) => {
+    rect(bx, by, bw, 30, [0.8, 0.82, 0.85]);
+    for (let i = 0; i < 8; i++) rect(bx + 10 + i * 34, by + 6, 22, 18, [rand(), rand(), rand()]);
+    rect(bx + 70, by + 70, 160, 120, [0.95, 0.55, 0.2]);
+    rect(bx + 180, by + 150, 150, 150, [0.25, 0.6, 0.9]);
+    rect(bx + 100, by + 240, 110, 90, [0.3, 0.75, 0.4]);
+  });
+  // The focused document in front: its title bar and top-left corner cross the centre,
+  // so the 0.5 m macro view of the screen's middle shows a window edge.
+  drawWindow(500, 470, 440, 440, spec.accent, (bx, by, bw) => {
+    text(bx + 26, by + 26, bw - 60, 1, ink, 3);
+    text(bx + 26, by + 70, bw - 60, 13, ink);
+    rect(bx + 26, by + 320, 180, 50, [0.9, 0.62, 0.3]);
+    text(bx + 222, by + 322, bw - 260, 2, ink);
+  });
+  // Taskbar.
+  rect(0, 978, 1024, 46, [0.12, 0.13, 0.15]);
+  rect(10, 986, 30, 30, spec.accent);
+  for (let i = 0; i < 4; i++) rect(60 + i * 46, 988, 28, 26, [0.35 + rand() * 0.5, 0.5, 0.7]);
+  rect(60 + 2 * 46 - 4, 1018, 36, 3, spec.accent);
+  text(920, 994, 80, 1, [0.9, 0.9, 0.9]);
+
+  const out = new Uint8Array(n * n * 3);
+  for (let i = 0; i < out.length; i++) {
+    out[i] = Math.max(0, Math.min(255, Math.round(Math.min(img[i], SCREEN_PAPER) * 255)));
+  }
+  return out;
+}
+
+async function packScreen(s: ScreenSet): Promise<Record<string, string>> {
+  const tmp = `${CACHE}/${s.id}`;
+  const out = `${OUT}/${s.id}`;
+  mkdirSync(tmp, { recursive: true });
+  mkdirSync(out, { recursive: true });
+  await writePng(`${tmp}/albedo.png`, desktopAlbedo(s), s.size, s.size, 3);
+  toktx(`${out}/albedo.ktx2`, `${tmp}/albedo.png`, 'albedo', true);
+  // Flat glass: a tiny normal and ORM (AO 1, roughness 0.1, dielectric).
+  const m = 16;
+  const normal = new Uint8Array(m * m * 3);
+  const orm = new Uint8Array(m * m * 3);
+  for (let i = 0; i < m * m; i++) {
+    normal.set([128, 128, 255], i * 3);
+    orm.set([255, 26, 0], i * 3);
+  }
+  await writePng(`${tmp}/normal.png`, normal, m, m, 3);
+  toktx(`${out}/normal.ktx2`, `${tmp}/normal.png`, 'normal', NORMAL_CODEC === 'etc1s');
+  await writePng(`${tmp}/orm.png`, orm, m, m, 3);
+  toktx(`${out}/orm.ktx2`, `${tmp}/orm.png`, 'linear', true);
+  return {
+    albedo: `${s.id}/albedo.ktx2`,
+    normal: `${s.id}/normal.ktx2`,
+    orm: `${s.id}/orm.ktx2`,
+  };
+}
+
+/** Lit screens; no family (the `emissive` family stays `emissive-panel`): ids pick them. */
+const SCREENS: ScreenSet[] = [
+  {
+    id: 'screen-desktop',
+    size: 1024,
+    tileMeters: 0.5,
+    seed: 166,
+    wallpaper: [
+      [0.22, 0.46, 0.78],
+      [0.5, 0.74, 0.86],
+    ],
+    accent: [0.2, 0.42, 0.78],
+  },
+];
+
+const screenMeta = (s: ScreenSet): Record<string, unknown> => ({
+  source: 'procedural',
+  license: 'CC0',
+  url: 'tools/art/textures/pack.ts',
+  tileMeters: s.tileMeters,
+  size: s.size,
+  families: [],
+});
+
+/** `--procedural <id>`: pack one generated set and merge it into the existing index. */
+async function packOneGenerated(id: string): Promise<void> {
+  const indexPath = `${OUT}/index.json`;
+  const index = JSON.parse(readFileSync(indexPath, 'utf8')) as {
+    sets: Record<string, unknown>;
+    families: Record<string, string>;
+  };
+  const screen = SCREENS.find((s) => s.id === id);
+  const proc = PROCEDURAL.find((p) => p.id === id);
+  if (!screen && !proc) throw new Error(`no procedural or screen set "${id}" in pack.ts`);
+  let files: Record<string, string>;
+  let meta: Record<string, unknown>;
+  if (screen) {
+    files = await packScreen(screen);
+    meta = screenMeta(screen);
+  } else {
+    files = await packProcedural(proc!);
+    meta = {
+      source: 'procedural',
+      license: 'CC0',
+      url: 'tools/art/textures/pack.ts',
+      tileMeters: proc!.tileMeters,
+      size: PROC_SIZE,
+      families: proc!.families,
+    };
+  }
+  const bytes = Object.values(files).reduce((s, f) => s + kb(`${OUT}/${f}`), 0);
+  index.sets[id] = { ...meta, files, bytes };
+  writeFileSync(indexPath, `${JSON.stringify(index, null, 2)}\n`);
+  execFileSync('npx', ['prettier', '--write', indexPath], { stdio: 'ignore', cwd: ROOT });
+  console.log(`${id}: packed, ${bytes} bytes`);
+}
+
 async function main(): Promise<void> {
+  const generated = arg('procedural');
+  if (generated) return packOneGenerated(generated);
   const only = arg('set');
   const doc = JSON.parse(readFileSync(SOURCES, 'utf8')) as { sets: SetEntry[] };
   const entries = doc.sets.filter((s) => !only || s.id === only);
@@ -596,6 +834,10 @@ async function main(): Promise<void> {
         p.families,
       );
       console.log(`${p.id}: procedural`);
+    }
+    for (const sc of SCREENS) {
+      record(sc.id, await packScreen(sc), screenMeta(sc), []);
+      console.log(`${sc.id}: screen`);
     }
     const detailBytes = Object.values(detail).reduce(
       (s, d) => s + kb(`${OUT}/${d.normal}`) + kb(`${OUT}/${d.rough}`),
