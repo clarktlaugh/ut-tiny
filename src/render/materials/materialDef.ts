@@ -443,8 +443,9 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   // Fabric087 texel (mean 0.45) to the flat tint and sheen 0.6 wrapped its rounded edges like
   // a clearcoat. Gain 1.6 keeps the weave and the check's shading (mean 0.72 before the tint, under the
   // clip), roughness 0.9 and a soft sheen 0.3 at roughness 0.8 leave only a cloth rim. The
-  // front pocket is a navy panel in the same weave and the webbing (straps, handle, zip tape,
-  // and the train's strap) a charcoal nylon.
+  // front pocket is a darker red panel in the same weave (navy went grey-brown under the
+  // 2700 K drum, the tan flap again) and the webbing (straps, handle, zip tape and the
+  // train's strap) a charcoal nylon.
   'fabric-backpack': {
     tint: 0xc8402f,
     tintMode: 'recolor',
@@ -454,7 +455,7 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
     sheenRoughness: 0.8,
   },
   'fabric-pocket': {
-    tint: 0x2e4374,
+    tint: 0x8a2a22,
     tintMode: 'recolor',
     tintGain: 1.6,
     roughness: [0.85, 0.95],

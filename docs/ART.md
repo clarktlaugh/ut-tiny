@@ -1622,6 +1622,57 @@ The Cycles stills use the flat placeholder colour per family (`lib/materials.py`
 dust cover and the bunnies are not dark or grey there. Only their shapes changed in
 `docs/art/bedroom/bed.jpg` and `underbed.jpg`.
 
+#### The trophy and the backpack (P168)
+
+The P107 tour found two props that read as the wrong material:
+
+- **The trophy was black.** The cup and handles took the brush's `metal-trophy` slot, the
+  `metal` family's Metal027 scan (dark painted steel) at metalness up to 1 with no recolor. A
+  dark metal albedo reflects almost nothing, so the cup was matte black at 5 m and 13 m. The
+  brush keeps its id; `bookshelf.py` now names the cup and handles **`chrome-trophy`** (the
+  chrome set, Metal055A, as the chair's gas lift) under a cool silver multiply (`0xe4e6ea`),
+  roughness 0.15 to 0.3, metalness 0.95 to 1. The plinth is `plastic-trophybase` (black
+  moulded plastic, recolor gain 2) instead of pine, and `metal-plate` is brass (the sconce's
+  `0xc9a14a` at gain 14, roughness 0.2 to 0.4). Under the 2700 K drum the silver mirrors the
+  warm walls and the shelf, so it reads as polished metal with a warm cast, not as gold paint.
+- **The backpack was a plastic ottoman.** `fabric-backpack` at recolor gain 3 clipped every
+  Fabric087 texel (mean 0.45) to the flat tint, and the family's sheen 0.6 wrapped the rounded
+  edges like a clearcoat. The row is now gain 1.6 (mean 0.72 before the tint, under the clip),
+  roughness 0.85 to 0.95, sheen 0.3 at sheen roughness 0.8. The front pocket
+  (`fabric-pocket`, which had no row and drew the untinted check: the tan flap) is a darker
+  red in the same weave. A navy pocket went grey-brown under the warm light and read as the
+  same tan flap. `fabric-strap` is charcoal nylon webbing (`0x34363b`, gain 1.4); it also
+  tints the train's strap.
+- **The straps were lines on the box.** `chair.py` models them as geometry, all render-only:
+  - The main compartment zip is a dark tape band and a coil round the side wall at 7.7 m, with
+    two pulls at the handle end.
+  - The top handle is a webbing loop standing on its edge out of the -x end, 0.9 m (2.3 cm) wide.
+  - The two padded shoulder straps (`fabric-backpack`, 2 m wide, 0.45 m thick) flop out of
+    that end onto the floor as loops, with webbing tails and adjuster buckles.
+
+  `chair.glb` is 5 882 triangles (P103: 5 322; the budget is that plus 1 k). The 9 m top
+  still holds to its brush. `tests/art/bedroom-props-2.test.ts` lets the part reach 8.5 m
+  past the brush's -x end onto the open floor (it was 0.5 m) and nothing goes under the floor.
+
+**Re-bake.** `npm run art:bake -- bedroom --quality production --samples 128 --force-scene`, as
+P160 and P164, on the same 4-core container (2026-12-29): lightmaps 24.1 min (2048², 174.6
+texels/m, coverage 0.69, 128 spp × 2; shell check 0 of 59 seen), probes 4.0 min, environment
+2.6 min, pack 27 s, 31.2 min in all. `scene.glb` is 64 442 triangles (P164: 63 882) and 85 draw
+calls (unchanged), 1.62 MB; `budget.bytes` is 7 673 095.
+
+**Whole frame**, measured like P107 (production build, SwiftShader, `?camera=<stop>&perf=1`,
+the maximum over ten frames), on `main` before and on the P168 bundle:
+
+| Stop          | low, `main` → P168: calls / triangles  | high, `main` → P168: calls / triangles |
+| ------------- | -------------------------------------- | -------------------------------------- |
+| bookshelf     | 81 → 81 / 78 238 → 78 238              | 148 → 148 / 151 610 → 151 610          |
+| train-passing | 160 → 160 / 121 356 → 121 916 (+0.5 %) | 250 → 252 / 217 862 → 219 802 (+0.9 %) |
+| overview      | 172 → 172 / 123 442 → 124 002 (+0.5 %) | 265 → 267 / 220 988 → 222 928 (+0.9 %) |
+
+Before and after pictures are in `docs/art/bedroom/p168/`, with before on top: the
+`bookshelf` and `train-passing` stops, the trophy from (52, 54, −40) to (52, 53, −54), and the
+backpack from (36, 14, 20) to (36, 5, 1).
+
 ### The Kitchen (P115)
 
 `KITCHEN.art = { manifest: '/maps/kitchen/art.json' }`: `kitchen-layout` and every client demo on

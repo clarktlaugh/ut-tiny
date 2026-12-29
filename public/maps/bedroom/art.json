@@ -93,6 +93,14 @@
         "tiling": 2
       }
     },
+    "chrome-trophy": {
+      "set": "metal-055-a",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/chrome",
+        "tiling": 2
+      }
+    },
     "emissive-nightlight": {
       "set": "emissive-panel",
       "tiling": 20,
@@ -210,7 +218,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 0.6
       }
     },
     "foam-block": {
@@ -406,14 +414,6 @@
       }
     },
     "metal-spring": {
-      "set": "metal-027",
-      "tiling": 20,
-      "detail": {
-        "set": "detail/metal",
-        "tiling": 2
-      }
-    },
-    "metal-trophy": {
       "set": "metal-027",
       "tiling": 20,
       "detail": {
@@ -653,6 +653,14 @@
         "tiling": 2
       }
     },
+    "plastic-trophybase": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 2
+      }
+    },
     "plastic-window": {
       "set": "plastic-010",
       "tiling": 12,
@@ -813,14 +821,6 @@
         "tiling": 2
       }
     },
-    "wood-trophybase": {
-      "set": "wood-099",
-      "tiling": 24,
-      "detail": {
-        "set": "detail/pine",
-        "tiling": 2
-      }
-    },
     "wood-wheel": {
       "set": "wood-099",
       "tiling": 24,
@@ -832,8 +832,8 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 7625963,
-    "triangles": 123070,
+    "bytes": 7673095,
+    "triangles": 123630,
     "drawCalls": 147
   },
   "notes": {
@@ -841,7 +841,7 @@
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
     "quality": "production",
-    "texelsPerMeter": 175.2,
+    "texelsPerMeter": 174.6,
     "movers": "movers.glb (P106): one node mover:<index> per MapDef.movers entry in mover-local game meters, probe-lit like a detail file; the renderer parents each to its mover view",
     "detail": "decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s"
   },
