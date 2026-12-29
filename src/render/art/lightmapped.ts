@@ -26,6 +26,7 @@
  * silently lighting the room twice.
  */
 import {
+  BufferAttribute,
   Color,
   Mesh,
   type Material,
@@ -34,6 +35,7 @@ import {
   type PointLight,
   type Texture,
   type IUniform,
+  Vector2,
   Vector3,
 } from 'three';
 import type { LightDef, MaterialId } from '../../sim/types';
@@ -504,6 +506,221 @@ export function applyPanelGlow(material: MeshStandardMaterial, slot: MaterialId)
 }
 
 // ---------------------------------------------------------------------------
+// Lit screens (P166)
+// ---------------------------------------------------------------------------
+
+/**
+ * Slots that show a picture rather than a diffuser's glow: the laptop screen, and the
+ * Home Theater's TV on the same slot. Their set (`screen-desktop`) is a generated
+ * desktop; `applyArtScene` fits each screen mesh's UV0 to its face (`fitScreenUv`) and
+ * lights it with `applyScreenGlow`.
+ */
+export const SCREEN_SLOTS: readonly MaterialId[] = ['emissive-screen'];
+
+export function isScreenSlot(slot: MaterialId): boolean {
+  return SCREEN_SLOTS.includes(slot);
+}
+
+/**
+ * Radiance (W/m²/sr) of a screen texel of albedo 1. The bake lights the room with the
+ * laptop as a 40 lm 6500 K source next to the 1100 lm drum, so the panel reads as lit,
+ * not as the brightest thing in the room: the desktop's window paper (`SCREEN_PAPER`, the
+ * brightest texel) at the bedroom's exposure 32 is 0.83 × 0.04 × 32 = 1.07 exposed, which
+ * ACES puts at about 0.89 on the display, under the clip and under the bloom threshold.
+ * It was the panels' `DEFAULT_PANEL_GLOW` 2, 50 times this: every texel clipped to white.
+ */
+export const SCREEN_GLOW = 0.04;
+
+/** Brightest texel of the generated desktop, sRGB (`tools/art/textures/pack.ts`). */
+export const SCREEN_PAPER = 0.92;
+
+/**
+ * Diffuse albedo of the screen's glass, as a fraction of the picture: 0. A panel is near
+ * black when off, and the atlas lights the screen face with the bake's own laptop source
+ * (a 40 lm light on the face itself), which on the picture as an albedo washed it to white.
+ * The room still shows in the glass through the environment reflection.
+ */
+export const SCREEN_GLASS_ALBEDO = 0;
+
+/**
+ * Panel pixels across the screen. The desktop is drawn at 1 k, one texel per panel pixel,
+ * so the grid lines up with the picture: at the laptop's 0.23 m (real) width that is a
+ * 0.22 mm pitch, a real laptop panel's, which Macro at 0.5 m (game) resolves.
+ */
+export const SCREEN_PIXELS: readonly [number, number] = [1024, 1024];
+
+/**
+ * The panel's pixel structure: the black matrix between pixels takes `gap` of each cell
+ * (both ways, and between the three subpixel stripes), and the stripes tint by `stripe`
+ * (0 is a plain grid, 1 pure R, G, B columns). The mask is normalised to a mean of 1 and
+ * fades to 1 between `fade[0]` and `fade[1]` panel pixels per screen pixel, so from across
+ * the room it averages out without moiré and the screen keeps its brightness.
+ */
+export const SCREEN_MASK = { gap: 0.2, stripe: 0.5, fade: [0.3, 0.9] as const } as const;
+
+/** Mean of the mask before normalisation: the lit fraction of a cell. */
+export function screenMaskMean(gap = SCREEN_MASK.gap): number {
+  return (1 - gap) * (1 - gap);
+}
+
+/**
+ * CPU reference of the shader's mask at a point `(fx, fy)` in 0..1 of one panel pixel,
+ * at full strength (no distance fade): linear RGB multipliers.
+ */
+export function screenMaskAt(fx: number, fy: number): [number, number, number] {
+  const g = SCREEN_MASK.gap * 0.5;
+  const sub = (fx * 3) % 1;
+  const lit = fy >= g && fy <= 1 - g && sub >= g && sub <= 1 - g ? 1 : 0;
+  const col = Math.min(2, Math.floor(fx * 3));
+  const s = SCREEN_MASK.stripe;
+  const mean = screenMaskMean();
+  return [0, 1, 2].map((c) => (lit * (1 - s + s * (c === col ? 3 : 0))) / mean) as [
+    number,
+    number,
+    number,
+  ];
+}
+
+/** Uniforms of a screen material. */
+export interface ScreenUniforms {
+  utScreenPixels: IUniform<Vector2>;
+  /** 1 to draw the pixel grid, 0 for the flat picture. */
+  utScreenMask: IUniform<number>;
+  /** `SCREEN_GLOW`. */
+  utScreenGlow: IUniform<number>;
+  /** `SCREEN_GLASS_ALBEDO`. */
+  utScreenGlass: IUniform<number>;
+}
+
+const SCREEN_USER_DATA_KEY = 'utScreen';
+const SCREEN_CACHE_KEY = 'ut-screen-2';
+
+/** After `color_fragment`: the picture is the diffuse colour so far; the glass takes over. */
+const SCREEN_PICTURE_GLSL = /* glsl */ `
+	vec3 utPicture = diffuseColor.rgb;
+	diffuseColor.rgb *= utScreenGlass;
+`;
+
+const SCREEN_GLSL = /* glsl */ `
+	// ut-tiny: lit screen (P166)
+	totalEmissiveRadiance = utPicture * utScreenGlow;
+	#ifdef USE_MAP
+	if ( utScreenMask > 0.5 ) {
+		vec2 utCell = vMapUv * utScreenPixels;
+		vec2 utFw = fwidth( utCell );
+		float utFade = 1.0 - smoothstep( ${SCREEN_MASK.fade[0].toFixed(3)}, ${SCREEN_MASK.fade[1].toFixed(3)}, max( utFw.x, utFw.y ) );
+		vec2 utF = fract( utCell );
+		float utSub = fract( utF.x * 3.0 );
+		float utG = ${(SCREEN_MASK.gap * 0.5).toFixed(3)};
+		float utLit = step( utG, utF.y ) * step( utF.y, 1.0 - utG ) * step( utG, utSub ) * step( utSub, 1.0 - utG );
+		float utCol = floor( utF.x * 3.0 );
+		vec3 utStripe = vec3( equal( vec3( utCol ), vec3( 0.0, 1.0, 2.0 ) ) ) * 3.0;
+		vec3 utMask = utLit * mix( vec3( 1.0 ), utStripe, ${SCREEN_MASK.stripe.toFixed(3)} ) / ${screenMaskMean().toFixed(4)};
+		totalEmissiveRadiance *= mix( vec3( 1.0 ), utMask, utFade );
+	}
+	#endif
+`;
+
+/**
+ * Patch a compiled shader as a lit screen: the picture (the albedo map × colour, read after
+ * `color_fragment`) becomes the emission at `utScreenGlow` with the pixel grid, and the
+ * diffuse term keeps `utScreenGlass` of it. Reading the picture in the shader keeps the
+ * hook right whenever the textures arrive (they load after `applyArtScene`, and
+ * `applyPbrTextures` resets the colour to the tint).
+ */
+export function applyScreenHooks(shader: HookableShader, uniforms: ScreenUniforms): void {
+  for (const marker of ['#include <color_fragment>', '#include <emissivemap_fragment>']) {
+    const n = shader.fragmentShader.split(marker).length - 1;
+    if (n !== 1)
+      throw new Error(`lightmapped: screen: ${marker.slice(10, -1)} found ${n} times, expected 1`);
+  }
+  shader.uniforms.utScreenPixels = uniforms.utScreenPixels;
+  shader.uniforms.utScreenMask = uniforms.utScreenMask;
+  shader.uniforms.utScreenGlow = uniforms.utScreenGlow;
+  shader.uniforms.utScreenGlass = uniforms.utScreenGlass;
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      'void main() {',
+      'uniform vec2 utScreenPixels;\nuniform float utScreenMask;\nuniform float utScreenGlow;\nuniform float utScreenGlass;\nvoid main() {',
+    )
+    .replace('#include <color_fragment>', `#include <color_fragment>${SCREEN_PICTURE_GLSL}`)
+    .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>${SCREEN_GLSL}`);
+}
+
+/** The screen uniforms of an extended material, if any. */
+export function screenUniformsOf(material: Material): ScreenUniforms | undefined {
+  return (material.userData as Record<string, ScreenUniforms | undefined>)[SCREEN_USER_DATA_KEY];
+}
+
+/**
+ * Light a screen (`SCREEN_SLOTS`): the picture (the albedo map) as emission at
+ * `SCREEN_GLOW` over black glass, with the panel's pixel grid (`applyScreenHooks`).
+ * Chained after the static-lighting hook; idempotent.
+ */
+export function applyScreenGlow(material: MeshStandardMaterial): ScreenUniforms {
+  let uniforms = screenUniformsOf(material);
+  if (!uniforms) {
+    uniforms = {
+      utScreenPixels: { value: new Vector2(SCREEN_PIXELS[0], SCREEN_PIXELS[1]) },
+      utScreenMask: { value: 1 },
+      utScreenGlow: { value: SCREEN_GLOW },
+      utScreenGlass: { value: SCREEN_GLASS_ALBEDO },
+    };
+    (material.userData as Record<string, unknown>)[SCREEN_USER_DATA_KEY] = uniforms;
+    const previous = material.onBeforeCompile;
+    const previousKey = material.customProgramCacheKey.bind(material);
+    const captured = uniforms;
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      applyScreenHooks(shader as unknown as HookableShader, captured);
+    };
+    material.customProgramCacheKey = () => `${previousKey()}|${SCREEN_CACHE_KEY}`;
+  }
+  material.needsUpdate = true;
+  return uniforms;
+}
+
+/**
+ * Rewrite a screen mesh's UV0 so the picture spans its face once, upright: `u` runs
+ * along the face's right, `v` from its top (0, glTF's convention) to its bottom (1).
+ * Up is the world's +Y projected onto the face (the laptop's 42° screen: up the slope),
+ * or −Z for a face-up screen. The bake's UV0 is a box projection in real meters, which
+ * crops and foreshortens a picture on a tilted face. Returns false for a mesh without
+ * a face.
+ */
+export function fitScreenUv(mesh: Mesh): boolean {
+  const geometry = mesh.geometry;
+  const pos = geometry.getAttribute('position');
+  if (!pos || pos.count < 3) return false;
+  mesh.updateMatrixWorld(true);
+  const m = mesh.matrixWorld;
+  const world: Vector3[] = [];
+  for (let i = 0; i < pos.count; i++)
+    world.push(new Vector3().fromBufferAttribute(pos, i).applyMatrix4(m));
+  const index = geometry.getIndex();
+  const [a, b, c] = [0, 1, 2].map((k) => world[index ? index.getX(k) : k]!);
+  const normal = new Vector3().subVectors(b!, a!).cross(new Vector3().subVectors(c!, a!));
+  if (normal.lengthSq() < 1e-12) return false;
+  normal.normalize();
+  const up = new Vector3(0, 1, 0);
+  up.addScaledVector(normal, -up.dot(normal));
+  if (up.lengthSq() < 0.01) up.set(0, 0, -1).addScaledVector(normal, normal.z);
+  up.normalize();
+  const right = new Vector3().crossVectors(up, normal).normalize();
+  const us = world.map((p) => p.dot(right));
+  const vs = world.map((p) => p.dot(up));
+  const [u0, u1] = [Math.min(...us), Math.max(...us)];
+  const [v0, v1] = [Math.min(...vs), Math.max(...vs)];
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    uv[i * 2] = (us[i]! - u0) / Math.max(1e-6, u1 - u0);
+    uv[i * 2 + 1] = (v1 - vs[i]!) / Math.max(1e-6, v1 - v0);
+  }
+  geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Scene meshes
 // ---------------------------------------------------------------------------
 
@@ -594,10 +811,12 @@ export function applyArtScene(root: Object3D, options: ArtSceneOptions): ArtScen
     if (!prepared.has(material)) {
       applyStaticLighting(material, options.lighting, options.chunks);
       if (slot === BULB_SLOT) applyGlobeGlow(material, options.exposure);
+      else if (isScreenSlot(slot)) applyScreenGlow(material);
       else if (slot.startsWith(PANEL_PREFIX)) applyPanelGlow(material, slot);
       if (slot === WINDOW_SLOT && options.sky) applySkyPane(material, options.sky);
       prepared.add(material);
     }
+    if (isScreenSlot(slot)) fitScreenUv(child);
     child.material = material;
     child.castShadow = false;
     child.receiveShadow = true;

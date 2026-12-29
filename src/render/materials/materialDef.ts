@@ -421,7 +421,9 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'laminate-desk': { tint: 0xe0c08e, tintMode: 'recolor', tintGain: 5 },
   'laminate-shelf': { tint: 0xe9e6dc, tintMode: 'recolor', tintGain: 9, roughness: [0.2, 0.45] },
   // Lit panels: the albedo is a light grey, the tint is the colour of the light.
-  'emissive-screen': { tint: 0xa8d4ff },
+  // The laptop screen (P166) draws `screen-desktop` (`MATERIAL_SETS`), a generated desktop
+  // that carries its own colour, so the tint is white: a 6500 K panel shows what it shows.
+  'emissive-screen': { tint: 0xffffff },
   'emissive-nightlight': { tint: 0xffd48a },
   // Bedding and upholstery on the Fabric087 weave (mean 0.45, so gain 3 like the shirts).
   // The duvet's UV0 runs along its surface at a 2.5 m print tile (P164, `bed.py`
@@ -475,7 +477,9 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'plastic-chair': { tint: 0x2f5fb0, tintMode: 'recolor', tintGain: 2 },
   'plastic-chairbase': { tint: 0x2a2c30, tintMode: 'recolor', tintGain: 2 },
   'plastic-cup': { tint: 0x3a9a64, tintMode: 'recolor', tintGain: 2 },
-  'plastic-laptop': { tint: 0xb8bcc4, tintMode: 'recolor', tintGain: 2, roughness: [0.25, 0.5] },
+  // Graphite (P166): the lid's bezel frames the lit screen, so it is dark enough that the
+  // screen's edge stays sharp at 5 m (it was silver 0xb8bcc4, which the glow washed into).
+  'plastic-laptop': { tint: 0x303236, tintMode: 'recolor', tintGain: 2, roughness: [0.25, 0.5] },
   'plastic-train': { tint: 0xe2a620, tintMode: 'recolor', tintGain: 2 },
   'wood-train': { tint: 0xd47a4a, ...PINE },
   'wood-block': { tint: 0xe6b868, ...PINE },
@@ -561,6 +565,8 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
  * in the index; the tiling comes from the set's `tileMeters` × scale.
  */
 export const MATERIAL_SETS: Readonly<Record<MaterialId, { set: string; detail?: string }>> = {
+  // The generated desktop for every screen (P166), not the night-light's plain panel.
+  'emissive-screen': { set: 'screen-desktop' },
   // Terry loops for the towel (P90); `detail/fabric` stays the shirts' plain weave.
   'fabric-towel': { set: 'fabric-020', detail: 'detail/towel' },
   // Grey fluff on the same loops (P164).
