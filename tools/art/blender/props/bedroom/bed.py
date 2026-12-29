@@ -8,13 +8,19 @@ across the underside at 8 m (the dark ceiling of the crawl space) and four turne
 
 The duvet is one heightfield 0.12 m (3 mm) over the sheet from the foot to just short of the
 pillow, rising over the two ``fabric-duvet`` fold brushes to their tops (23 and 24 m) in a
-0.8 m roll at each edge; wrinkles stay within 0.04 m, so every walkable top is inside the
-0.2 m tolerance. On the room side and at the foot it wraps over the edge and hangs to about
-14 m; between x -62 and -46 it carries on down the 35 degree ``fabric-duvet`` ramp to the floor
-instead, its two flanks falling straight to the carpet so the wedge reads as cloth over a
-heap, not a tent you could crawl into. The pillow is a flat-topped cushion on the
+2.6 m cosine roll centred on each edge (P164: the 0.8 m smoothstep read as a hard step with
+a bevelled lip); wrinkles stay within 0.04 m, so every walkable top more than 1.5 m inside or
+outside a fold edge is inside the 0.2 m tolerance. Its UV0 runs along the surface
+(``soft.surface_uv``) at a 2.5 m print tile, so the folds' flanks and the hanging edges carry
+the print at the top's density instead of a box projection stretched up a steep side. On
+the room side and at the foot it wraps over the edge and hangs to about 14 m; between x -62
+and -46 it carries on down the 35 degree ``fabric-duvet`` ramp to the floor instead, its two
+flanks falling straight to the carpet so the wedge reads as cloth over a heap, not a tent you
+could crawl into. The pillow is a flat-topped cushion on the
 ``fabric-pillow`` box (top 26 m), and the three ``fabric-dustbunny`` lumps under the bed are
-fluffy blobs inside their yawed boxes.
+fluffy blobs inside their yawed boxes, tufted (``fuzz``) so the silhouette is a ball of fluff
+rather than a smooth bread roll, and UV'd by latitude and longitude (``uv_tile``) so the loops
+wrap the ball without the box projection's patches.
 """
 
 import math
@@ -26,12 +32,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 import bmesh  # noqa: E402
 
-from lib import materials, mesh, prop, soft  # noqa: E402
+from lib import materials, mesh, prop, soft, uv  # noqa: E402
 from props._place import Frame, top  # noqa: E402
 
 EDGE = 0.003  # walkable edges: under the 5 mm tolerance
 RAIL = {"thick": 0.6, "top": 13.0}  # game meters: frame rails 1.5 cm thick, 8..13 m
-DUVET = {"lift": 0.12, "wrinkle": 0.04, "roll": 0.4, "hang": 8.0, "out": 0.15, "pitch": 1.0}
+DUVET = {"lift": 0.12, "wrinkle": 0.04, "roll": 1.3, "wobble": 0.15, "hang": 8.0, "out": 0.15, "pitch": 1.0}
+#: Real meters per repeat of the duvet's print (P164): 2.5x the 1 m box-projected tile, a kid's
+#: bold check instead of a picnic plaid. ``fabric-duvet``'s detail tiling shrinks to match.
+PRINT_TILE = 2.5
 RAMP_ANGLE = math.radians(35)
 
 
@@ -50,8 +59,11 @@ def stations(a, b, pitch, extra=()):
 
 
 def edge_band(*edges):
-    """Extra stations rolling over each edge: the folds' outlines get a fine grid."""
-    return [e + d for e in edges for d in (-0.6, -0.4, -0.2, 0.0, 0.2, 0.4, 0.6)]
+    """Extra stations rolling over each edge: the folds' rolls get a 0.4 m grid (P164's budget:
+    0.3 m put the high preset's bed stop 6.5 % over P107's triangles, the bed drawn three times
+    with the sun's shadow and GTAO)."""
+    n = round(DUVET["roll"] / 0.4) + 1
+    return [e + 0.4 * k for e in edges for k in range(-n, n + 1)]
 
 
 class Duvet:
@@ -61,14 +73,15 @@ class Duvet:
         self.base = plateau + DUVET["lift"]
         self.folds = folds  # [(min x, max x, min z, max z, rise)], rises stack
         self.wrinkle = soft.Waves(DUVET["wrinkle"], (2.5, 7.0), 6, seed=102)
-        self.wobble = soft.Waves(0.25, (6.0, 14.0), 3, seed=7)
+        self.wobble = soft.Waves(DUVET["wobble"], (6.0, 14.0), 3, seed=7)
 
     def lump(self, f, x, z):
         x0, x1, z0, z1, rise = f
         w = DUVET["roll"]
         wob = self.wobble(x, z)
-        sx = soft.smooth01((x - x0 + w + wob) / (2 * w)) * soft.smooth01((x1 - x + w - wob) / (2 * w))
-        sz = soft.smooth01((z - z0 + w - wob) / (2 * w)) * soft.smooth01((z1 - z + w + wob) / (2 * w))
+        c = soft.cosine01
+        sx = c((x - x0 + w + wob) / (2 * w)) * c((x1 - x + w - wob) / (2 * w))
+        sz = c((z - z0 + w - wob) / (2 * w)) * c((z1 - z + w + wob) / (2 * w))
         return rise * sx * sz
 
     def __call__(self, x, z):
@@ -168,7 +181,7 @@ def duvet(F, col, slab, folds, pillow, ramp):
         return F.p(x, y - drop, z)
 
     grid = [[point(c, r) for c in cols] for r in rows]
-    obj = soft.sheet("duvet", grid, col, flip=True)
+    obj = soft.sheet("duvet", grid, col, flip=True, uvs=soft.surface_uv(grid, PRINT_TILE))
     _face_up(obj)
     materials.assign(obj, "fabric-duvet")
     mesh.shade_smooth(obj, 75)
@@ -221,10 +234,11 @@ def duvet_ramp(F, col, b, slab):
 
     cols = [("f", (-1, r)) for r in reversed(flank)] + [("x", x) for x in xs] + [("f", (1, r)) for r in flank]
     grid = [[point(k, v, z) for k, v in cols] for z in zs]
-    sheet = soft.sheet("duvetRamp", grid, col)
+    sheet = soft.sheet("duvetRamp", grid, col, uvs=soft.surface_uv(grid, PRINT_TILE))
     _face_up(sheet)
     # Closes the wedge toward the crawl space under the foot of the bed.
     back = F.box("duvetRamp_back", (x0, 0.0, z_top + 0.02), (x1, slab.bounds()[0][1], z_top + 0.08), col)
+    uv.box_project(back, default_tile=PRINT_TILE)  # the sheet has UV0, so the join keeps both
     obj = mesh.join([sheet, back], "duvetRamp")
     materials.assign(obj, "fabric-duvet")
     mesh.shade_smooth(obj, 75)
@@ -256,7 +270,7 @@ def dust_bunnies(F, col, group):
         sx, sy, sz = b.size
         c = F.p(b.position[0], b.position[1], b.position[2])
         out.append(soft.blob(f"bunny{i}", (F.len(sx), F.len(sz), F.len(sy)), tuple(c), col, yaw=b.yaw,
-                             lumpiness=0.35, seed=30 + i, subdivisions=3))
+                             lumpiness=0.35, seed=30 + i, subdivisions=3, fuzz=0.2, uv_tile=0.25))
     obj = mesh.join(out, "dustBunnies")
     materials.assign(obj, "fabric-dustbunny")
     mesh.shade_smooth(obj, 80)

@@ -206,6 +206,38 @@ describe('material definitions', () => {
     expect(towel.sheen).toBeGreaterThan(0);
   });
 
+  it('dresses the Kid’s Bedroom bed: a matte larger print, a black cover, grey fluff (P164)', () => {
+    const lin = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const luma = (hex: number): number => {
+      const [r, g, b] = [16, 8, 0].map((s) => lin(((hex >> s) & 0xff) / 255));
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const duvet = resolveMaterialDef('fabric-duvet', { index: INDEX });
+    const sheet = resolveMaterialDef('fabric-mattress', { index: INDEX });
+    expect(duvet.sheen).toBeLessThanOrEqual(0.15);
+    // The print tile is 2.5x the sheet's (`bed.py` PRINT_TILE), the weave cell the same.
+    expect(duvet.detailTiling * 2.5).toBeCloseTo(sheet.detailTiling);
+    const cover = resolveMaterialDef('fabric-dustcover', { index: INDEX });
+    expect(cover.roughness).toEqual([1, 1]);
+    expect(cover.sheen).toBe(0);
+    // Fabric087's brightest texels (near 1) stay under a 0.02 albedo: no check at 5 m.
+    expect(cover.tintGain * luma(cover.tint)).toBeLessThan(0.02);
+    const bunny = resolveMaterialDef('fabric-dustbunny', { index: INDEX });
+    expect(bunny.set).toBe('fabric-020');
+    expect(bunny.detailSet).toBe('detail/towel');
+    expect(bunny.sheen).toBeGreaterThan(0);
+    expect(bunny.sheen).toBeLessThanOrEqual(0.5); // white sheen: a full one glints
+    expect(bunny.roughness[0]).toBeGreaterThanOrEqual(0.95);
+    expect(bunny.transmission).toBe(0);
+    // Grey: no channel of the tint more than 10 % off the others, at a 0.15 to 0.35 albedo.
+    const ch = [16, 8, 0].map((s) => (bunny.tint >> s) & 0xff);
+    expect(Math.max(...ch) / Math.min(...ch)).toBeLessThan(1.1);
+    expect(bunny.tintGain * 0.065).toBeLessThan(1);
+    const albedo = 0.041 * bunny.tintGain * luma(bunny.tint);
+    expect(albedo).toBeGreaterThan(0.15);
+    expect(albedo).toBeLessThan(0.35);
+  });
+
   it('flattens the enamel scan to white: every PaintedMetal004 texel clips to the tint (P91)', () => {
     const washer = resolveMaterialDef('enamel-washer', { index: INDEX });
     expect(washer.tintMode).toBe('recolor');

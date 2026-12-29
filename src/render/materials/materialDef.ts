@@ -424,12 +424,47 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'emissive-screen': { tint: 0xa8d4ff },
   'emissive-nightlight': { tint: 0xffd48a },
   // Bedding and upholstery on the Fabric087 weave (mean 0.45, so gain 3 like the shirts).
-  'fabric-duvet': { tint: 0x6f98d6, tintMode: 'recolor', tintGain: 3, sheen: 0.4, ...BEDDING },
+  // The duvet's UV0 runs along its surface at a 2.5 m print tile (P164, `bed.py`
+  // `PRINT_TILE`), so the check prints 2.5x larger than the sheet's; the detail tiling
+  // shrinks by the same factor to keep BEDDING's weave cell. Sheen 0.4 read as foil on the
+  // fold flanks; 0.15 is a matte cotton cover.
+  'fabric-duvet': {
+    tint: 0x6f98d6,
+    tintMode: 'recolor',
+    tintGain: 3,
+    ...BEDDING,
+    sheen: 0.15,
+    detailTiling: 0.24,
+  },
   'fabric-pillow': { tint: 0xf1ece0, tintMode: 'recolor', tintGain: 3, sheen: 0.4, ...BEDDING },
   'fabric-mattress': { tint: 0xe6e2d6, tintMode: 'recolor', tintGain: 3, ...BEDDING },
   'fabric-seat': { tint: 0x4a5e8c, tintMode: 'recolor', tintGain: 3 },
   'fabric-backpack': { tint: 0xc23b2e, tintMode: 'recolor', tintGain: 3, roughness: [0.6, 0.9] },
-  'fabric-dustbunny': { sheen: 0.8, tint: 0xb4b0a8, tintMode: 'recolor', tintGain: 3.2 },
+  // The black non-woven dust cover under the bed (P164): near-black, fully rough, no sheen and
+  // a faint detail, so Fabric087's check and weave vanish at 5 m (it read as brown burlap).
+  'fabric-dustcover': {
+    tint: 0x161618,
+    tintMode: 'recolor',
+    tintGain: 1,
+    roughness: [1, 1],
+    sheen: 0,
+    detailStrength: 0.15,
+  },
+  // Dust bunnies are grey fluff, not knitted beige (P164): the towel's Fabric020 loops and
+  // `detail/towel` pair (`MATERIAL_SETS`) at the towel's gain under a cool grey, an albedo of
+  // about 0.29, fully rough with a soft half sheen for the fibres (a full white sheen and
+  // the 0.85 roughness floor glinted like foil under the crawl space's warm light). No
+  // transmission (P86: it redraws every opaque object).
+  'fabric-dustbunny': {
+    roughness: [0.95, 1.0],
+    sheen: 0.5,
+    sheenRoughness: 1,
+    detailTiling: 1.4,
+    detailStrength: 0.25,
+    tint: 0xd0d3da,
+    tintMode: 'recolor',
+    tintGain: 11,
+  },
   // Cracker crumbs (P105's scatter) until the food family's own scan lands: the
   // Styrofoam004 beads (`MATERIAL_SETS`) read as a porous bake, recolored to the
   // family's toasted orange (P106).
@@ -481,6 +516,8 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
 export const MATERIAL_SETS: Readonly<Record<MaterialId, { set: string; detail?: string }>> = {
   // Terry loops for the towel (P90); `detail/fabric` stays the shirts' plain weave.
   'fabric-towel': { set: 'fabric-020', detail: 'detail/towel' },
+  // Grey fluff on the same loops (P164).
+  'fabric-dustbunny': { set: 'fabric-020', detail: 'detail/towel' },
   // Cracker crumbs on the foam beads until the food family has a set (P106).
   'food-crumb': { set: 'styrofoam-004', detail: 'detail/foam' },
 };

@@ -118,14 +118,14 @@
     },
     "dustBunnies": {
       "min": {
-        "x": -64.3879,
+        "x": -64.6741,
         "y": 0.0,
-        "z": -43.0566
+        "z": -43.0043
       },
       "max": {
-        "x": -36.9403,
+        "x": -37.0218,
         "y": 5.0,
-        "z": 3.2461
+        "z": 3.046
       }
     }
   },
@@ -140,7 +140,7 @@
     "wood-bedleg",
     "wood-headboard"
   ],
-  "triangles": 17456,
-  "glbBytes": 211772,
+  "triangles": 18768,
+  "glbBytes": 205656,
   "generator": "bed.py"
 }

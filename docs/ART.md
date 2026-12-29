@@ -1528,3 +1528,79 @@ the bed and the books soak it up: shorter, darker and drier than `small-room`. T
 board (`/demos/audio.html`) has a map switch for the ambience section
 (`?ambience=kids-bedroom`), plays the map's own reverb in the A/B, and lists the three new
 loops among the catalog buttons.
+
+#### Bed linens (P164)
+
+The P107 tour found three things wrong with the bed at the `bed`, `bed-dusk`, `blind-bars`
+and `under-bed` stops. P164 changes the prop, the three material rows and the bundle:
+
+- **The duvet folds were a step with a foil flank.** P102 rolled the duvet over `FOLD_A`
+  (23 m) and `FOLD_B` (24 m) with a smoothstep 0.8 m wide, so the 1 m rise read as a bevelled
+  box. Its UV0 was the export's box projection, which switches to a side axis on a steep face
+  and stretches the print up the flank. Sheen 0.4 then made that stretched check glint like
+  foil. Now `bed.py` rolls each edge in a **2.6 m cosine** centred on the brush edge
+  (`soft.cosine01`, `DUVET["roll"]` 1.3 a side, edge wobble 0.15), sampled every 0.3 m across
+  the roll. The tops still hold to their brushes: `tests/art/bedroom-props-1.test.ts` checks
+  every vertex more than 1.5 m from a fold edge within 0.2 m of its plane, and fails a slope
+  over 1.1 across the folds (the cosine peaks near 0.6; P102's smoothstep reached 1.2).
+  Collision and the navmesh are untouched, so the §7.5 routes over the bed run as before.
+- **UV0 along the surface.** `soft.surface_uv` measures each row and column of a sheet's grid
+  by arc length from an anchor, in real meters per tile. A flat region gets the same UVs as a
+  top-down projection, and a flank or a hanging edge gets the top's density with no seam.
+  `soft.sheet(uvs=)` writes them, and the export keeps a UV0 it finds. The duvet and its ramp
+  corner use a **2.5 m print tile** (`PRINT_TILE`): the check is 2.5× the sheet's, a kid's
+  bold print rather than a picnic plaid. `fabric-duvet`'s detail tiling drops from 0.6 to
+  0.24 so the weave cell stays BEDDING's, and its sheen goes from 0.4 to 0.15.
+- **The dust cover was brown burlap.** `fabric-dustcover` had no row, so it took the fabric
+  family's Fabric087 check under the bake's warm light. Its new row is near-black (`0x161618`,
+  recolor gain 1, so the brightest texel is under a 0.02 albedo), roughness 1, no sheen, and a
+  detail strength of 0.15. It reads as black non-woven at 5 m.
+- **The dust bunnies were bread rolls.** Fabric087 at gain 3.2 under sheen 0.8 read as beige
+  knitted balls. Three iterations on preview bakes, judged at `under-bed`:
+  1. A per-vertex radial jitter read as crumpled foil.
+  2. Plane-wave tufts (cosines of the direction) made ring ridges that read as stripes.
+  3. The box projection broke each ball into patches with a seam wherever the projection
+     axis changed.
+
+  What shipped: `soft.blob(fuzz=)` adds 28 round gaussian tufts (sigma 0.3 rad, up to
+  1.5 × `fuzz` of the radius, `fuzz` 0.2), and `soft.blob(uv_tile=)` writes UV0 by latitude
+  and longitude on the undeformed sphere, seam-corrected, at a 0.25 m tile. At a 1 m tile the
+  towel's loop rows were large enough to read as a check. The material is the towel's
+  Fabric020 loops and `detail/towel` (`MATERIAL_SETS`) at gain 11 under a cool grey
+  (`0xd0d3da`, an albedo of about 0.29), roughness 0.95 to 1, sheen 0.5 at sheen roughness 1,
+  and detail strength 0.25. A full white sheen with a 0.85 roughness floor glinted. There is
+  no transmission: P86 found that one transmissive material redraws every opaque object.
+
+**Re-bake.** `bash tools/art/build/build-map.sh bedroom --from details --samples 128 --stills`
+rendered the stills and a first bake (128 spp × 2 lightmaps as P106; the decals and scatter came
+out byte-identical). The roll was then thinned from 0.3 m to 0.4 m stations for the triangle
+budget below, and `npm run art:bake -- bedroom --quality production --samples 128 --force-scene`
+re-baked the committed bundle (the stills are unchanged at that spacing):
+
+| Step        | Result                                                                                                       | Time     |
+| ----------- | ------------------------------------------------------------------------------------------------------------ | -------- |
+| stills      | the nine reference stills at 128 samples (`docs/art/bedroom/README.md`), first run                           | 12.5 min |
+| lightmaps   | 2048² atlas, 175.2 texels/m (5.71 mm), coverage 0.69, 128 spp × 2; shell check 0 of 59 seen                  | 21.2 min |
+| probes      | 8 × 6 × 7 grid, 318 of 336 valid, 256 spp, two passes                                                        | 3.4 min  |
+| environment | six 256² faces at 384 spp                                                                                    | 2.4 min  |
+| pack        | `scene.glb` 63 882 triangles (P160: 62 570), 85 draw calls (unchanged), 1.61 MB; `budget.bytes` 7 625 807    | 26 s     |
+| total       | static triangles 123 070 (P160: 121 758), static draw calls 147 (unchanged); `bed.glb` 18 768 (P102: 17 456) | 27.5 min |
+
+**Whole frame** at the four stops, measured like P107 (production build, SwiftShader,
+`?camera=<stop>&perf=1`, the maximum over ten frames), on `main` before and on the P164
+bundle. High draws the bed three times (the main pass, the sun's shadow and GTAO's normals),
+so the first bake's 0.3 m roll (+3.8 k static triangles) put the high `bed` stop 6.5 % over
+`main`. At 0.4 m:
+
+| Stop       | low, `main` → P164: calls / triangles  | high, `main` → P164: calls / triangles |
+| ---------- | -------------------------------------- | -------------------------------------- |
+| bed        | 98 → 97 / 91 016 → 92 258 (+1.4 %)     | 172 → 172 / 173 978 → 177 914 (+2.3 %) |
+| bed-dusk   | 103 → 103 / 108 698 → 110 010 (+1.2 %) | 241 → 243 / 214 178 → 218 230 (+1.9 %) |
+| blind-bars | 102 → 102 / 91 682 → 92 994 (+1.4 %)   | 181 → 181 / 176 974 → 180 910 (+2.2 %) |
+| under-bed  | 95 → 95 / 90 408 → 91 720 (+1.5 %)     | 162 → 162 / 172 622 → 176 558 (+2.3 %) |
+
+Before and after stills of the four stops are in `docs/art/bedroom/p164/` (before on top).
+
+The Cycles stills use the flat placeholder colour per family (`lib/materials.py`), so the
+dust cover and the bunnies are not dark or grey there. Only their shapes changed in
+`docs/art/bedroom/bed.jpg` and `underbed.jpg`.
