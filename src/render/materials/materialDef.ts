@@ -55,7 +55,10 @@ export interface MaterialPhysics {
   ior: number;
   /** Volume thickness (game meters) for the transmission's absorption. */
   thickness: number;
-  /** Default detail tiling, game meters per repeat of the detail maps. */
+  /**
+   * Default detail tiling, game meters per repeat of the detail maps (true surface size:
+   * UV0 is one unit per real meter, docs/ART.md section 3).
+   */
   detailTiling: number;
   /** Strength of the detail normal at full fade (0..1+). */
   detailStrength: number;
@@ -76,6 +79,15 @@ export interface MaterialPhysics {
    * own P64 detail map does not read at 0.5 m (the tile sets' is a miniature grout grid).
    */
   detailFamily?: string;
+  /**
+   * For a slot whose geometry writes UV0 in repeats of the macro set instead of real
+   * meters: the real size of one UV0 unit, which is then also the macro repeat (a shell's
+   * tile grid, `TILES` in `tools/art/blender/rooms/*_shell.py`, lines the set up with its
+   * cells: one repeat per 12-inch vinyl tile; a laptop screen's fitted UV0). Absent for
+   * every box-projected slot, whose UV0 is one unit per real meter and whose macro repeat
+   * is the set's `tileMeters`.
+   */
+  uvTile?: number;
 }
 
 /** A fully resolved material: textures and physics for one `MaterialId`. */
@@ -89,6 +101,8 @@ export interface MaterialDef extends MaterialPhysics {
   set: string | null;
   /** Game meters per repeat of the macro set: real tile size × `MapDef.scale`. */
   tiling: number;
+  /** `MapDef.scale` the tilings are for: game meters per real meter, so per unit of UV0. */
+  scale?: number;
   /** Detail set name (`detail/<family>`), `null` for the procedural noise detail only. */
   detailSet: string | null;
   /** Flat sRGB color for the fallback and the tint base. */
@@ -116,27 +130,30 @@ const STANDARD: MaterialPhysics = {
 
 /**
  * The physical model per family (docs/ART.md section 4, "Physical model"
- * column). Detail tiling is in game meters: at 40× a 2.5 m repeat is 6 cm of
- * real surface, so grain and weave read at the 0.5 m acceptance distance and
- * the pattern never shows from across the room (the fade removes it anyway).
+ * column). Detail tiling is in game meters of surface per repeat: at 40× a 4 m
+ * repeat is 10 cm of real surface, and the fade removes the layer from across
+ * the room. P169 restated every tiling in true game meters: until then UV0 was
+ * read as macro repeats while the export writes it per real meter, so a repeat
+ * measured `detailTiling / tileMeters` game meters. Each row is that old size
+ * (the family set's `tileMeters`), so the detail on screen did not move.
  */
 export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
   // The tile sets' own detail maps are high-passed grout grids; glaze grain from porcelain instead.
   floor: {
     ...STANDARD,
     roughness: [0.35, 0.8],
-    detailTiling: 2.5,
+    detailTiling: 4.17,
     detailStrength: 0.5,
     detailFamily: 'porcelain',
   },
   tile: {
     ...STANDARD,
     roughness: [0.15, 0.6],
-    detailTiling: 2.5,
+    detailTiling: 8.33,
     detailStrength: 0.4,
     detailFamily: 'porcelain',
   },
-  concrete: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 3, detailStrength: 1.0 },
+  concrete: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 2, detailStrength: 1.0 },
   wall: { ...STANDARD, roughness: [0.5, 0.95], detailTiling: 3, detailStrength: 0.7 },
   drywall: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 3, detailStrength: 0.7 },
   ceiling: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 3, detailStrength: 0.7 },
@@ -151,7 +168,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.14, 0.24],
     clearcoat: 1,
     clearcoatRoughness: 0.08,
-    detailTiling: 2.5,
+    detailTiling: 5,
     detailStrength: 0.25,
     detailRoughness: 0.15,
     tint: 0xf4f6fa,
@@ -162,14 +179,14 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     ...STANDARD,
     roughness: [0.3, 0.7],
     metalness: [0.6, 1],
-    detailTiling: 2,
+    detailTiling: 4,
     detailStrength: 0.5,
   },
   chrome: {
     ...STANDARD,
     roughness: [0.05, 0.25],
     metalness: [0.9, 1],
-    detailTiling: 2,
+    detailTiling: 6.67,
     detailStrength: 0.15,
     detailRoughness: 0.1,
   },
@@ -177,7 +194,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     ...STANDARD,
     roughness: [0.25, 0.55],
     metalness: [0.8, 1],
-    detailTiling: 1.5,
+    detailTiling: 3,
     detailStrength: 0.8,
     detailRoughness: 0.35,
     // Metal046B scans dark; stainless and galvanised steel sit at mid grey.
@@ -185,13 +202,13 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     tintMode: 'recolor',
     tintGain: 12,
   },
-  wood: { ...STANDARD, roughness: [0.35, 0.8], detailTiling: 2, detailStrength: 1.5 },
+  wood: { ...STANDARD, roughness: [0.35, 0.8], detailTiling: 3.33, detailStrength: 1.5 },
   plastic: {
     ...STANDARD,
     roughness: [0.25, 0.6],
     sheen: 0.15,
     sheenRoughness: 0.6,
-    detailTiling: 2,
+    detailTiling: 6.67,
     detailStrength: 0.5,
   },
   fabric: {
@@ -199,12 +216,12 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.7, 1.0],
     sheen: 0.6,
     sheenRoughness: 0.5,
-    detailTiling: 1.2,
+    detailTiling: 4,
     detailStrength: 0.6,
     detailRoughness: 0.3,
   },
-  cardboard: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 2, detailStrength: 0.9 },
-  rubber: { ...STANDARD, roughness: [0.5, 0.9], detailTiling: 1.5, detailStrength: 0.8 },
+  cardboard: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 5, detailStrength: 0.9 },
+  rubber: { ...STANDARD, roughness: [0.5, 0.9], detailTiling: 5, detailStrength: 0.8 },
   glass: {
     ...STANDARD,
     roughness: [0.0, 0.1],
@@ -231,11 +248,11 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.1, 0.35],
     clearcoat: 0.8,
     clearcoatRoughness: 0.1,
-    detailTiling: 3,
+    detailTiling: 6,
     detailStrength: 0.2,
     detailRoughness: 0.1,
   },
-  paper: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 1.5, detailStrength: 0.8 },
+  paper: { ...STANDARD, roughness: [0.6, 1.0], detailTiling: 5, detailStrength: 0.8 },
   // Projected labels, prints and wear (P81): alpha-blended over their surface, no shared
   // set and no detail layer; the decal index gives each one its texture and roughness.
   decal: { ...STANDARD, roughness: [0.1, 0.95], detailStrength: 0, detailRoughness: 0 },
@@ -247,7 +264,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.8, 1.0],
     sheen: 0.3,
     sheenRoughness: 0.7,
-    detailTiling: 1.2,
+    detailTiling: 2.4,
     detailStrength: 1.0,
     detailRoughness: 0.3,
   },
@@ -258,11 +275,11 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     clearcoat: 0.15,
     clearcoatRoughness: 0.4,
     sheen: 0.2,
-    detailTiling: 1.5,
+    detailTiling: 3.75,
     detailStrength: 0.8,
   },
   // Toy blocks and cushion foam: matte, open-celled, the detail is the cell texture.
-  foam: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 1.5, detailStrength: 0.6 },
+  foam: { ...STANDARD, roughness: [0.7, 1.0], detailTiling: 7.5, detailStrength: 0.6 },
   // The pool table's baize: the sheen reads as nap under a low light.
   felt: {
     ...STANDARD,
@@ -274,7 +291,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     detailRoughness: 0.2,
   },
   // Polished counter stone: the macro set's veins, a gentle gloss.
-  stone: { ...STANDARD, roughness: [0.2, 0.6], detailTiling: 3, detailStrength: 0.4 },
+  stone: { ...STANDARD, roughness: [0.2, 0.6], detailTiling: 5, detailStrength: 0.4 },
   // Laminate furniture and counters: a thin coat over a printed grain. WoodFloor064's own
   // high pass at the default gain is flat (normal xy RMS 0.017, a few levels of 255 that
   // ETC1S loses), so the family draws `detail/melamine`, the same high pass at gain 40
@@ -284,7 +301,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.25, 0.55],
     clearcoat: 0.3,
     clearcoatRoughness: 0.2,
-    detailTiling: 2,
+    detailTiling: 3.33,
     detailStrength: 0.7,
     detailRoughness: 0.15,
     detailFamily: 'melamine',
@@ -295,7 +312,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
   emissive: {
     ...STANDARD,
     roughness: [0.05, 0.3],
-    detailTiling: 4,
+    detailTiling: 8,
     detailStrength: 0,
     detailRoughness: 0,
   },
@@ -315,7 +332,7 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     roughness: [0.3, 0.7],
     sheen: 0.1,
     sheenRoughness: 0.6,
-    detailTiling: 1.5,
+    detailTiling: 7.5,
     detailStrength: 0.7,
   },
 };
@@ -325,9 +342,8 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
  * the kitchen's) is the scan's high pass at gain 2.5, a normal xy RMS of 0.021 that reads
  * as nothing at 0.5 m on the bedroom's furniture. `detail/pine` is the same high pass at
  * gain 36 (RMS 0.30, under 1 % clamped): the raised grain and pores of flat-sawn pine.
- * Prop UV0 is one unit per real meter (40 game m), not per macro repeat, so a detail
- * repeat is `detailTiling × 40 / 24` game meters: 2 is 3.3 m, 8 cm of real wood, a texel
- * 0.16 mm: pores a texel or two across and grain ridges 1.5 to 3 mm apart. Only the
+ * The wood row's 3.33 m detail repeat is 8 cm of real wood, a texel 0.16 mm: pores a
+ * texel or two across and grain ridges 1.5 to 3 mm apart. Only the
  * bedroom's own wood ids take it; the laundry's `wood-door` and `wood-trim` keep the
  * family row.
  */
@@ -335,17 +351,24 @@ const PINE: Partial<MaterialPhysics> = { detailFamily: 'pine', detailStrength: 1
 
 /**
  * Bedding on the Fabric087 weave (P163): `detail/fabric` has 32 over-under cells a repeat.
- * With UV0 per real meter over the 0.3 m macro tile, a repeat is `detailTiling × 40 / 12`
- * game meters: the family's 1.2 is 4 m, a 3.1 mm cell, a coarse basket weave across the
- * 1.25 cm a 0.5 m view spans. 0.6 halves it to a 1.6 mm cell, under the 2 mm target.
+ * The family's 4 m repeat is a 3.1 mm cell, a coarse basket weave across the 1.25 cm a
+ * 0.5 m view spans. 2 m halves it to a 1.6 mm cell, under the 2 mm target.
  */
-const BEDDING: Partial<MaterialPhysics> = { detailTiling: 0.6, detailStrength: 0.7 };
+const BEDDING: Partial<MaterialPhysics> = { detailTiling: 2, detailStrength: 0.7 };
 
 /**
  * Per-id overrides for the laundry room: ids whose look differs from their
  * family default. Everything else takes the family row.
  */
 export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhysics>>> = {
+  // Tile grids (P169): the shells write these floors' UV0 in tiles, one set repeat per
+  // cell, so the scan's grout falls on the modelled seams (`TILES` in the shell scripts):
+  // the laundry's 12-inch vinyl and the kitchen's 0.5 m tiles. The detail repeat is the
+  // size it had before P169 (2.5 × cell / tileMeters game meters).
+  'floor-vinyl': { uvTile: 0.3048, detailTiling: 1.27 },
+  'floor-grout': { uvTile: 0.3048, detailTiling: 1.27 },
+  'tile-floor': { uvTile: 0.5, detailTiling: 4.17 },
+  'tile-grout': { uvTile: 0.5, detailTiling: 4.17 },
   // The washer lid and dryer door are the glossiest enamel in the room.
   'enamel-lid': { roughness: [0.08, 0.3] },
   'enamel-door': { roughness: [0.08, 0.3] },
@@ -371,7 +394,7 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
     roughness: [0.8, 1.0],
     sheen: 0.8,
     sheenRoughness: 0.6,
-    detailTiling: 1.4,
+    detailTiling: 9.33,
     detailStrength: 0.5,
     tint: 0xdcd2c0,
     tintMode: 'recolor',
@@ -423,12 +446,15 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   // Lit panels: the albedo is a light grey, the tint is the colour of the light.
   // The laptop screen (P166) draws `screen-desktop` (`MATERIAL_SETS`), a generated desktop
   // that carries its own colour, so the tint is white: a 6500 K panel shows what it shows.
-  'emissive-screen': { tint: 0xffffff },
+  // `fitScreenUv` (`lightmapped.ts`) spans each screen's face once, so its UV0 counts
+  // pictures, not meters (P169): `uvTile` keeps the desktop at one repeat a unit and its
+  // pixel grid on the texels. 0.5 m is the set's size; it only scales the (unused) detail.
+  'emissive-screen': { tint: 0xffffff, uvTile: 0.5, detailTiling: 4 },
   'emissive-nightlight': { tint: 0xffd48a },
   // Bedding and upholstery on the Fabric087 weave (mean 0.45, so gain 3 like the shirts).
-  // The duvet's UV0 runs along its surface at a 2.5 m print tile (P164, `bed.py`
+  // The duvet's UV0 runs along its surface at 2.5 real meters a unit (P164, `bed.py`
   // `PRINT_TILE`), so the check prints 2.5x larger than the sheet's; the detail tiling
-  // shrinks by the same factor to keep BEDDING's weave cell. Sheen 0.4 read as foil on the
+  // shrinks by the same factor to keep BEDDING's weave cell (2 / 2.5). Sheen 0.4 read as foil on the
   // fold flanks; 0.15 is a matte cotton cover.
   'fabric-duvet': {
     tint: 0x6f98d6,
@@ -436,7 +462,7 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
     tintGain: 3,
     ...BEDDING,
     sheen: 0.15,
-    detailTiling: 0.24,
+    detailTiling: 0.8,
   },
   'fabric-pillow': { tint: 0xf1ece0, tintMode: 'recolor', tintGain: 3, sheen: 0.4, ...BEDDING },
   'fabric-mattress': { tint: 0xe6e2d6, tintMode: 'recolor', tintGain: 3, ...BEDDING },
@@ -461,7 +487,7 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
     roughness: [0.95, 1.0],
     sheen: 0.5,
     sheenRoughness: 1,
-    detailTiling: 1.4,
+    detailTiling: 9.33,
     detailStrength: 0.25,
     tint: 0xd0d3da,
     tintMode: 'recolor',
@@ -580,9 +606,24 @@ export function tilingFor(tileMeters: number, scale: number = DEFAULT_ART_SCALE)
   return tileMeters * scale;
 }
 
-/** UV repeats of the detail layer per repeat of the macro set. */
-export function detailRepeats(def: Pick<MaterialDef, 'tiling' | 'detailTiling'>): number {
-  return def.tiling / def.detailTiling;
+type UvDef = Pick<MaterialDef, 'tiling' | 'detailTiling' | 'scale' | 'uvTile'>;
+
+/**
+ * Game meters of surface per unit of UV0 (docs/ART.md section 3): `MapDef.scale` for a
+ * box-projected slot (one unit per real meter), `uvTile × scale` for a tile grid.
+ */
+export function uvGameMeters(def: Pick<MaterialDef, 'scale' | 'uvTile'>): number {
+  return (def.uvTile ?? 1) * (def.scale ?? DEFAULT_ART_SCALE);
+}
+
+/** Repeats of the macro set per unit of UV0: `scale / tiling` (40 / 24 for a 0.6 m set). */
+export function macroRepeats(def: UvDef): number {
+  return uvGameMeters(def) / def.tiling;
+}
+
+/** Repeats of the detail maps per unit of UV0: `scale / detailTiling`. */
+export function detailRepeats(def: UvDef): number {
+  return uvGameMeters(def) / def.detailTiling;
 }
 
 /** The family of an id if it is a known one (docs/ART.md section 4), else `null`. */
@@ -630,7 +671,11 @@ export function resolveMaterialDef(id: MaterialId, options: ResolveOptions = {})
     null;
   if (set && index && !index.sets[set]) set = null;
   const tileMeters = set && index ? index.sets[set]?.tileMeters : undefined;
-  const tiling = ref?.tiling ?? (tileMeters !== undefined ? tilingFor(tileMeters, scale) : scale);
+  // A tile grid's repeat is its cell, whatever the set's `tileMeters` or the manifest says.
+  const tiling =
+    physics.uvTile !== undefined
+      ? tilingFor(physics.uvTile, scale)
+      : (ref?.tiling ?? (tileMeters !== undefined ? tilingFor(tileMeters, scale) : scale));
 
   const detailOwner = physics.detailFamily ?? family;
   const idDetail = idSet?.detail && set === idSet.set ? idSet.detail : undefined;
@@ -645,6 +690,7 @@ export function resolveMaterialDef(id: MaterialId, options: ResolveOptions = {})
     family: family ?? materialFamily(id),
     set,
     tiling,
+    scale,
     detailSet,
     detailTiling,
     color: placeholderColor(id),
