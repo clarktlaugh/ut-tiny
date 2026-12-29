@@ -296,7 +296,8 @@ describe("Kid's Bedroom materials (P101)", () => {
     expect(resolveMaterialDef('carpet-floor', { index: INDEX }).set).toBe('carpet-012');
     expect(resolveMaterialDef('foam-block', { index: INDEX }).set).toBe('styrofoam-004');
     expect(resolveMaterialDef('laminate-desk', { index: INDEX }).set).toBe('wood-floor-064');
-    expect(resolveMaterialDef('emissive-screen', { index: INDEX }).set).toBe('emissive-panel');
+    expect(resolveMaterialDef('emissive-screen', { index: INDEX }).set).toBe('screen-desktop');
+    expect(resolveMaterialDef('emissive-nightlight', { index: INDEX }).set).toBe('emissive-panel');
   });
 
   it('recolors a dark scan with a gain that keeps the albedo under the clamp', () => {
@@ -823,5 +824,43 @@ describe('decal materials (P81)', () => {
       MATERIAL_OVERRIDES['fabric-sock']!.tint,
     );
     expect(resolveMaterialDef('wood-clothespin', { index: INDEX }).set).toBe(INDEX.families.wood);
+  });
+});
+
+describe("Kid's Bedroom screen (P166)", () => {
+  const linear = (hex: number): number[] =>
+    [hex >> 16, (hex >> 8) & 0xff, hex & 0xff].map((c) => {
+      const v = c / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+
+  it('draws the generated desktop, a 1 k set with no family, for the screen only', () => {
+    const set = INDEX.sets['screen-desktop'];
+    expect(set).toBeDefined();
+    expect(set!.size).toBe(1024);
+    expect(set!.families).toEqual([]);
+    expect(INDEX.families.emissive).toBe('emissive-panel');
+    const screen = resolveMaterialDef('emissive-screen', { index: INDEX });
+    expect(screen.set).toBe('screen-desktop');
+    // The box-projected UV0 tile of the bake is unchanged (the renderer refits UV0).
+    expect(screen.tiling).toBe(20);
+    expect(screen.tint).toBe(0xffffff);
+    // The night-light and the theater's receiver keep the plain panel and their tints.
+    for (const [id, tint] of [
+      ['emissive-nightlight', 0xffd48a],
+      ['emissive-display', 0xffb347],
+    ] as const) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).toBe('emissive-panel');
+      expect(def.tint, id).toBe(tint);
+    }
+  });
+
+  it('frames the screen in a dark bezel', () => {
+    const bezel = resolveMaterialDef('plastic-laptop', { index: INDEX });
+    const [r, g, b] = linear(bezel.tint);
+    // Plastic010's mean luminance 0.38 × gain 2 × the tint: a dark graphite, under 0.05.
+    const albedo = 0.38 * bezel.tintGain * (0.2126 * r! + 0.7152 * g! + 0.0722 * b!);
+    expect(albedo).toBeLessThan(0.05);
   });
 });
