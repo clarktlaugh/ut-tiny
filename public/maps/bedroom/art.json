@@ -146,7 +146,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 0.6
       }
     },
     "fabric-mattress": {
@@ -154,7 +154,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 0.6
       }
     },
     "fabric-pillow": {
@@ -162,7 +162,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 0.6
       }
     },
     "fabric-plush": {
@@ -281,7 +281,7 @@
       "set": "wood-floor-064",
       "tiling": 24,
       "detail": {
-        "set": "detail/laminate",
+        "set": "detail/melamine",
         "tiling": 2
       }
     },
@@ -289,7 +289,7 @@
       "set": "wood-floor-064",
       "tiling": 24,
       "detail": {
-        "set": "detail/laminate",
+        "set": "detail/melamine",
         "tiling": 2
       }
     },
@@ -297,7 +297,7 @@
       "set": "wood-floor-064",
       "tiling": 24,
       "detail": {
-        "set": "detail/laminate",
+        "set": "detail/melamine",
         "tiling": 2
       }
     },
@@ -305,7 +305,7 @@
       "set": "wood-floor-064",
       "tiling": 24,
       "detail": {
-        "set": "detail/laminate",
+        "set": "detail/melamine",
         "tiling": 2
       }
     },
@@ -705,7 +705,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -713,7 +713,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -721,7 +721,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -729,7 +729,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -737,7 +737,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -745,7 +745,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -761,7 +761,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -769,7 +769,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -777,7 +777,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -785,7 +785,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -793,7 +793,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -801,7 +801,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -817,7 +817,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     },
@@ -825,7 +825,7 @@
       "set": "wood-099",
       "tiling": 24,
       "detail": {
-        "set": "detail/wood",
+        "set": "detail/pine",
         "tiling": 2
       }
     }
