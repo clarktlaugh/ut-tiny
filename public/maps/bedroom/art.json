@@ -832,7 +832,7 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 7625807,
+    "bytes": 7625963,
     "triangles": 123070,
     "drawCalls": 147
   },
@@ -844,5 +844,15 @@
     "texelsPerMeter": 175.2,
     "movers": "movers.glb (P106): one node mover:<index> per MapDef.movers entry in mover-local game meters, probe-lit like a detail file; the renderer parents each to its mover view",
     "detail": "decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s"
+  },
+  "sky": {
+    "horizon": {
+      "kelvin": 10000,
+      "radiance": 0.0094
+    },
+    "zenith": {
+      "kelvin": 30000,
+      "radiance": 0.04
+    }
   }
 }

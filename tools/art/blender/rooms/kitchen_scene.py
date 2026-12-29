@@ -25,6 +25,12 @@ this script builds the whole room in one Blender scene, in real meters:
   for bounce rays, so the Cycles lights alone carry the light; the dome is also 70 % transparent
   to shadow rays (the lampshade cheat of P104); the two scheduled burner coils (the stove
   sidecar's ``scheduled`` table) glow deep orange for the camera;
+- the signature detail (P114, ``detail/``): the decals of ``public/maps/kitchen/decals/index.json``
+  (``tools/art/decals/kitchen.ts``: grout stains, water marks, the dried juice, scorch rings,
+  fridge fingerprints, the cereal and flour labels, the magnets' prints) projected onto the
+  assembled parts, and the seeded, instanced scatter of ``detail/kitchen_scatter.py`` (crumbs,
+  oat hoops, kibble, flour), exported as ``decals.glb``, ``scatter.glb`` and ``detail.json`` next
+  to the index (``--no-detail`` skips it, ``--no-detail-export`` keeps it in the scene only);
 - cameras for the six ``MapDef.cameras``, three documented extra views (``EXTRA_LOOKS``) and
   ``--look EYE:TARGET`` for one more.
 
@@ -56,6 +62,9 @@ import bpy  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 from lib import brushes, export, lighting, materials, mesh, prop, render, units  # noqa: E402
+
+import detail  # noqa: E402
+from detail import kitchen_scatter  # noqa: E402
 
 ROOT = export.ROOT
 MAP_DIR = Path("public/maps/kitchen")
@@ -104,9 +113,9 @@ SHELL_MATERIALS = ("tile-floor", "tile-grout", "ceiling-drywall", "wall-paint", 
                    "stone-sill")
 
 #: Prop name -> (brush materials, filter), the selections the P110, P111 and P112 scripts make
-#: (their issues name the props). The last three have no GLB yet (P163 (#292): the spoon, the
-#: cookbook, the broom): they stay brush stand-ins until a script of that name lands, or until
-#: one of the props in ``FOLDED_INTO`` that may model them is there.
+#: (their issues name the props). P163 (#292) models the spoon, the cookbook and the broom in
+#: one GLB, ``leaners``; the three single-name entries stay as brush stand-ins only while no GLB
+#: in ``FOLDED_INTO`` is there.
 PROPS = {
     "cabinets": (("stone-counter", "wood-cabinet", "tile-backsplash"), None),
     "sink": (("steel-sink", "steel-disposal", "steel-faucet", "foam-sponge", "steel-rack"), None),
@@ -118,12 +127,14 @@ PROPS = {
                 "paper-drawing", "cardboard-cereal"), None),
     "table": (("wood-table", "wood-chair", "fabric-cushion", "plastic-booster"), None),
     "floor_props": (("paper-kibblebag", "steel-dogbowl", "food-kibble", "food-juice"), None),
+    "leaners": (("wood-spoon", "paper-cookbook", "wood-broom"), None),
     "spoon": (("wood-spoon",), None),
     "cookbook": (("paper-cookbook",), None),
     "broom": (("wood-broom",), None),
 }
 #: Pseudo-props another prop's GLB may model: no stand-in once any of those GLBs exists.
-FOLDED_INTO = {"spoon": ("utensils",), "cookbook": ("utensils",), "broom": ("utensils",)}
+FOLDED_INTO = {"spoon": ("leaners", "utensils"), "cookbook": ("leaners", "utensils"),
+               "broom": ("leaners", "utensils")}
 #: The exposure is metered on the room cameras; ``floor`` is a pawn-eye view across the tiles.
 ROOM_CAMERAS = ("overview", "sink", "stove", "fridge", "table")
 #: Views the six MapDef cameras do not give but the design's light list asks for (game meters,
@@ -153,6 +164,9 @@ def _args() -> argparse.Namespace:
     p.add_argument("--look", default=None, metavar="EYE:TARGET",
                    help="an extra camera `look` from game EYE to TARGET; write --look=-40,6,40:-70,12,30 (a leading minus)")
     p.add_argument("--look-name", default="look", help="name of the --look still (default look)")
+    p.add_argument("--no-detail", action="store_true", help="skip the decals and scatter (P114)")
+    p.add_argument("--no-detail-export", action="store_true",
+                   help="place the detail in the scene but do not rewrite decals.glb / scatter.glb")
     return p.parse_args(argv)
 
 
@@ -549,6 +563,18 @@ def sun_footprint(mapdef) -> dict:
 # ---------------------------------------------------------------------------
 
 
+def add_detail(args, mapdef) -> dict | None:
+    """P114's decals and scatter into the scene, and (unless told not to) their GLBs."""
+    if args.no_detail:
+        return None
+    made = detail.add(mapdef, map_dir="kitchen", layout=kitchen_scatter)
+    if not args.no_detail_export:
+        detail.export(made, map_dir="kitchen", map_name=mapdef.get("name", "kitchen"),
+                      generator="rooms/kitchen_scene.py")
+    return {"decals": len(made["decals"]), "seconds": made["seconds"],
+            "scatter": {k: len(v["objects"]) for k, v in made["scatter"].items()}}
+
+
 def readme(stills_dir: Path, record: dict) -> None:
     """A Prettier-shaped index of the stills for the reviewer and the renderer packet."""
     lines = [
@@ -611,6 +637,7 @@ def main() -> None:
     assembly = assemble(args, mapdef)
     light_list, fixture_kelvin = lights(mapdef)
     dressed = dress_for_cycles(args, fixture_kelvin)
+    detail_record = add_detail(args, mapdef)
     cams = {c["name"]: render.camera_from_pose(c["pose"], name=f"cam:{c['name']}") for c in mapdef["cameras"]}
     for name, spec in EXTRA_LOOKS.items():
         cams[name] = render.camera_from_pose(look_pose(spec), name=f"cam:{name}")
@@ -627,7 +654,7 @@ def main() -> None:
 
     record = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "assembly": assembly,
               "assembleSeconds": round(assembled, 1), "lights": light_list, "dressed": dressed,
-              "sunFootprint": sun_footprint(mapdef), "stills": {}}
+              "sunFootprint": sun_footprint(mapdef), "detail": detail_record, "stills": {}}
     if args.no_stills:
         (ROOT / RECORD).write_text(json.dumps(record, indent=2) + "\n")
         return

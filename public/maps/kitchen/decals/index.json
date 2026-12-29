@@ -1,0 +1,359 @@
+{
+  "version": 1,
+  "map": "kitchen",
+  "generator": "tools/art/decals/build.ts",
+  "font": "'DejaVu Sans', 'Inter', 'FreeSans', sans-serif",
+  "note": "Sizes are real meters; placement `at` is game meters (MapDef frame). Material slots are `decal-<name>`, alpha-blended with a polygon offset.",
+  "decals": [
+    {
+      "name": "wear-grout-stain",
+      "material": "decal-wear-grout-stain",
+      "file": "wear-grout-stain.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.8,
+        "h": 0.8
+      },
+      "pixels": {
+        "w": 512,
+        "h": 512
+      },
+      "roughness": 0.9,
+      "bytes": 66970,
+      "placements": [
+        {
+          "target": "shell:floor",
+          "face": "+y",
+          "at": {
+            "x": -34,
+            "y": -0.3,
+            "z": -36
+          }
+        },
+        {
+          "target": "shell:floor",
+          "face": "+y",
+          "at": {
+            "x": 29,
+            "y": -0.3,
+            "z": -34
+          },
+          "rotate": 70,
+          "scale": 0.9
+        },
+        {
+          "target": "shell:floor",
+          "face": "+y",
+          "at": {
+            "x": 40,
+            "y": -0.3,
+            "z": -22
+          },
+          "rotate": 150,
+          "scale": 0.8
+        },
+        {
+          "target": "shell:floor",
+          "face": "+y",
+          "at": {
+            "x": 66,
+            "y": -0.3,
+            "z": 48
+          },
+          "rotate": 30,
+          "scale": 0.85
+        }
+      ]
+    },
+    {
+      "name": "wear-water-marks",
+      "material": "decal-wear-water-marks",
+      "file": "wear-water-marks.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.4,
+        "h": 0.14
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 512
+      },
+      "roughness": 0.35,
+      "bytes": 65383,
+      "placements": [
+        {
+          "target": "cabinets:counterTop",
+          "face": "+y",
+          "at": {
+            "x": -17,
+            "y": 36,
+            "z": -48.9
+          }
+        },
+        {
+          "target": "cabinets:counterTop",
+          "face": "+y",
+          "at": {
+            "x": -50,
+            "y": 36,
+            "z": -47.6
+          },
+          "rotate": 180,
+          "scale": 0.55
+        },
+        {
+          "target": "shell:sill",
+          "face": "+y",
+          "at": {
+            "x": -30,
+            "y": 46,
+            "z": -68
+          },
+          "rotate": 180,
+          "scale": 0.6
+        }
+      ]
+    },
+    {
+      "name": "wear-juice-drips",
+      "material": "decal-wear-juice-drips",
+      "file": "wear-juice-drips.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.9,
+        "h": 0.7
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.25,
+      "bytes": 81406,
+      "placements": [
+        {
+          "target": "shell:tiles",
+          "face": "+y",
+          "at": {
+            "x": 35,
+            "y": 0,
+            "z": 55
+          }
+        }
+      ]
+    },
+    {
+      "name": "wear-scorch-ring",
+      "material": "decal-wear-scorch-ring",
+      "file": "wear-scorch-ring.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.3,
+        "h": 0.3
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.55,
+      "bytes": 146308,
+      "minHitShare": 0.3,
+      "placements": [
+        {
+          "target": "stove:cooktop",
+          "face": "+y",
+          "at": {
+            "x": 21.27,
+            "y": 36,
+            "z": -64.08
+          }
+        },
+        {
+          "target": "stove:cooktop",
+          "face": "+y",
+          "at": {
+            "x": 36.27,
+            "y": 36,
+            "z": -64.08
+          },
+          "rotate": 140
+        }
+      ]
+    },
+    {
+      "name": "wear-fridge-prints",
+      "material": "decal-wear-fridge-prints",
+      "file": "wear-fridge-prints.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.2,
+        "h": 0.3
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.3,
+      "bytes": 85404,
+      "placements": [
+        {
+          "target": "fridge:door",
+          "face": "-x",
+          "at": {
+            "x": 48,
+            "y": 30,
+            "z": -21.5
+          }
+        },
+        {
+          "target": "fridge:freezerDoor",
+          "face": "+z",
+          "at": {
+            "x": 74,
+            "y": 61,
+            "z": -42
+          },
+          "rotate": -90
+        }
+      ]
+    },
+    {
+      "name": "label-cereal",
+      "material": "decal-label-cereal",
+      "file": "label-cereal.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.195,
+        "h": 0.245
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.45,
+      "bytes": 80684,
+      "placements": [
+        {
+          "target": "fridge:cereal",
+          "face": "+z",
+          "at": {
+            "x": 74,
+            "y": 77,
+            "z": -66.2
+          }
+        }
+      ]
+    },
+    {
+      "name": "label-flour",
+      "material": "decal-label-flour",
+      "file": "label-flour.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.11,
+        "h": 0.075
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 512
+      },
+      "roughness": 0.75,
+      "bytes": 117481,
+      "placements": [
+        {
+          "target": "counter_props:flourBag",
+          "face": "+y",
+          "at": {
+            "x": -50.1,
+            "y": 0.2,
+            "z": -3
+          },
+          "rotate": -90
+        }
+      ]
+    },
+    {
+      "name": "print-magnet-pizza",
+      "material": "decal-print-magnet-pizza",
+      "file": "print-magnet-pizza.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.17,
+        "h": 0.26
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.35,
+      "bytes": 55029,
+      "placements": [
+        {
+          "target": "fridge:magnet1",
+          "face": "+y",
+          "at": {
+            "x": 58,
+            "y": 62,
+            "z": -36.3
+          }
+        }
+      ]
+    },
+    {
+      "name": "print-magnet-vet",
+      "material": "decal-print-magnet-vet",
+      "file": "print-magnet-vet.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.19,
+        "h": 0.17
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.35,
+      "bytes": 46740,
+      "placements": [
+        {
+          "target": "fridge:sideMagnetA",
+          "face": "+y",
+          "at": {
+            "x": 48.3,
+            "y": 63,
+            "z": -52.5
+          },
+          "rotate": -90
+        }
+      ]
+    },
+    {
+      "name": "print-magnet-lemon",
+      "material": "decal-print-magnet-lemon",
+      "file": "print-magnet-lemon.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.17,
+        "h": 0.17
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.35,
+      "bytes": 43059,
+      "placements": [
+        {
+          "target": "fridge:sideMagnetB",
+          "face": "+y",
+          "at": {
+            "x": 48.3,
+            "y": 53,
+            "z": -46
+          },
+          "rotate": -90
+        }
+      ]
+    }
+  ],
+  "totalBytes": 788464
+}

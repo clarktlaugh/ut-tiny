@@ -346,6 +346,7 @@ writer may add notes; a reader never depends on them.
 | `materials`        | For each `MaterialId` the scene uses: the shared texture `set`, `tiling` in game meters per repeat (real tile size × 40; a 0.6 m tile is 24), and the optional `detail` set and its game-meter tiling. Roughness ranges, clearcoat, sheen and transmission come from the material library (P65) by family and id, not from here. Ids must follow §4.                                                                                                                                                |
 | `hideBrushes`      | Hide the placeholder brush meshes once the bundle is up. `true` for every M5 bundle; it exists so a partial bundle (say, only the shell) can be inspected over the grey box.                                                                                                                                                                                                                                                                                                                        |
 | `budget`           | Measured by the packer: total bytes of every referenced file plus the manifest, triangles across all scene files, meshes across all scene files (one draw call each). Non-negative integers.                                                                                                                                                                                                                                                                                                        |
+| `sky`              | Optional (P165). What the window glass shows: `horizon` and `zenith`, each a `kelvin` and a `radiance` (W/m²/sr, the bake's units; the output pass applies the exposure). The packer writes it from its per-map table (`SKY_NOTES` in `tools/art/pack/pack-bundle.ts`, exposed levels divided by the exposure). Absent, the glass shows the flat P88 card (`skyCardColor`, 4 W/m²/sr at 6500 K), as the laundry's does.                                                                             |
 
 ### Loading semantics (what P72 implements, `tests/contracts/art.contract.test.ts`)
 
@@ -438,6 +439,20 @@ no texel blooms brighter than white (`clamp` 1), so a clipped window or globe ge
 halo at any exposure and the frame, sash, stool and holder stay readable. A room that needs
 a bigger glow should make the source brighter on screen, not raise the bloom; the grey box
 (exposure 1.1) has nothing that bright, so its look is unchanged.
+
+**The window sky (P165).** One flat card for every map clipped the Kid's Bedroom pane to white
+at exposure 32, so a dusk window read as a white card. A bundle can now carry a `sky` note (§7):
+a horizon and a zenith stop. The clear color is the horizon stop (`artSkyBackground`), and the
+`glass-window` material (`applySkyPane`, after `opaque_fragment`) replaces the clear color
+behind it with the gradient along the pixel's world-space view direction: horizon at height
+`SKY_LOW` (−0.15) and below, zenith at `SKY_HIGH` (0.45) and above, smoothstep between.
+Since the glass blends `c·a + B·(1 − a)` over the clear color B, adding `(sky − B)(1 − a)/a`
+to c gives the glass over the sky, with no sky mesh and no extra draw call. The bedroom's note
+is 10 000 K at exposed 0.3 by the horizon and 30 000 K at 1.28 overhead: pale blue, brighter
+toward the top, short of ACES white and under the bloom's threshold, so the slats read dark
+against it. The bake's 8000 K fill is the light the sky gives the room, not the color the
+glass shows: a blackbody that warm tonemaps to white-grey. A map without a note (the laundry)
+keeps the P88 card, byte for byte.
 
 ## 9. Toolchain notes
 
@@ -1583,7 +1598,7 @@ re-baked the committed bundle (the stills are unchanged at that spacing):
 | lightmaps   | 2048² atlas, 175.2 texels/m (5.71 mm), coverage 0.69, 128 spp × 2; shell check 0 of 59 seen                  | 21.2 min |
 | probes      | 8 × 6 × 7 grid, 318 of 336 valid, 256 spp, two passes                                                        | 3.4 min  |
 | environment | six 256² faces at 384 spp                                                                                    | 2.4 min  |
-| pack        | `scene.glb` 63 882 triangles (P160: 62 570), 85 draw calls (unchanged), 1.61 MB; `budget.bytes` 7 625 807    | 26 s     |
+| pack        | `scene.glb` 63 882 triangles (P160: 62 570), 85 draw calls (unchanged), 1.61 MB; `budget.bytes` 7 625 963    | 26 s     |
 | total       | static triangles 123 070 (P160: 121 758), static draw calls 147 (unchanged); `bed.glb` 18 768 (P102: 17 456) | 27.5 min |
 
 **Whole frame** at the four stops, measured like P107 (production build, SwiftShader,
