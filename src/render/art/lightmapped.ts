@@ -38,7 +38,7 @@ import {
 import type { LightDef, MaterialId } from '../../sim/types';
 import type { HookableShader } from '../materials/detailShader';
 import { kelvinToColor } from '../scene/materials';
-import type { ArtLightmap } from './manifest';
+import type { ArtLightmap, ArtSky } from './manifest';
 import { SUN_APERTURE_EDIT, SUN_PARS, bindSunUniforms } from './sunAperture';
 
 /** Chunks the static extension replaces; a missing one means three.js renamed it. */
@@ -108,6 +108,129 @@ export function skyCardColor(
   kelvin = SKY_CARD_KELVIN,
 ): Color {
   return kelvinToColor(kelvin).multiplyScalar(exposure > 0 ? radiance : 0);
+}
+
+// ---------------------------------------------------------------------------
+// The window sky (P165)
+// ---------------------------------------------------------------------------
+
+/** Material slot of the window panes, which show the sky behind them. */
+export const WINDOW_SLOT: MaterialId = 'glass-window';
+
+/**
+ * Where the gradient runs, as the world-space height of the unit view
+ * direction through the glass: at `SKY_LOW` and below the pane shows the
+ * horizon stop, at `SKY_HIGH` and above the zenith stop. From a standing eye
+ * a window spans about −0.2 to +0.5, so the top of the pane is the bright
+ * band and the bottom the paler horizon.
+ */
+export const SKY_LOW = -0.15;
+export const SKY_HIGH = 0.45;
+
+/** The two stops of a sky note as linear colours (luminance × radiance). */
+export function skyStops(sky: ArtSky): { horizon: Color; zenith: Color } {
+  const stop = (s: ArtSky['horizon']): Color => {
+    const c = kelvinToColor(s.kelvin);
+    return c.multiplyScalar(s.radiance / Math.max(1e-6, luminance(c)));
+  };
+  return { horizon: stop(sky.horizon), zenith: stop(sky.zenith) };
+}
+
+/** CPU reference of the pane's gradient: the sky seen along a unit view direction of height `dirY`. */
+export function skyAt(sky: ArtSky, dirY: number): Color {
+  const { horizon, zenith } = skyStops(sky);
+  const x = Math.min(1, Math.max(0, (dirY - SKY_LOW) / (SKY_HIGH - SKY_LOW)));
+  return horizon.lerp(zenith, x * x * (3 - 2 * x));
+}
+
+/**
+ * The art scene's clear colour: with a sky note (P165), its horizon stop,
+ * which the window glass turns into the gradient (`applySkyPane`); without
+ * one, the flat P88 card, unchanged. Black at exposure 0, as `skyCardColor`.
+ */
+export function artSkyBackground(sky: ArtSky | undefined, exposure: number): Color {
+  if (!sky) return skyCardColor(exposure);
+  return exposure > 0 ? skyStops(sky).horizon : new Color(0);
+}
+
+/** Uniforms of the window pane's sky hook. */
+export interface SkyPaneUniforms {
+  utSkyHorizon: IUniform<Color>;
+  utSkyZenith: IUniform<Color>;
+  /** The clear colour behind the glass (`artSkyBackground`), which the hook replaces. */
+  utSkyClear: IUniform<Color>;
+}
+
+const SKY_USER_DATA_KEY = 'utSkyPane';
+const SKY_CACHE_KEY = 'ut-sky-1';
+
+/**
+ * Fragment code after `opaque_fragment`. The glass is alpha blended over the
+ * clear colour B: `out = c·a + B·(1 − a)`. Adding `(sky − B)(1 − a)/a` to c
+ * makes that `c·a + sky·(1 − a)`, the glass over the sky along this pixel's
+ * view direction, with no sky geometry and no extra draw call. The view
+ * direction comes from `vViewPosition` turned into world space by the
+ * transpose of the view matrix's rotation.
+ */
+export const SKY_PANE_GLSL = /* glsl */ `
+	{ // ut-tiny: window sky (P165)
+		vec3 utSkyDir = normalize( ( vec4( - vViewPosition, 0.0 ) * viewMatrix ).xyz );
+		vec3 utSky = mix( utSkyHorizon, utSkyZenith, smoothstep( ${SKY_LOW.toFixed(3)}, ${SKY_HIGH.toFixed(3)}, utSkyDir.y ) );
+		float utSkyA = clamp( gl_FragColor.a, 0.02, 1.0 );
+		gl_FragColor.rgb += ( utSky - utSkyClear ) * ( 1.0 - utSkyA ) / utSkyA;
+	}
+`;
+
+/** Patch a compiled shader so the glass shows the sky gradient behind it. */
+export function applySkyPaneHooks(shader: HookableShader, uniforms: SkyPaneUniforms): void {
+  const marker = '#include <opaque_fragment>';
+  const n = shader.fragmentShader.split(marker).length - 1;
+  if (n !== 1)
+    throw new Error(`lightmapped: sky pane: opaque_fragment found ${n} times, expected 1`);
+  shader.uniforms.utSkyHorizon = uniforms.utSkyHorizon;
+  shader.uniforms.utSkyZenith = uniforms.utSkyZenith;
+  shader.uniforms.utSkyClear = uniforms.utSkyClear;
+  shader.fragmentShader = shader.fragmentShader
+    .replace(
+      'void main() {',
+      'uniform vec3 utSkyHorizon;\nuniform vec3 utSkyZenith;\nuniform vec3 utSkyClear;\nvoid main() {',
+    )
+    .replace(marker, `${marker}${SKY_PANE_GLSL}`);
+}
+
+/** The sky-pane uniforms of an extended material, if any. */
+export function skyPaneUniformsOf(material: Material): SkyPaneUniforms | undefined {
+  return (material.userData as Record<string, SkyPaneUniforms | undefined>)[SKY_USER_DATA_KEY];
+}
+
+/**
+ * Make the window glass show `sky` behind it (P165), chained after the
+ * static-lighting hook. Idempotent; calling again updates the colours.
+ */
+export function applySkyPane(material: MeshStandardMaterial, sky: ArtSky): SkyPaneUniforms {
+  const { horizon, zenith } = skyStops(sky);
+  let uniforms = skyPaneUniformsOf(material);
+  if (!uniforms) {
+    uniforms = {
+      utSkyHorizon: { value: new Color() },
+      utSkyZenith: { value: new Color() },
+      utSkyClear: { value: new Color() },
+    };
+    (material.userData as Record<string, unknown>)[SKY_USER_DATA_KEY] = uniforms;
+    const previous = material.onBeforeCompile;
+    const previousKey = material.customProgramCacheKey.bind(material);
+    const captured = uniforms;
+    material.onBeforeCompile = (shader, renderer) => {
+      previous.call(material, shader, renderer);
+      applySkyPaneHooks(shader as unknown as HookableShader, captured);
+    };
+    material.customProgramCacheKey = () => `${previousKey()}|${SKY_CACHE_KEY}`;
+  }
+  uniforms.utSkyHorizon.value.copy(horizon);
+  uniforms.utSkyZenith.value.copy(zenith);
+  uniforms.utSkyClear.value.copy(horizon);
+  material.needsUpdate = true;
+  return uniforms;
 }
 
 /** three.js' ACES filmic approximation (Stephen Hill's fit), on a linear color in place. */
@@ -355,6 +478,8 @@ export interface ArtSceneOptions {
   lighting: StaticLightingOptions;
   /** Map exposure, for the globe glow. */
   exposure: number;
+  /** The manifest's sky note (P165): the window glass shows it. Absent: the flat card. */
+  sky?: ArtSky;
   chunks: Readonly<Record<string, string>>;
 }
 
@@ -390,6 +515,7 @@ export function applyArtScene(root: Object3D, options: ArtSceneOptions): ArtScen
     if (!prepared.has(material)) {
       applyStaticLighting(material, options.lighting, options.chunks);
       if (slot === BULB_SLOT) applyGlobeGlow(material, options.exposure);
+      if (slot === WINDOW_SLOT && options.sky) applySkyPane(material, options.sky);
       prepared.add(material);
     }
     child.material = material;

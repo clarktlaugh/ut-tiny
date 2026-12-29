@@ -195,6 +195,7 @@ async function main(): Promise<void> {
       roughness: d.roughness,
       bytes: bytes[d.name],
       ...(d.grid ? { grid: d.grid } : {}),
+      ...(d.minHitShare ? { minHitShare: d.minHitShare } : {}),
       placements: d.placements.map((p) => ({
         target: p.target,
         face: p.face,

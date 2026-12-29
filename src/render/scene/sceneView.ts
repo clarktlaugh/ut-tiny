@@ -50,7 +50,8 @@ import {
 } from '../art/loader';
 import { applyDetailScene } from '../art/detail';
 import { mergeStaticMeshes } from '../art/merge';
-import { applyArtScene, lightmapDecode, skyCardColor } from '../art/lightmapped';
+import { applyArtScene, artSkyBackground, lightmapDecode } from '../art/lightmapped';
+import type { ArtSky } from '../art/manifest';
 import { ProbeLighting } from '../art/probes';
 import { ArtMaterialLibrary } from '../materials/artMaterialLibrary';
 import { fetchTextureIndex, type TextureIndex } from '../materials/textureIndex';
@@ -483,6 +484,7 @@ export class SceneView {
             envMap: bundle.envMap,
           },
           exposure: manifest.exposure,
+          ...(manifest.sky ? { sky: manifest.sky } : {}),
           chunks: ShaderChunk,
         });
       }
@@ -501,7 +503,7 @@ export class SceneView {
       probes.update(view.object);
       this.receiveSun(view.object);
     }
-    this.setArtLook(manifest.exposure);
+    this.setArtLook(manifest.exposure, manifest.sky);
   }
 
   /**
@@ -549,17 +551,18 @@ export class SceneView {
 
   /**
    * With art, the clear color is the bake's sky card (what the window glass
-   * shows) at the map's exposure and the placeholder fog is off: the room is
+   * shows; with the manifest's sky note, its horizon, which the glass turns
+   * into a gradient, P165) at the map's exposure and the placeholder fog is off: the room is
    * enclosed and the fog color was authored for the grey box. Without art
    * (`null`) the placeholder background and fog come back.
    */
-  private setArtLook(exposure: number | null): void {
+  private setArtLook(exposure: number | null, sky?: ArtSky): void {
     if (exposure === null) {
       this.scene.background = this.background.clone();
       this.scene.fog = this.placeholderFog;
       return;
     }
-    this.scene.background = skyCardColor(exposure);
+    this.scene.background = artSkyBackground(sky, exposure);
     this.scene.fog = null;
   }
 }
