@@ -90,6 +90,46 @@ const UASTC = ['--encode', 'uastc', '--uastc_quality', '2', '--zcmp', '18'];
 /** Largest value of a normalised integer component type (glTF accessor componentType). */
 const NORMALIZED_MAX: Record<number, number> = { 5120: 127, 5121: 255, 5122: 32767, 5123: 65535 };
 
+/**
+ * The window sky per map (P165): what the glass shows, as a gradient from the
+ * horizon (looking level) to the zenith (looking up). Each stop is a colour
+ * temperature and an exposed level, the luminance it lands at after the map
+ * exposure; the manifest stores the radiance (level / exposure, W/m²/sr), so
+ * the pane keeps its look if the exposure is re-metered. The bedroom's dusk
+ * (§7.5): the bake's 8000 K fill is the light the sky gives the room; the
+ * glass shows a bluer sky, pale at the horizon (exposed 0.3, below the slats'
+ * sunlit edges) and a brighter band at the top (1.28, short of ACES white),
+ * so the slats read dark against it. A map not listed keeps the flat P88
+ * card (no `sky` in the manifest): the laundry's daytime window.
+ */
+const SKY_NOTES: Record<string, { horizon: SkyLevel; zenith: SkyLevel }> = {
+  'kids-bedroom': {
+    horizon: { kelvin: 10000, exposed: 0.3 },
+    zenith: { kelvin: 30000, exposed: 1.28 },
+  },
+};
+
+interface SkyLevel {
+  kelvin: number;
+  exposed: number;
+}
+
+/** The manifest's `sky` note for a map at its exposure, or none for the flat card. */
+function skyNote(
+  mapName: string,
+  exposure: number,
+):
+  | { horizon: { kelvin: number; radiance: number }; zenith: { kelvin: number; radiance: number } }
+  | undefined {
+  const note = SKY_NOTES[mapName];
+  if (!note) return undefined;
+  const stop = (s: SkyLevel): { kelvin: number; radiance: number } => ({
+    kelvin: s.kelvin,
+    radiance: round(s.exposed / exposure, 4),
+  });
+  return { horizon: stop(note.horizon), zenith: stop(note.zenith) };
+}
+
 interface BakeRecord {
   map: string;
   mapName: string;
@@ -929,6 +969,7 @@ async function main(): Promise<number> {
       ...(movers ? ['movers.glb'] : []),
       ...(detail?.files ?? []),
     ];
+    const sky = skyNote(bake.mapName, bake.exposure);
     const manifest: Record<string, unknown> = {
       version: 1,
       map: bake.mapName,
@@ -969,6 +1010,7 @@ async function main(): Promise<number> {
             }
           : {}),
       },
+      ...(sky ? { sky } : {}),
     };
     const fileBytes = files.reduce((sum, f) => sum + size(`${outDir}/${f}`), 0);
     for (let pass = 0; pass < 3; pass++) {

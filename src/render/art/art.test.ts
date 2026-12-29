@@ -839,3 +839,135 @@ describe('sky card clear color', () => {
     expect(acesFilmic(new Color(100, 100, 100)).r).toBeLessThanOrEqual(1);
   });
 });
+
+describe('window sky (P165)', () => {
+  const bedroom = (): ReturnType<typeof parseArtManifest> =>
+    parseArtManifest(JSON.parse(readFileSync(`${ROOT}public/maps/bedroom/art.json`, 'utf8')));
+  const laundry = (): ReturnType<typeof parseArtManifest> =>
+    parseArtManifest(JSON.parse(readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8')));
+
+  it('keeps the laundry on the flat P88 card, byte for byte', async () => {
+    const { artSkyBackground, skyCardColor } = await import('./lightmapped');
+    const manifest = laundry();
+    expect(manifest.sky).toBeUndefined();
+    const card = artSkyBackground(manifest.sky, manifest.exposure);
+    const p88 = skyCardColor(manifest.exposure);
+    expect([card.r, card.g, card.b]).toEqual([p88.r, p88.g, p88.b]);
+    expect(artSkyBackground(undefined, 0).getHex()).toBe(0);
+  });
+
+  it('tonemaps the bedroom pane to a pale blue sky, brighter at the top, short of white', async () => {
+    const { acesFilmic, artSkyBackground, skyAt, skyStops, SKY_HIGH, SKY_LOW } =
+      await import('./lightmapped');
+    const manifest = bedroom();
+    const sky = manifest.sky!;
+    expect(sky).toBeDefined();
+    const { horizon, zenith } = skyStops(sky);
+    expect(artSkyBackground(sky, manifest.exposure).equals(horizon)).toBe(true);
+    expect(artSkyBackground(sky, 0).getHex()).toBe(0);
+    const shown = (c: Color): Color => acesFilmic(c.clone().multiplyScalar(manifest.exposure));
+    const low = shown(horizon);
+    const high = shown(zenith);
+    for (const c of [low, high]) {
+      // Blue: the blue channel leads red clearly; pale: no channel is dark.
+      expect(c.b - c.r).toBeGreaterThan(0.08);
+      expect(Math.min(c.r, c.g, c.b)).toBeGreaterThan(0.25);
+      // Not the white card: under white on every channel but the brightest.
+      expect(c.r).toBeLessThan(0.95);
+    }
+    expect(luminance(high)).toBeGreaterThan(luminance(low) * 1.3);
+    // The gradient: horizon at and below SKY_LOW, zenith at and above SKY_HIGH, monotonic between.
+    expect(skyAt(sky, SKY_LOW - 0.5).equals(horizon)).toBe(true);
+    expect(skyAt(sky, SKY_HIGH + 0.5).equals(zenith)).toBe(true);
+    let last = -1;
+    for (let y = SKY_LOW; y <= SKY_HIGH; y += 0.05) {
+      const l = luminance(skyAt(sky, y));
+      expect(l).toBeGreaterThanOrEqual(last);
+      last = l;
+    }
+    // Far dimmer than the P88 card it replaces, which clipped to white at this exposure.
+    expect(luminance(zenith)).toBeLessThan(0.1);
+  });
+
+  it('carries the radiance the packer derives from the exposed levels', () => {
+    const sky = bedroom().sky!;
+    const exposure = bedroom().exposure;
+    expect(sky.horizon.kelvin).toBeLessThan(sky.zenith.kelvin);
+    expect(sky.horizon.radiance * exposure).toBeCloseTo(0.3, 1);
+    expect(sky.zenith.radiance * exposure).toBeCloseTo(1.28, 1);
+  });
+
+  it('hooks the glass after opaque_fragment so the blend shows the sky, not the clear colour', async () => {
+    const { applySkyPaneHooks, SKY_PANE_GLSL } = await import('./lightmapped');
+    const shader = stockShader();
+    const uniforms = {
+      utSkyHorizon: { value: new Color(0.1, 0.2, 0.3) },
+      utSkyZenith: { value: new Color(0.3, 0.4, 0.5) },
+      utSkyClear: { value: new Color(0.1, 0.2, 0.3) },
+    };
+    applySkyPaneHooks(shader, uniforms);
+    expect(shader.fragmentShader.split(SKY_PANE_GLSL).length - 1).toBe(1);
+    expect(shader.fragmentShader.indexOf(SKY_PANE_GLSL)).toBeGreaterThan(
+      shader.fragmentShader.indexOf('#include <opaque_fragment>'),
+    );
+    expect(shader.fragmentShader.indexOf(SKY_PANE_GLSL)).toBeLessThan(
+      shader.fragmentShader.indexOf('#include <premultiplied_alpha_fragment>'),
+    );
+    expect(shader.fragmentShader).toContain('uniform vec3 utSkyClear;');
+    expect(shader.uniforms.utSkyZenith).toBe(uniforms.utSkyZenith);
+    expect(() =>
+      applySkyPaneHooks(
+        { vertexShader: '', fragmentShader: 'void main() {}', uniforms: {} },
+        uniforms,
+      ),
+    ).toThrow(/opaque_fragment/);
+    // The compositing identity the GLSL relies on: c·a + B(1 − a) with c += (sky − B)(1 − a)/a
+    // is the glass over the sky.
+    const a = 0.25;
+    const c = 0.4;
+    const clear = 0.1;
+    const sky = 0.7;
+    const out = (c + ((sky - clear) * (1 - a)) / a) * a + clear * (1 - a);
+    expect(out).toBeCloseTo(c * a + sky * (1 - a), 10);
+  });
+
+  it('gives only the window glass the sky, and only when the manifest has one', async () => {
+    const { applyArtScene, skyPaneUniformsOf, skyStops, WINDOW_SLOT } =
+      await import('./lightmapped');
+    const sky = bedroom().sky!;
+    const build = (withSky: boolean): Map<string, MeshStandardMaterial> => {
+      const root = new Group();
+      for (const slot of [WINDOW_SLOT, 'glass-trainwindow', 'wall-paint']) {
+        root.add(new Mesh(new BoxGeometry(), new MeshStandardMaterial({ name: slot })));
+      }
+      const library = new Map<string, MeshStandardMaterial>();
+      applyArtScene(root, {
+        materialFor: (slot) => {
+          let m = library.get(slot);
+          if (!m) library.set(slot, (m = new MeshStandardMaterial({ name: slot })));
+          return m;
+        },
+        lighting: {},
+        exposure: 32,
+        ...(withSky ? { sky } : {}),
+        chunks: ShaderChunk,
+      });
+      return library;
+    };
+    const lit = build(true);
+    const window = skyPaneUniformsOf(lit.get(WINDOW_SLOT)!);
+    expect(window?.utSkyZenith.value.equals(skyStops(sky).zenith)).toBe(true);
+    expect(window?.utSkyClear.value.equals(skyStops(sky).horizon)).toBe(true);
+    expect(lit.get(WINDOW_SLOT)!.customProgramCacheKey()).toContain('ut-sky-1');
+    expect(skyPaneUniformsOf(lit.get('glass-trainwindow')!)).toBeUndefined();
+    expect(skyPaneUniformsOf(lit.get('wall-paint')!)).toBeUndefined();
+    const plain = build(false);
+    expect(skyPaneUniformsOf(plain.get(WINDOW_SLOT)!)).toBeUndefined();
+    expect(plain.get(WINDOW_SLOT)!.customProgramCacheKey()).not.toContain('ut-sky');
+    // The chained compile keeps the static hook and adds the pane.
+    const shader = stockShader();
+    lit.get(WINDOW_SLOT)!.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.fragmentShader).toContain('utLightmapRange');
+    expect(shader.fragmentShader).toContain('ut-tiny: window sky (P165)');
+  });
+});
