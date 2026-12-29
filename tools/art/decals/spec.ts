@@ -41,6 +41,12 @@ export interface DecalSpec {
    * A decal over a fine relief (a row of rounded book spines) asks for more cells across.
    */
   grid?: [number, number];
+  /**
+   * Optional share of the projection rays that must land on the target (P114; default 0.5).
+   * A decal round a hole (a scorch ring round a drip pan's cut-out) asks for less; the vertices
+   * that miss take the depth of their nearest hit, under a transparent part of the texture.
+   */
+  minHitShare?: number;
 }
 
 /** A map's spec module: `tools/art/decals/<dir>.ts`. */

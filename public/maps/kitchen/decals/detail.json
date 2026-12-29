@@ -1,0 +1,262 @@
+{
+  "map": "kitchen",
+  "generator": "tools/art/blender/detail (rooms/kitchen_scene.py)",
+  "decals": {
+    "file": "decals.glb",
+    "bytes": 76620,
+    "triangles": 9730,
+    "placed": [
+      {
+        "name": "wear-grout-stain",
+        "material": "decal-wear-grout-stain",
+        "target": "shell:floor",
+        "object": "decal:wear-grout-stain:0",
+        "triangles": 1152,
+        "center": {
+          "x": -34.0,
+          "y": -0.276,
+          "z": -36.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-grout-stain",
+        "material": "decal-wear-grout-stain",
+        "target": "shell:floor",
+        "object": "decal:wear-grout-stain:1",
+        "triangles": 1152,
+        "center": {
+          "x": 29.0,
+          "y": -0.276,
+          "z": -34.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-grout-stain",
+        "material": "decal-wear-grout-stain",
+        "target": "shell:floor",
+        "object": "decal:wear-grout-stain:2",
+        "triangles": 1152,
+        "center": {
+          "x": 40.0,
+          "y": -0.276,
+          "z": -22.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-grout-stain",
+        "material": "decal-wear-grout-stain",
+        "target": "shell:floor",
+        "object": "decal:wear-grout-stain:3",
+        "triangles": 1152,
+        "center": {
+          "x": 66.0,
+          "y": -0.276,
+          "z": 48.0
+        },
+        "missedRays": 17
+      },
+      {
+        "name": "wear-water-marks",
+        "material": "decal-wear-water-marks",
+        "target": "cabinets:counterTop",
+        "object": "decal:wear-water-marks:0",
+        "triangles": 384,
+        "center": {
+          "x": -17.0,
+          "y": 36.015,
+          "z": -48.9
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-water-marks",
+        "material": "decal-wear-water-marks",
+        "target": "cabinets:counterTop",
+        "object": "decal:wear-water-marks:1",
+        "triangles": 130,
+        "center": {
+          "x": -50.0,
+          "y": 36.012,
+          "z": -47.6
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-water-marks",
+        "material": "decal-wear-water-marks",
+        "target": "shell:sill",
+        "object": "decal:wear-water-marks:2",
+        "triangles": 140,
+        "center": {
+          "x": -30.0,
+          "y": 46.02,
+          "z": -68.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-juice-drips",
+        "material": "decal-wear-juice-drips",
+        "target": "shell:tiles",
+        "object": "decal:wear-juice-drips:0",
+        "triangles": 1152,
+        "center": {
+          "x": 35.0,
+          "y": 0.016,
+          "z": 55.0
+        },
+        "missedRays": 25
+      },
+      {
+        "name": "wear-scorch-ring",
+        "material": "decal-wear-scorch-ring",
+        "target": "stove:cooktop",
+        "object": "decal:wear-scorch-ring:0",
+        "triangles": 648,
+        "center": {
+          "x": 21.27,
+          "y": 36.02,
+          "z": -64.08
+        },
+        "missedRays": 181
+      },
+      {
+        "name": "wear-scorch-ring",
+        "material": "decal-wear-scorch-ring",
+        "target": "stove:cooktop",
+        "object": "decal:wear-scorch-ring:1",
+        "triangles": 648,
+        "center": {
+          "x": 36.27,
+          "y": 36.019,
+          "z": -64.08
+        },
+        "missedRays": 166
+      },
+      {
+        "name": "wear-fridge-prints",
+        "material": "decal-wear-fridge-prints",
+        "target": "fridge:door",
+        "object": "decal:wear-fridge-prints:0",
+        "triangles": 432,
+        "center": {
+          "x": 47.981,
+          "y": 30.0,
+          "z": -21.5
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-fridge-prints",
+        "material": "decal-wear-fridge-prints",
+        "target": "fridge:freezerDoor",
+        "object": "decal:wear-fridge-prints:1",
+        "triangles": 432,
+        "center": {
+          "x": 74.0,
+          "y": 61.0,
+          "z": -41.988
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "label-cereal",
+        "material": "decal-label-cereal",
+        "target": "fridge:cereal",
+        "object": "decal:label-cereal:0",
+        "triangles": 360,
+        "center": {
+          "x": 74.0,
+          "y": 77.0,
+          "z": -66.231
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "label-flour",
+        "material": "decal-label-flour",
+        "target": "counter_props:flourBag",
+        "object": "decal:label-flour:0",
+        "triangles": 56,
+        "center": {
+          "x": -50.1,
+          "y": 0.185,
+          "z": -3.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "print-magnet-pizza",
+        "material": "decal-print-magnet-pizza",
+        "target": "fridge:magnet1",
+        "object": "decal:print-magnet-pizza:0",
+        "triangles": 320,
+        "center": {
+          "x": 58.0,
+          "y": 62.02,
+          "z": -36.3
+        },
+        "missedRays": 2
+      },
+      {
+        "name": "print-magnet-vet",
+        "material": "decal-print-magnet-vet",
+        "target": "fridge:sideMagnetA",
+        "object": "decal:print-magnet-vet:0",
+        "triangles": 220,
+        "center": {
+          "x": 48.3,
+          "y": 63.02,
+          "z": -52.5
+        },
+        "missedRays": 2
+      },
+      {
+        "name": "print-magnet-lemon",
+        "material": "decal-print-magnet-lemon",
+        "target": "fridge:sideMagnetB",
+        "object": "decal:print-magnet-lemon:0",
+        "triangles": 200,
+        "center": {
+          "x": 48.3,
+          "y": 53.018,
+          "z": -46.0
+        },
+        "missedRays": 2
+      }
+    ]
+  },
+  "scatter": {
+    "file": "scatter.glb",
+    "bytes": 41736,
+    "seed": 114,
+    "budget": 400,
+    "instances": 350,
+    "triangles": 11248,
+    "kinds": {
+      "crumb": {
+        "count": 164,
+        "material": "food-crumb",
+        "triangles": 20
+      },
+      "hoop": {
+        "count": 24,
+        "material": "food-crumb",
+        "triangles": 92
+      },
+      "kibble": {
+        "count": 42,
+        "material": "food-kibble",
+        "triangles": 80
+      },
+      "flour": {
+        "count": 120,
+        "material": "food-flour",
+        "triangles": 20
+      }
+    }
+  }
+}
