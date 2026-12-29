@@ -399,7 +399,15 @@ blinds** real-time (hard bars that drift, §7.5) and bakes its paper-shade fixtu
 and laptop whole, because a drum shade's light is soft and bakes well while a shadow map would
 harden it (section 13, "The Kid's Bedroom"). The Kitchen does the same: **the daylight through
 the window over the sink** is its real-time shadow light, and the dome fixture, the under-cabinet
-strips and the fridge lamp bake whole (section 13, "The Kitchen").
+strips and the fridge lamp bake whole (section 13, "The Kitchen"). The Home Theater has no window:
+**the screen** is its real-time shadow light, the one source whose colour the design shifts over
+time (§7.2), and the sconces, the receiver's display and the tealight bake whole. The bake cannot
+carry a colour that moves, so the split follows the term, not the fixture: the screen's **direct**
+term is the real-time light, tinted each frame with the shader loop's colour, and its **indirect**
+term (the bounce off the couch and the carpet) bakes at the loop's **mean colour**, the MapDef's
+6500 K. The direct term is what the couch and the trenches see change; the bounce lands on the
+dark walls behind, where a tint a few hundred kelvin off the mean is not read (section 13, "The
+Home Theater").
 
 **The rule (P160).** The real-time light is the **first `castShadow: true` entry of
 `MapDef.lights`, of any kind** (else the first point light). The renderer
@@ -408,7 +416,8 @@ strips and the fridge lamp bake whole (section 13, "The Kitchen").
 the laundry's bulb comes first and casts; the bedroom's fixture has `castShadow: false` and its
 sun casts; the kitchen's sun comes first. The bake finds the Cycles light by place, not by name
 (a point light within 1 cm of the MapDef position, a sun within 0.8° of the MapDef direction),
-so every room script's naming works, and both the atlas and the probes leave that light's
+so every room script's naming works (a Cycles **spot** at the position counts as a point: the
+theater's screen is one, section 13), and both the atlas and the probes leave that light's
 direct term out (pass A without it, direct + indirect; pass B with it alone, indirect only).
 `bake.json` and `probes.json` record the split (`lighting.directExcluded`, `directBaked`).
 
@@ -512,6 +521,10 @@ keeps the P88 card, byte for byte.
 | 2026-12-29 | Carpet012 is contrast-compressed at pack time (`albedoContrast` 0.6), not tinted darker (P163)                           | `recolor` keeps the scan's 38:1 gap-to-tip ratio and the gain barely clipped; compressing it lifts the mean albedo and softens the tips in the sun bars         |
 | 2026-12-29 | The `ceiling` family is PaintedPlaster017 (the walls' roller-painted drywall); OfficeCeiling001 is dropped (P167)        | The drop-ceiling scan put a T-bar grid every 15 cm on every map's ceiling; a house ceiling is painted drywall. Plaster007 is weathered and stained              |
 | 2026-12-29 | Tape seams are feathered into the slab's own face (`feather_bands`), never boxes proud of it (P167)                      | Each box was its own lightmap island, so the bake drew every band as a panel of its own brightness with a dark outline; one chart bakes continuous              |
+| 2026-12-29 | The theater's screen is the real-time shadow light; its direct term is tinted live, its bounce bakes at 6500 K (P121)    | The bake cannot carry a colour that shifts. The direct term is what the couch sees change; the bounce lands on the walls behind, where the tint is not read     |
+| 2026-12-29 | The screen's Cycles light is a 180° spot at the MapDef point (`panel_light`), not an area light on the glass (P121)      | The by-place rule matches a point or spot, never an area, and an omni point threw half its light back at the panel. Cycles 4.5's spot mask has no cosine        |
+| 2026-12-29 | The theater's exposure is the middle-grey metering opened down 1.5 stops; its sconces are 60 lm (P121)                   | The design asks for a dim room lit by its screen; the rule alone prints a beige room lit evenly. At −1.5 the dark side's p5 still sits over 0.01 exposed        |
+| 2026-12-29 | The theater has no window and no ceiling fixture; its sconces are bare-globe cubes centred on the MapDef lights (P121)   | §7.2 lists neither; the MapDef has no `glass-window` brush and no sun, and its sconce lights sit 2.5 cm in front of their brushes, not inside a shade           |
 
 ## 11. The prop pattern (P66)
 
@@ -1111,6 +1124,108 @@ Decisions the Kitchen made, for the next room author:
 - The under-cabinet points are strips sized from the brushes, so a layout change moves them.
 - The exposure is metered without `floor`: a camera lying on the tiles sees mostly the darkest
   surface in the room and would push every counter past white.
+
+### The Home Theater (P121)
+
+The fourth room, built on the pattern above with the `lib/shell.py` builders. It is the design's
+dark room (§7.2): dim, lit by its screen, whose colour shifts over time.
+
+```
+npm run art:room -- theater            # public/maps/theater/room/shell.glb + shell.bounds.json (6 206 triangles)
+npm run art:scene -- theater           # .cache/theater-scene.blend, nine stills in docs/art/theater/
+npm run art:scene -- theater --no-stills
+npm run art:scene -- theater --cameras couch,trench --samples 24 --size 480x270 --stills .cache/preview
+npx vitest run tests/art/theater-room.test.ts
+```
+
+**The shell** (`theater_shell.py`) stands for the slab brushes (`carpet-floor`, `ceiling-drywall`,
+`wall-paint` ×4) and the fixtures on them (`wood-door`, `metal-sconce` ×2): one carpet slab with
+nothing cut into it, four walls with feathered seams, pops and a vacuum scuff behind the couch,
+the baseboard stopped at the door casing, the ceiling with its joints feathered in and a smoke
+detector, **no ceiling fixture** (`MapDef.lights` has none), **no window** (§7.2 lists none, the
+MapDef has no `glass-window` brush and no sun, and the test asserts the absence), the door on the
+right wall behind the couch (a 35 mm two-panel slab in a blind pocket, casing, lever, hinges on
+the front-wall side) with the switch inside it, two duplex outlets (the gear's, low on the screen
+wall past the right sub; one behind the couch), and the two sconces: each `metal-sconce` brush is
+a 10 × 10 × 5 cm box 1.65 m up a side wall and its MapDef light sits 2.5 cm **in front of** the
+brush, 2.5 cm under its top, so the sconce is a brushed **cube with an exposed 4 cm frosted globe**
+(`glass-bulb`) centred on the light over a candelabra socket, not a shaded uplight: the globe is
+what the room sees, the body fills the brush. New ids: `metal-fixture`, `plastic-detector`,
+`metal-hardware`, `plastic-outlet`, `wood-trim`, `glass-bulb`. `tests/art/theater-room.test.ts`
+holds the slabs to their brushes within 0.2 m, each sconce body to its brush and each globe to its
+light, the door to its brush, the screen light clear of the glass by the rig's emitter radius, and
+nothing of the shell but the slabs and the baseboard on a prop brush (the screen wall and the
+furniture are P119's and P120's).
+
+**The assembly** (`theater_scene.py`) is the kitchen's with the theater's `PROPS`: the five P119
+and P120 props (`couch`, `coffee_table`, `screen`, `speakers`, `console`) with the brush selections
+their scripts make (the couch's `fabric-throw` is the one at z > −30), a `COMBINED` entry for
+P171's `soft_floor` (loaded when it lands, never a stand-in itself) and three **pseudo-props** for
+its pieces (`bench_blanket`, `bean_bag`, `floor_cushions`), brush stand-ins until `soft_floor.glb`
+or a GLB of their own exists (`FOLDED_INTO`). The jump pads need no boxes: the remote's buttons and
+the subs' tops are prop parts. `EXTRA_LOOKS` adds three documented views (`trench`, `sconce`,
+`door`); `--look` adds one more. There is no detail hook yet; P122 adds it.
+
+**The rig** (`lights()`, `dress_for_cycles()`), a home theater at movie time:
+
+| Source           | Cycles                                                                                                                                                                                         | Why                                                                                                                                                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The screen       | `Screen`, a **180° spot** (`lighting.panel_light`) at the MapDef point, facing the room, 6500 K (the MapDef's), 1200 lm, emitter radius 0.2 m                                                  | An 88-inch panel at a night setting (about 250 cd/m² over 1.5 m² of glass). The by-place rule of section 8 matches a point or spot, never an area light on the glass; an omni point threw half its light back at the panel and the wall round it |
+| The spot's lobe  | `spot_size` 180°, `spot_blend` 1: the mask is `smoothstep(cos θ)`, 0.79 at 45°, 0.5 at 60°; power 4 × a point's watts                                                                          | Measured here: Cycles 4.5's spot mask has no cosine of its own (blend 0 is a point inside the cone). `smoothstep(cos θ)` integrates to π sr, a point to 4π, so 4 × puts the 1200 lm into the room with a near-Lambertian falloff                 |
+| The screen glass | `emissive-screen` rewired in place: camera rays see the loop's **mean colour** at **48 cd/m²** (SMPTE dark-room reference white), 45 % of it centre-weighted; every other ray sees black glass | The picture reads with tone at the dim exposure instead of clipping to a card; the `Screen` light carries the light it throws (P113's rule: emissive slots draw, the Cycles lights light)                                                        |
+| Sconces          | `SconceLeft`/`Right`, 2700 K, **60 lm**, radius 0.02 m (the globe) at the MapDef points                                                                                                        | A 40 W-equivalent candelabra dimmed to a seventh: the design says the screen is the main light, and at 150 lm the side walls printed as bright as the couch                                                                                      |
+| Receiver display | `ReceiverDisplay`, 5000 K, 6 lm, radius 0.01 m at the MapDef point; `emissive-display` glows for the camera                                                                                    | A VFD strip; it marks the receiver on the dark bench and lights nothing else                                                                                                                                                                     |
+| Tealight         | `Tealight`, 1850 K, 12 lm, radius 4 mm at the console sidecar's `flame` part (else over the `glass-candle` brush); `emissive-flame` glows                                                      | Not in `MapDef.lights` (the kill volume is); a real flame. Static, so the bake carries it whole, like the laundry's drum lamp                                                                                                                    |
+| No sun, no sky   | nothing                                                                                                                                                                                        | The room has no window                                                                                                                                                                                                                           |
+
+**Exposure.** Metered on `overview`, `screen`, `couch`, `table` and `sub` (`bezel` is a close view
+of the ledge at the ceiling) by the middle-grey rule: **+6.00 stops**, then **opened down 1.5
+stops** (`DIM_STOPS`, `--dim-stops`): **22.6274** (+4.50 stops), the row `theater` of `EXPOSURE` in
+`bake/common.py` (P123 adds it). The rule alone prints a beige room lit evenly, which the dim
+room of the design is not; at −1.5 the median sits near 6 % grey, the 48 cd/m² screen lands at
+the top of the tone curve instead of past it, and the dark side still reads: the record and the
+README carry each still's exposed luminance percentiles (`luminance_percentiles`), and the `door`
+view from the bench back to the door keeps its 5th percentile over 0.03 exposed (sRGB 0.17), the
+`couch` view over 0.01. The trench at pawn height (`trench`) is bounce-lit only and sits near 0.015
+at its median: a trench. Headless here: assembly 0.6 s, the six camera stills 7.1 min (425 s) and
+the three extras 3.2 min more on four cores at 128 samples (618 s in all).
+
+**Which light stays real-time.** The rule of section 8 holds: **the screen is the real-time shadow
+light** (the first `castShadow` entry; a pawn on the couch casts the screen's shadow back into the
+trenches), and the sconces, the display and the tealight bake whole. The screen is also the source
+whose colour the design shifts, and a bake cannot carry a colour that moves, so the split follows
+the term: the screen's **direct** light is the renderer's real-time light, tinted each frame with
+the shader loop's colour; its **indirect** light, the bounce off the couch, the carpet and the
+table, bakes at the loop's **mean**, the MapDef's 6500 K (`Screen` in Cycles, pass A without it,
+pass B with it alone, indirect only). What the couch and the trenches see change is the direct
+term; the baked bounce lands on the walls and the ceiling behind, dark and far, where a tint a few
+hundred kelvin off the mean is not read. **For P123 (the renderer and the bake):** the MapDef light
+is a point, and a `PointLight` 22 cm in front of the glass burns the panel's border and the wall
+round it with the half of its light a panel never throws; the real-time light should be a
+`SpotLight` facing +z with a 180° cone and the lobe above (or a point whose shadow camera and
+cone face the room), at the MapDef's intensity, its colour the loop's mean at tick 0 and the
+loop's colour each frame; `EXPOSURE["theater"]` is 22.6274; `SHELL_PREFIXES` already covers
+`carpet-floor`; the tealight is a Cycles light the bake carries whole.
+
+**Where the environment cubemap is captured.** The one specular surface the room is seen through
+is the screen glass and the bezel, so the capture should stand where they are looked at from: the
+room centre (game (0, 40, 0), the default) is right, and no `ENVIRONMENT_CENTER` row is needed.
+
+Decisions the Home Theater made, for the next room author:
+
+- There is no window and no ceiling fixture: the MapDef and §7.2 have neither. The test asserts
+  the absence, so a window is a deliberate layout change, not a shell omission.
+- The sconce is a bare-globe cube because the MapDef light stands 2.5 cm in front of its brush; a
+  shade round that globe would be 4 game metres proud of a walkable top. A room that wants shaded
+  sconces moves the light inside the brush.
+- A lit panel's light is a 180° spot with full blend, four times a point's watts
+  (`lighting.panel_light`): the by-place rule finds it, the lobe is a panel's.
+- The screen's glass glows at SMPTE 48 cd/m² for the camera, not at the lumens' own radiance (a
+  250 cd/m² panel clips to white at any room exposure); its light is the spot's.
+- The exposure is the rule opened down 1.5 stops, recorded as `meteredStops` and `dimStops` in
+  the record so the next dim room (the Master Bedroom at dawn, §7.6) can compare.
+- `COMBINED` props never stand in: P171's `soft_floor` covers three brush groups that each have a
+  pseudo-prop, so without it only the pieces draw boxes, and no brush is drawn twice.
 
 ## 14. The bake pattern (P70)
 
