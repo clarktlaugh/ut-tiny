@@ -1791,20 +1791,31 @@ The P107 tour found two props that read as the wrong material:
   still holds to its brush. `tests/art/bedroom-props-2.test.ts` lets the part reach 8.5 m
   past the brush's -x end onto the open floor (it was 0.5 m) and nothing goes under the floor.
 
+**Every slot of the trophy and the backpack drew one texel.** `mesh.join` merges bmeshes: when
+one part carries a UV layer (a curve's own, from `mesh.tube`: the trophy's handles, the
+pocket's zip), the joined mesh gets that layer and every other face zero UVs, and `uv.ensure`
+keeps a UV0 it finds. So the backpack body, the pocket, the plinth and the plate each sampled a
+single texel of their set (part of the "flat tint" P107 saw), and P169's
+`tests/art/uv-density.test.ts` skipped them silently (no UV area, no sample). Both scripts now
+drop the tubes' UV layer before the join, so the whole part is box-projected: every slot of
+both props measures 40 game meters per UV0 unit, and `chrome-trophy`, `fabric-strap` and
+`metal-zipper` leave that test's own-UV list. With real UVs the backpack shows Fabric087's weave
+and its check as a red plaid, and the cup the chrome set's spun grain.
+
 **Re-bake.** `npm run art:bake -- bedroom --quality production --samples 128 --force-scene`, as
-P160 and P164, on the same 4-core container (2026-12-29): lightmaps 24.1 min (2048², 174.6
-texels/m, coverage 0.69, 128 spp × 2; shell check 0 of 59 seen), probes 4.0 min, environment
-2.6 min, pack 27 s, 31.2 min in all. `scene.glb` is 64 442 triangles (P164: 63 882) and 85 draw
-calls (unchanged), 1.62 MB; `budget.bytes` is 7 673 095.
+P160 and P164, on the same 4-core container (2026-12-29), on `main` after P167's shell: lightmaps
+29.8 min (2048², 183.4 texels/m, coverage 0.70, 128 spp × 2), probes 4.2 min, environment 2.7
+min, pack 31 s, 37.3 min in all. `scene.glb` is 64 828 triangles and 85 draw calls (P167: 85),
+1.65 MB; `budget.bytes` is 7 761 956.
 
 **Whole frame**, measured like P107 (production build, SwiftShader, `?camera=<stop>&perf=1`,
-the maximum over ten frames), on `main` before and on the P168 bundle:
+the maximum over ten frames), on `main` (after P167) before and on the P168 bundle:
 
 | Stop          | low, `main` → P168: calls / triangles  | high, `main` → P168: calls / triangles |
 | ------------- | -------------------------------------- | -------------------------------------- |
-| bookshelf     | 81 → 81 / 78 238 → 78 238              | 148 → 148 / 151 610 → 151 610          |
-| train-passing | 160 → 160 / 121 356 → 121 916 (+0.5 %) | 250 → 252 / 217 862 → 219 802 (+0.9 %) |
-| overview      | 172 → 172 / 123 442 → 124 002 (+0.5 %) | 265 → 267 / 220 988 → 222 928 (+0.9 %) |
+| bookshelf     | 81 → 81 / 78 624 → 78 624              | 148 → 148 / 152 382 → 152 382          |
+| train-passing | 160 → 160 / 121 742 → 122 302 (+0.5 %) | 250 → 252 / 218 634 → 220 574 (+0.9 %) |
+| overview      | 172 → 172 / 123 828 → 124 388 (+0.5 %) | 265 → 267 / 221 760 → 223 700 (+0.9 %) |
 
 Before and after pictures are in `docs/art/bedroom/p168/`, with before on top: the
 `bookshelf` and `train-passing` stops, the trophy from (52, 54, −40) to (52, 53, −54), and the
