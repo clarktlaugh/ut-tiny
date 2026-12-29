@@ -158,7 +158,7 @@ def backpack(F, col):
     materials.assign(pocket, "fabric-pocket")
     zip_pts = [(c.x + q.x, c.y + q.y, c.z + F.len(0.04)) for q in outline[::2]]
     zip_pts.append(zip_pts[0])
-    zipper = mesh.tube("zip", zip_pts, F.len(0.07), col, sides=4, resolution=1, smooth=False)
+    zipper = _box_uv(mesh.tube("zip", zip_pts, F.len(0.07), col, sides=4, resolution=1, smooth=False))
     pull = F.box("pull", (px1 - 0.2, p["top"], (pz0 + pz1) / 2 - 0.25), (px1 + 1.3, p["top"] + 0.12, (pz0 + pz1) / 2 + 0.25), col)
     zipper = mesh.join([zipper, pull, main_zip(F, col, cx, cz, hx, hz)], "zip")
     materials.assign(zipper, "metal-zipper")
@@ -170,6 +170,18 @@ def backpack(F, col):
     materials.assign(pads, "fabric-backpack")
     mesh.shade_smooth(pads, 40)
     return mesh.join([body, pocket, zipper, straps, pads], "backpack")
+
+
+def _box_uv(obj):
+    """Drop a curve's own UV0 so the joined part is box-projected as a whole (P168).
+
+    ``mesh.join`` merges bmeshes: one part with a UV layer gives the joined mesh that layer
+    and every other face zero UVs, which ``uv.ensure`` keeps. The backpack's body, pocket and
+    straps then drew one texel of their set: the flat tint P107 saw.
+    """
+    for layer in list(obj.data.uv_layers):
+        obj.data.uv_layers.remove(layer)
+    return obj
 
 
 #: The main compartment's zip runs round the side wall this far under the top panel (game m).

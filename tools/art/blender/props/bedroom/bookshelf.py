@@ -177,6 +177,10 @@ def trophy(F, col, b):
         pts = [F.p(cx + side * r * 0.55, y0 + h * 0.86, cz), F.p(cx + side * r * 0.93, y0 + h * 0.84, cz),
                F.p(cx + side * r * 0.95, y0 + h * 0.70, cz), F.p(cx + side * r * 0.50, y0 + h * 0.64, cz)]
         t = mesh.tube(f"trophy_h{side}", [tuple(p) for p in pts], F.len(0.12), col, sides=8)
+        # The curve's own UV0 would leave the cup, plinth and plate at zero UVs after the
+        # join (one texel of their sets); without it the trophy is box-projected whole (P168).
+        for layer in list(t.data.uv_layers):
+            t.data.uv_layers.remove(layer)
         materials.assign(t, "chrome-trophy")
         handles.append(t)
     obj = mesh.join([cup, *handles, plinth, plate], "trophy")
