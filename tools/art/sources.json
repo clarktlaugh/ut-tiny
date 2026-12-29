@@ -106,7 +106,10 @@
       "license": "CC0",
       "url": "https://ambientcg.com/view?id=Wood099",
       "fetched": "2026-12-21",
-      "size": 1024
+      "size": 1024,
+      "detail": "pine",
+      "detailGain": 36,
+      "detailRoughGain": 6
     },
     {
       "id": "Plastic010",
@@ -181,6 +184,7 @@
       "families": ["carpet"],
       "tileMeters": 0.5,
       "size": 1024,
+      "albedoContrast": 0.6,
       "license": "CC0",
       "url": "https://ambientcg.com/view?id=Carpet012",
       "fetched": "2026-12-25"
@@ -200,6 +204,9 @@
       "families": ["laminate"],
       "tileMeters": 0.6,
       "size": 1024,
+      "detail": "melamine",
+      "detailGain": 40,
+      "detailRoughGain": 6,
       "license": "CC0",
       "url": "https://ambientcg.com/view?id=WoodFloor064",
       "fetched": "2026-12-25"

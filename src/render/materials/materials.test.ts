@@ -275,6 +275,80 @@ describe("Kid's Bedroom materials (P101)", () => {
   });
 });
 
+describe("Kid's Bedroom detail at 0.5 m (P163)", () => {
+  const bedroomManifest = JSON.parse(
+    readFileSync(`${ROOT}public/maps/bedroom/art.json`, 'utf8'),
+  ) as {
+    materials: Record<
+      string,
+      { set: string; tiling: number; detail?: { set: string; tiling: number } }
+    >;
+  };
+  const laundryManifest = JSON.parse(
+    readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8'),
+  ) as typeof bedroomManifest;
+  // UV0 of every exported prop is one unit per real meter (40 game m), so a detail
+  // repeat is `detailTiling × 40 / tiling` game meters and its 512 texels cover that.
+  const repeatGameMeters = (id: string): number => {
+    const def = resolveMaterialDef(id, { index: INDEX });
+    return (def.detailTiling * 40) / def.tiling;
+  };
+
+  it('gives the bedroom pine, laminate and bedding a detail pair packed for 0.5 m', () => {
+    for (const id of ['wood-headboard', 'wood-chest', 'wood-block', 'wood-bedframe']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/pine');
+    }
+    for (const id of ['laminate-shelf', 'laminate-desk']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/melamine');
+    }
+    expect(INDEX.detail.pine).toBeDefined();
+    expect(INDEX.detail.melamine).toBeDefined();
+    // A visible feature per 2 mm real (0.08 game m): pine grain and the print sit 1 to 10
+    // texels apart, the weave has 32 cells a repeat (1.6 mm at the bedding's 0.6).
+    for (const id of ['wood-headboard', 'laminate-shelf']) {
+      expect((repeatGameMeters(id) / 512) * 10, id).toBeLessThan(0.08);
+    }
+    for (const id of ['fabric-duvet', 'fabric-pillow']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/fabric');
+      expect(repeatGameMeters(id) / 32, id).toBeLessThan(0.08);
+    }
+  });
+
+  it('leaves the laundry and kitchen wood on the family pair', () => {
+    for (const id of ['wood-door', 'wood-trim', 'wood-table', 'wood-shelf', 'wood-cabinet']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/wood');
+    }
+    expect(resolveMaterialDef('fabric-sheet', { index: INDEX }).detailTiling).toBe(
+      FAMILY_PHYSICS.fabric!.detailTiling,
+    );
+  });
+
+  it('keeps the carpet pile under the clamp with a mean albedo of a light carpet', () => {
+    // Carpet012 after the pack's contrast compression (`albedoContrast` 0.6): mean 0.050,
+    // p99 0.125 linear luminance (measured from the 1k source).
+    const def = resolveMaterialDef('carpet-floor', { index: INDEX });
+    const lin = [16, 8, 0].map((sh) => {
+      const c = ((def.tint >> sh) & 0xff) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    expect(0.125 * def.tintGain * Math.max(...lin)).toBeLessThan(1);
+    const luma = 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+    expect(0.05 * def.tintGain * luma).toBeGreaterThan(0.12);
+  });
+
+  it.each([
+    ['bedroom', bedroomManifest],
+    ['laundry', laundryManifest],
+  ] as const)('%s manifest refs are what the packer derives from the rows', (_map, manifest) => {
+    for (const [id, ref] of Object.entries(manifest.materials)) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(ref.set, id).toBe(def.set);
+      expect(ref.detail?.set, id).toBe(def.detailSet ?? undefined);
+      expect(ref.detail?.tiling, id).toBeCloseTo(def.detailTiling, 4);
+    }
+  });
+});
+
 describe('Kitchen materials (P109)', () => {
   const ids = [...new Set(KITCHEN.brushes.map((b) => b.material).filter(Boolean))] as string[];
 

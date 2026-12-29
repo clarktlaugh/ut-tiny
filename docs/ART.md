@@ -431,38 +431,40 @@ a bigger glow should make the source brighter on screen, not raise the bloom; th
 
 ## 10. Decisions log
 
-| Date       | Decision                                                                                                  | Why                                                                                                             |
-| ---------- | --------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
-| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them                | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it      |
-| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                            | LFS on Netlify needs the user; hands-off mode waits for nobody                                                  |
-| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest`            | A single boring contract lets P63–P75 run in parallel                                                           |
-| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families            | A typo in a slot name fails a test instead of rendering a hashed colour                                         |
-| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                                  | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                     |
-| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                            | Pawns need a shadow from the key light; one shadow-casting light is within §12                                  |
-| 2026-12-21 | meshopt, not Draco                                                                                        | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                          |
-| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)              | One script per prop serves every map; tests compare the sidecar to the brushes without Blender                  |
-| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                                        | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air               |
-| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)                       | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture      |
-| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)                 | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files        |
-| 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70)           | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16         |
-| 2026-12-24 | RGBM multiplier `a = √m` instead of `m` (P94)                                                             | UASTC holds low alpha to about one level; at `a = m` that was ±25 % blocks on plain surfaces                    |
-| 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                            | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                           |
-| 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)                        | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas                   |
-| 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                           | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube         |
-| 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                              | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands               |
-| 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)                     | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone           |
-| 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75)        | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                              |
-| 2026-12-23 | The towel gets its own CC0 scan (Fabric020 loops), not a procedural loop pattern (P90)                    | A photo pile holds up at 0.5 m and 5 m alike; a 0.57 MB set fits the 8 MB shared budget (now 7.2 MB)            |
-| 2026-12-24 | The shared texture budget is 24 MB, not 8 MB (P95)                                                        | Seven M6 maps share one directory with the laundry's 7.2 MB; about 2 MB of new sets a map at M5 sizes           |
-| 2026-12-24 | Nine M6 families; `emissive` is unlit, `mirror` reflects the environment map only (P95)                   | The §7 rooms name them; planar reflections and wet floors cost a second pass and wait for an M7 preset          |
-| 2026-12-24 | Map keys are `MapDef.name`, art directories short names (`bedroom`, `master`, `gameroom`) (P95)           | One §5 table that P96's registry, the Blender scripts and the demos all read; the laundry already did it        |
-| 2026-12-25 | The Kid's Bedroom's real-time shadow light is the sun through the blinds; the fixture bakes (P104)        | A paper drum throws soft light a shadow map would harden; the blinds' bars are hard, directional, meant to move |
-| 2026-12-25 | Shell builders shared in `lib/shell.py`; `Room` reads the walls by position (P104)                        | Four walls under one id (`wall-paint`) are the M6 norm; the laundry's per-wall ids were the exception           |
-| 2026-12-25 | Brushes no prop packet names get pseudo-props in the assembly (P104)                                      | A loaded prop GLB covers its whole brush group, so an unlisted brush would vanish instead of showing as a box   |
-| 2026-12-28 | The Kitchen's real-time shadow light is the daylight through the window; everything else bakes (P113)     | A frosted dome throws soft light; the sun on the sink and counter is hard and is the design's key light         |
-| 2026-12-28 | The MapDef's 4000 K under-cabinet points are area strips in Cycles, sized from the upper over them (P113) | A point 25 mm under a cabinet lights a hot spot; a strip is what the LED channel in the prop is                 |
-| 2026-12-28 | Emissive slots draw for the camera only; the Cycles lights carry all the light (P113)                     | The placeholder emission (strength 2) lit the counters a second time next to the strips' area lights            |
-| 2026-12-28 | The environment cubemap is captured at game (−10, 48, −20), not the room centre (P113)                    | The steel and the backsplash are on the back and west L; the capture sits where their reflections are seen from |
+| Date       | Decision                                                                                                                 | Why                                                                                                                                                             |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-21 | Collision and the nav bake stay on the brushes; art is a render-only layer that hides them                               | The routes and bot tests already prove the brushes; trimesh collision on baked art would re-open all of it                                                      |
+| 2026-12-21 | Bakes committed directly under `public/maps/` within 40 MB per map, no Git LFS                                           | LFS on Netlify needs the user; hands-off mode waits for nobody                                                                                                  |
+| 2026-12-21 | One manifest, `art.json`, read by Python, Node and TypeScript; validated by `parseArtManifest`                           | A single boring contract lets P63–P75 run in parallel                                                                                                           |
+| 2026-12-21 | `MaterialId` = `family-variant` with a closed family list; the parser rejects unknown families                           | A typo in a slot name fails a test instead of rendering a hashed colour                                                                                         |
+| 2026-12-21 | Lightmaps RGBM16 in UASTC KTX2 by default, `hdr` allowed                                                                 | Keeps a 2 k atlas near 4 MB with mipmaps; HDR float atlases blow the budget                                                                                     |
+| 2026-12-21 | Bulb direct lighting stays real-time, everything else is baked                                                           | Pawns need a shadow from the key light; one shadow-casting light is within §12                                                                                  |
+| 2026-12-21 | meshopt, not Draco                                                                                                       | Smaller decoder, fast enough for these meshes, works with `TEXCOORD_1`                                                                                          |
+| 2026-12-21 | Props are modelled at the origin in real meters; the sidecar carries game-space bounds (P66)                             | One script per prop serves every map; tests compare the sidecar to the brushes without Blender                                                                  |
+| 2026-12-21 | The dryer drum is a rounded-rectangle tunnel, not a cylinder (P66)                                                       | The sim's drum room is a box with a flat walkable floor; a round drum would put the player on air                                                               |
+| 2026-12-21 | Normal maps are two-channel (`toktx --normal_mode`) and the shader rebuilds Z (P65)                                      | P64 packed them that way to fit the budget; three.js reads RGB, so the material shader unpacks per texture                                                      |
+| 2026-12-21 | Physical parameters live in code by family and id, not in the manifest or the index (P65)                                | Roughness ranges, clearcoat and sheen are taste; one table in `materialDef.ts` is reviewed, not 34 files                                                        |
+| 2026-12-22 | The atlas stores irradiance (E, `lightMapIntensity` 1) with RGBM `range` = 16π / exposure (P70)                          | Matches three.js' `lightMap` convention without a shader change; the range puts reference white at 1/16                                                         |
+| 2026-12-24 | RGBM multiplier `a = √m` instead of `m` (P94)                                                                            | UASTC holds low alpha to about one level; at `a = m` that was ±25 % blocks on plain surfaces                                                                    |
+| 2026-12-22 | Metals bake with metallic at zero, in a second bake call (P70)                                                           | Cycles' diffuse pass is scaled by 1 − metallic; the duct, drum and faucet baked black                                                                           |
+| 2026-12-22 | Probes come from one bake of 336 tiny white spheres, not 336 cubemap renders (P70)                                       | One Cycles call of a minute instead of hundreds of renders; the same light paths as the atlas                                                                   |
+| 2026-12-22 | The environment ships as an equirectangular RGBA16F KTX2, not a cube KTX2 (P70)                                          | three's `KTX2Loader` returns uncompressed cubemaps as a 2D texture; `fromEquirectangular` needs no cube                                                         |
+| 2026-12-22 | The committed bundle is the preview bake (1 k atlas, 64 spp) until P75 (P70)                                             | Five minutes on four cores, reproducible to the byte; P72 needs real data before production lands                                                               |
+| 2026-12-23 | The production atlas stays at 2 k although a 4 k one would fit the 40 MB budget (P75)                                    | 4× the texels is about 5 h of lightmap baking on 4 cores, and about 11 MB more to download on a phone                                                           |
+| 2026-12-23 | Every `createClient` demo on the laundry map loads the art and plays its ambience by default (P75)                       | `MapDef.art` is set; `?art=0` and `audio: false` / `ambience: false` turn them off                                                                              |
+| 2026-12-23 | The towel gets its own CC0 scan (Fabric020 loops), not a procedural loop pattern (P90)                                   | A photo pile holds up at 0.5 m and 5 m alike; a 0.57 MB set fits the 8 MB shared budget (now 7.2 MB)                                                            |
+| 2026-12-24 | The shared texture budget is 24 MB, not 8 MB (P95)                                                                       | Seven M6 maps share one directory with the laundry's 7.2 MB; about 2 MB of new sets a map at M5 sizes                                                           |
+| 2026-12-24 | Nine M6 families; `emissive` is unlit, `mirror` reflects the environment map only (P95)                                  | The §7 rooms name them; planar reflections and wet floors cost a second pass and wait for an M7 preset                                                          |
+| 2026-12-24 | Map keys are `MapDef.name`, art directories short names (`bedroom`, `master`, `gameroom`) (P95)                          | One §5 table that P96's registry, the Blender scripts and the demos all read; the laundry already did it                                                        |
+| 2026-12-25 | The Kid's Bedroom's real-time shadow light is the sun through the blinds; the fixture bakes (P104)                       | A paper drum throws soft light a shadow map would harden; the blinds' bars are hard, directional, meant to move                                                 |
+| 2026-12-25 | Shell builders shared in `lib/shell.py`; `Room` reads the walls by position (P104)                                       | Four walls under one id (`wall-paint`) are the M6 norm; the laundry's per-wall ids were the exception                                                           |
+| 2026-12-25 | Brushes no prop packet names get pseudo-props in the assembly (P104)                                                     | A loaded prop GLB covers its whole brush group, so an unlisted brush would vanish instead of showing as a box                                                   |
+| 2026-12-28 | The Kitchen's real-time shadow light is the daylight through the window; everything else bakes (P113)                    | A frosted dome throws soft light; the sun on the sink and counter is hard and is the design's key light                                                         |
+| 2026-12-28 | The MapDef's 4000 K under-cabinet points are area strips in Cycles, sized from the upper over them (P113)                | A point 25 mm under a cabinet lights a hot spot; a strip is what the LED channel in the prop is                                                                 |
+| 2026-12-28 | Emissive slots draw for the camera only; the Cycles lights carry all the light (P113)                                    | The placeholder emission (strength 2) lit the counters a second time next to the strips' area lights                                                            |
+| 2026-12-28 | The environment cubemap is captured at game (−10, 48, −20), not the room centre (P113)                                   | The steel and the backsplash are on the back and west L; the capture sits where their reflections are seen from                                                 |
+| 2026-12-29 | Flat detail pairs get an extra high-gain pair (`detail/pine`, `detail/melamine`), not a stronger `detailStrength` (P163) | ETC1S had already dropped a high pass of a few levels; the shader can only amplify its block noise. An extra pair keeps the laundry's family pair byte for byte |
+| 2026-12-29 | Carpet012 is contrast-compressed at pack time (`albedoContrast` 0.6), not tinted darker (P163)                           | `recolor` keeps the scan's 38:1 gap-to-tip ratio and the gain barely clipped; compressing it lifts the mean albedo and softens the tips in the sun bars         |
 
 ## 11. The prop pattern (P66)
 
@@ -666,6 +668,32 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    the other fabrics keep `fabric-087` and its procedural `detail/fabric` weave. The packer
    writes the extra pair from a `sources.json` entry's `detail` name (a set with no
    `families`). The map manifest's reference still wins; the table serves the bench.
+9. **A detail pair has to read at 0.5 m** (P163). The P64 high pass of a smooth scan's
+   normal map is a few levels of 255 at the default gain (normal xy RMS 0.021 for Wood099,
+   0.017 for WoodFloor064), which ETC1S flattens: the bedroom's pine and laminate showed the
+   macro blur with the detail on or off, and no `detailStrength` brings back what the encoder
+   dropped (strength 4 shows block noise, not grain). Measure the pair (aim for an RMS of 0.2
+   to 0.4, as `detail/wall` 0.43 and `detail/carpet` 0.66 are) and, when it is flat, pack an
+   extra pair with a higher gain: `detail` plus `detailGain` / `detailRoughGain` in
+   `sources.json` apply to that pair only, so the family pair other maps draw stays byte
+   for byte. `detail/pine` (Wood099 at gain 36, RMS 0.30) serves the bedroom's own wood ids
+   through `detailFamily: 'pine'`; `detail/melamine` (WoodFloor064 at gain 40, RMS 0.29) is
+   the `laminate` family's `detailFamily`. The map manifest carries each id's detail set and
+   tiling and wins over the rows, so re-derive its `materials` refs (the P75 packer's
+   `materialsFor`) after changing a row; `materials.test.ts` checks the laundry and bedroom
+   manifests against the rows.
+   **UV0 is per real meter.** The Blender export calls `uv.box_project` without a `tiles`
+   map, so every prop's UV0 is one unit per real meter (40 game m), not per macro repeat
+   (section 3): a macro set repeats every real meter whatever its `tileMeters`, and a detail
+   repeat is `detailTiling × 40 / tiling` game meters (wood: `2 × 40 / 24` = 3.3 m, 8 cm
+   real; fabric: `1.2 × 40 / 12` = 4 m). Size a detail feature with that factor until the
+   export or the renderer is fixed (filed from P163).
+   **A pile scan with near-black gaps** (Carpet012: p5 0.004, p95 0.15 linear luminance)
+   reads as blotches whatever the gain, because `recolor` keeps the luminance ratio and the
+   clamp only cuts the top. `albedoContrast` in `sources.json` compresses the luminance
+   around its mean at pack time (`L' = mean^(1-k) L^k`; 0.6 for Carpet012: p5 0.012, p95
+   0.10, p99 0.125), and the gain rises until p99 × gain × the tint's largest channel nears
+   1 (`carpet-floor` 10: 0.78; mean albedo about 0.15, it was 0.085).
 
 **Adding a material**
 

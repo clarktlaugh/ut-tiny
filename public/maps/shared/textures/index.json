@@ -284,7 +284,7 @@
         "normal": "carpet-012/normal.ktx2",
         "orm": "carpet-012/orm.ktx2"
       },
-      "bytes": 705960
+      "bytes": 705822
     },
     "styrofoam-004": {
       "source": "ambientcg",
@@ -461,6 +461,10 @@
       "normal": "detail/wood-normal.ktx2",
       "rough": "detail/wood-rough.ktx2"
     },
+    "pine": {
+      "normal": "detail/pine-normal.ktx2",
+      "rough": "detail/pine-rough.ktx2"
+    },
     "plastic": {
       "normal": "detail/plastic-normal.ktx2",
       "rough": "detail/plastic-rough.ktx2"
@@ -501,6 +505,10 @@
       "normal": "detail/laminate-normal.ktx2",
       "rough": "detail/laminate-rough.ktx2"
     },
+    "melamine": {
+      "normal": "detail/melamine-normal.ktx2",
+      "rough": "detail/melamine-rough.ktx2"
+    },
     "stone": {
       "normal": "detail/stone-normal.ktx2",
       "rough": "detail/stone-rough.ktx2"
@@ -522,5 +530,5 @@
       "rough": "detail/emissive-rough.ktx2"
     }
   },
-  "detailBytes": 2614221
+  "detailBytes": 2884280
 }

@@ -275,15 +275,19 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
   },
   // Polished counter stone: the macro set's veins, a gentle gloss.
   stone: { ...STANDARD, roughness: [0.2, 0.6], detailTiling: 3, detailStrength: 0.4 },
-  // Laminate furniture and counters: a thin coat over a printed grain.
+  // Laminate furniture and counters: a thin coat over a printed grain. WoodFloor064's own
+  // high pass at the default gain is flat (normal xy RMS 0.017, a few levels of 255 that
+  // ETC1S loses), so the family draws `detail/melamine`, the same high pass at gain 40
+  // (RMS 0.29): the print's fine grain lines and pores at 0.5 m (P163).
   laminate: {
     ...STANDARD,
     roughness: [0.25, 0.55],
     clearcoat: 0.3,
     clearcoatRoughness: 0.2,
     detailTiling: 2,
-    detailStrength: 0.4,
+    detailStrength: 0.7,
     detailRoughness: 0.15,
+    detailFamily: 'melamine',
   },
   // Screens, LED strips, neon, the pilot light: unlit and self-illuminated. The row is
   // the glass over the light; the renderer wires the glow from the albedo and may
@@ -315,6 +319,27 @@ export const FAMILY_PHYSICS: Readonly<Record<string, MaterialPhysics>> = {
     detailStrength: 0.7,
   },
 };
+
+/**
+ * The Kid's Bedroom's pine (P163): Wood099's family pair (`detail/wood`, the laundry's and
+ * the kitchen's) is the scan's high pass at gain 2.5, a normal xy RMS of 0.021 that reads
+ * as nothing at 0.5 m on the bedroom's furniture. `detail/pine` is the same high pass at
+ * gain 36 (RMS 0.30, under 1 % clamped): the raised grain and pores of flat-sawn pine.
+ * Prop UV0 is one unit per real meter (40 game m), not per macro repeat, so a detail
+ * repeat is `detailTiling × 40 / 24` game meters: 2 is 3.3 m, 8 cm of real wood, a texel
+ * 0.16 mm: pores a texel or two across and grain ridges 1.5 to 3 mm apart. Only the
+ * bedroom's own wood ids take it; the laundry's `wood-door` and `wood-trim` keep the
+ * family row.
+ */
+const PINE: Partial<MaterialPhysics> = { detailFamily: 'pine', detailStrength: 1.0 };
+
+/**
+ * Bedding on the Fabric087 weave (P163): `detail/fabric` has 32 over-under cells a repeat.
+ * With UV0 per real meter over the 0.3 m macro tile, a repeat is `detailTiling × 40 / 12`
+ * game meters: the family's 1.2 is 4 m, a 3.1 mm cell, a coarse basket weave across the
+ * 1.25 cm a 0.5 m view spans. 0.6 halves it to a 1.6 mm cell, under the 2 mm target.
+ */
+const BEDDING: Partial<MaterialPhysics> = { detailTiling: 0.6, detailStrength: 0.7 };
 
 /**
  * Per-id overrides for the laundry room: ids whose look differs from their
@@ -380,8 +405,15 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   // Fabric087 0.45 and Plastic010 0.38 as in the laundry room. A dark source takes `recolor`
   // with a gain that lands the albedo at 0.2 to 0.5 before the tint, so the pile and the
   // laminate keep their shading instead of clipping to the flat tint.
-  'carpet-floor': { tint: 0x7b97cf, tintMode: 'recolor', tintGain: 5 },
-  'carpet-rug': { tint: 0xd0584a, tintMode: 'recolor', tintGain: 4.5, sheen: 0.4 },
+  // Carpet012 (P163): the pile's gaps are near black and its tips many times the mean (p5
+  // 0.004, p95 0.15, p99 0.22), so at gain 5 the carpet was a dark brown under the 2700 K
+  // drum with bright blue-white tips in the sun bars. Gain was not the clip (the blue channel
+  // clipped above p99.9 only). The pack compresses the scan around its mean
+  // (`albedoContrast` 0.6 in `sources.json`: mean 0.050, p5 0.012, p95 0.10, p99 0.125) and
+  // the gain goes up to 10: p99 × 10 × the tint's blue 0.62 is 0.78, under the clamp, and
+  // the mean albedo is about 0.15 instead of 0.085.
+  'carpet-floor': { tint: 0x7b97cf, tintMode: 'recolor', tintGain: 10 },
+  'carpet-rug': { tint: 0xd0584a, tintMode: 'recolor', tintGain: 5, sheen: 0.4 },
   // Toy blocks: dense, matte foam; the white beads take any colour.
   'foam-block': { tint: 0xe8c040, tintMode: 'recolor', tintGain: 1, roughness: [0.75, 1.0] },
   'plastic-block': { tint: 0xd8382e, tintMode: 'recolor', tintGain: 2.2, roughness: [0.3, 0.6] },
@@ -392,9 +424,9 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'emissive-screen': { tint: 0xa8d4ff },
   'emissive-nightlight': { tint: 0xffd48a },
   // Bedding and upholstery on the Fabric087 weave (mean 0.45, so gain 3 like the shirts).
-  'fabric-duvet': { tint: 0x6f98d6, tintMode: 'recolor', tintGain: 3, sheen: 0.4 },
-  'fabric-pillow': { tint: 0xf1ece0, tintMode: 'recolor', tintGain: 3, sheen: 0.4 },
-  'fabric-mattress': { tint: 0xe6e2d6, tintMode: 'recolor', tintGain: 3 },
+  'fabric-duvet': { tint: 0x6f98d6, tintMode: 'recolor', tintGain: 3, sheen: 0.4, ...BEDDING },
+  'fabric-pillow': { tint: 0xf1ece0, tintMode: 'recolor', tintGain: 3, sheen: 0.4, ...BEDDING },
+  'fabric-mattress': { tint: 0xe6e2d6, tintMode: 'recolor', tintGain: 3, ...BEDDING },
   'fabric-seat': { tint: 0x4a5e8c, tintMode: 'recolor', tintGain: 3 },
   'fabric-backpack': { tint: 0xc23b2e, tintMode: 'recolor', tintGain: 3, roughness: [0.6, 0.9] },
   'fabric-dustbunny': { sheen: 0.8, tint: 0xb4b0a8, tintMode: 'recolor', tintGain: 3.2 },
@@ -410,9 +442,20 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'plastic-cup': { tint: 0x3a9a64, tintMode: 'recolor', tintGain: 2 },
   'plastic-laptop': { tint: 0xb8bcc4, tintMode: 'recolor', tintGain: 2, roughness: [0.25, 0.5] },
   'plastic-train': { tint: 0xe2a620, tintMode: 'recolor', tintGain: 2 },
-  'wood-train': { tint: 0xd47a4a },
-  'wood-block': { tint: 0xe6b868 },
-  'wood-chest': { roughness: [0.45, 0.8] },
+  'wood-train': { tint: 0xd47a4a, ...PINE },
+  'wood-block': { tint: 0xe6b868, ...PINE },
+  'wood-chest': { roughness: [0.45, 0.8], ...PINE },
+  'wood-chestback': PINE,
+  'wood-headboard': PINE,
+  'wood-bedframe': PINE,
+  'wood-bedleg': PINE,
+  'wood-tray': PINE,
+  'wood-track': PINE,
+  'wood-trainstripe': PINE,
+  'wood-wheel': PINE,
+  'wood-chassis': PINE,
+  'wood-pencil': PINE,
+  'wood-trophybase': PINE,
 
   // Kitchen (P109). Granite002A is a grey speckle (mean linear luminance 0.47, p5 0.13,
   // p95 0.79) and takes a plain multiply tint: a warm counter, a paler windowsill.
