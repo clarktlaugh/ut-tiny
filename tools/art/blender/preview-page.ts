@@ -119,12 +119,26 @@ const HIDES: Record<string, Record<string, string[]>> = {
     // P163, batch 4: the spoon on the toaster, the cookbook on the stub, the broom on the west run.
     leaners: ['wood-spoon', 'paper-cookbook', 'wood-broom'],
   },
+  theater: {
+    // P119, batch 1: the couch (the remote and the couch's throw with it) and the coffee table.
+    couch: ['leather-couch', 'leather-cushion', 'fabric-pillow', 'plastic-remote', 'fabric-throw'],
+    coffee_table: [
+      'wood-table',
+      'porcelain-bowl',
+      'food-popcorn',
+      'plastic-chipbag',
+      'glass-cup',
+      'food-soda',
+    ],
+  },
 };
 
 /** Brushes a shared material leaves in place (no prop replaces them yet), per map directory. */
 const KEEP: Record<string, (b: Hidden) => boolean> = {
   /** `metal-bracket` is also the right-wall catch ledges (P51). */
   laundry: (b) => b.material === 'metal-bracket' && Math.abs(b.position.x) > 21,
+  /** `fabric-throw` is also the bench's fleece blanket (z < −30), which the couch does not model. */
+  theater: (b) => b.material === 'fabric-throw' && b.position.z < -30,
 };
 
 interface PropReport {
