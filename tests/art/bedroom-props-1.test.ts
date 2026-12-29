@@ -212,16 +212,19 @@ describe('bed against the mattress, headboard, leg, duvet, pillow and dust-bunny
   it('lays the duvet on the plateau and over each fold at its brush top', async () => {
     const pts = nodePoints(await vertices('bed'), 'duvet');
     const [a, b] = lumps as [Box3, Box3];
+    // P164: the duvet rolls over each fold edge in a 2.6 m cosine (plus 0.15 m wobble), so
+    // only the band within ROLL of an edge leaves its plane; the tops either side hold.
+    const ROLL = 1.5;
     const counts = [0, 0, 0];
     for (const p of pts) {
       if (!inXZ(p, slab, -1) || p.z < pillow.max.z + 2) continue;
-      if (inXZ(p, b, -0.8)) {
+      if (inXZ(p, b, -ROLL)) {
         near(p.y, topOf(b), `fold B at ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
         counts[2]!++;
-      } else if (inXZ(p, a, -0.8) && !inXZ(p, b, 0.8)) {
+      } else if (inXZ(p, a, -ROLL) && !inXZ(p, b, ROLL)) {
         near(p.y, topOf(a), `fold A at ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
         counts[1]!++;
-      } else if (!inXZ(p, a, 0.8)) {
+      } else if (!inXZ(p, a, ROLL)) {
         near(p.y, topOf(slab), `plateau at ${p.x.toFixed(1)},${p.z.toFixed(1)}`);
         counts[0]!++;
       }
@@ -234,6 +237,33 @@ describe('bed against the mattress, headboard, leg, duvet, pillow and dust-bunny
     expect(duvet.max.x, 'hangs over the room side').toBeLessThanOrEqual(slab.max.x + 0.3);
     expect(duvet.max.z, 'hangs over the foot').toBeLessThanOrEqual(slab.max.z + 0.5);
     expect(duvet.min.y, 'hangs above the crawl space').toBeGreaterThan(slab.min.y + 4);
+  });
+
+  it('rolls the duvet over each fold edge instead of stepping (P164)', async () => {
+    const pts = nodePoints(await vertices('bed'), 'duvet');
+    const [a, b] = lumps as [Box3, Box3];
+    // Across the middle of the folds (z −26..−22), every vertex between x −62 and −38 is part
+    // of a 2.6 m roll or a top: sorted by x, no two neighbours climb more than 1.1 m per m (the
+    // cosine roll peaks near 0.6; P102's 0.8 m smoothstep hit 1.2) and the flanks hold
+    // vertices part way up.
+    const row = pts
+      .filter((p) => Math.abs(p.z + 24) < 2 && p.x > a.min.x - 2 && p.x < a.max.x + 2)
+      .filter((p) => p.y > topOf(slab) - 0.5);
+    const strip = new Map<number, number>();
+    for (const p of row) {
+      const k = Math.round(p.x * 10);
+      strip.set(k, Math.max(strip.get(k) ?? -Infinity, p.y));
+    }
+    const xs = [...strip.keys()].sort((m, n) => m - n);
+    for (let i = 1; i < xs.length; i++) {
+      const dx = (xs[i]! - xs[i - 1]!) / 10;
+      const dy = Math.abs(strip.get(xs[i]!)! - strip.get(xs[i - 1]!)!);
+      expect(dy / Math.max(dx, 0.3), `slope at x ${xs[i]! / 10}`).toBeLessThan(1.1);
+    }
+    const midA = row.filter((p) => p.y > topOf(slab) + 0.3 && p.y < topOf(a) - 0.3).length;
+    const midB = row.filter((p) => p.y > topOf(a) + 0.3 && p.y < topOf(b) - 0.3).length;
+    expect(midA, 'vertices part way up fold A').toBeGreaterThan(12);
+    expect(midB, 'vertices part way up fold B').toBeGreaterThan(12);
   });
 
   it('drapes the corner down the 35° ramp on its plane, flanks to the floor', async () => {

@@ -126,11 +126,11 @@
       }
     },
     "fabric-dustbunny": {
-      "set": "fabric-087",
-      "tiling": 12,
+      "set": "fabric-020",
+      "tiling": 6,
       "detail": {
-        "set": "detail/fabric",
-        "tiling": 1.2
+        "set": "detail/towel",
+        "tiling": 1.4
       }
     },
     "fabric-dustcover": {
@@ -146,7 +146,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 0.6
+        "tiling": 0.24
       }
     },
     "fabric-mattress": {
@@ -832,8 +832,8 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 7641477,
-    "triangles": 121758,
+    "bytes": 7625963,
+    "triangles": 123070,
     "drawCalls": 147
   },
   "notes": {
@@ -841,7 +841,7 @@
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
     "quality": "production",
-    "texelsPerMeter": 174.3,
+    "texelsPerMeter": 175.2,
     "movers": "movers.glb (P106): one node mover:<index> per MapDef.movers entry in mover-local game meters, probe-lit like a detail file; the renderer parents each to its mover view",
     "detail": "decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s"
   },

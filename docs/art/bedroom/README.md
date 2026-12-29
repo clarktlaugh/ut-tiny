@@ -8,15 +8,15 @@ and the art tour (P107). Props that have not merged are brush stand-ins (listed 
 
 | Still | Camera | Samples | Seconds |
 | ----- | ------ | ------: | ------: |
-| ![overview](overview.jpg) | `overview` | 128 | 129 |
-| ![bed](bed.jpg) | `bed` | 128 | 118 |
-| ![chest](chest.jpg) | `chest` | 128 | 206 |
-| ![bookshelf](bookshelf.jpg) | `bookshelf` | 128 | 161 |
-| ![desk](desk.jpg) | `desk` | 128 | 115 |
-| ![train](train.jpg) | `train` | 128 | 106 |
-| ![nightlight](nightlight.jpg) | `nightlight` (extra view) | 128 | 106 |
-| ![underbed](underbed.jpg) | `underbed` (extra view) | 128 | 97 |
-| ![bars](bars.jpg) | `bars` (extra view) | 128 | 109 |
+| ![overview](overview.jpg) | `overview` | 128 | 81 |
+| ![bed](bed.jpg) | `bed` | 128 | 80 |
+| ![chest](chest.jpg) | `chest` | 128 | 79 |
+| ![bookshelf](bookshelf.jpg) | `bookshelf` | 128 | 82 |
+| ![desk](desk.jpg) | `desk` | 128 | 84 |
+| ![train](train.jpg) | `train` | 128 | 83 |
+| ![nightlight](nightlight.jpg) | `nightlight` (extra view) | 128 | 82 |
+| ![underbed](underbed.jpg) | `underbed` (extra view) | 128 | 83 |
+| ![bars](bars.jpg) | `bars` (extra view) | 128 | 90 |
 
 The three extra views are not `MapDef.cameras`: they frame what the design's light list
 asks for and the six cameras do not reach (the night-light's pool at the socket, the crawl
