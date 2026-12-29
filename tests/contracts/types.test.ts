@@ -9,7 +9,23 @@ import {
   TICK_RATE,
   WeaponIds,
 } from '../../src/sim/types';
-import type { InputCommand, MapDef, SimEvent, WeaponDef, WorldState } from '../../src/sim/types';
+import type {
+  DamageType,
+  EntityKind,
+  EntityState,
+  InputCommand,
+  JumpPadDef,
+  MapDef,
+  MoverDef,
+  MoverState,
+  ScheduleDef,
+  SimEvent,
+  VolumeDef,
+  VolumeKind,
+  VolumeState,
+  WeaponDef,
+  WorldState,
+} from '../../src/sim/types';
 
 describe('constants', () => {
   it('ticks at 60 Hz', () => {
@@ -104,7 +120,129 @@ describe('type shapes compile', () => {
     expect(cmd.buttons & Buttons.Fire).toBeTruthy();
     expect(weapon.slot).toBe(4);
     expect(map.spawns).toHaveLength(1);
+    expect(map.movers).toBeUndefined();
     expect(event.type).toBe('matchPhase');
     expect(state.match.phase).toBe('warmup');
+  });
+
+  it('accepts the M6 additions (P95): movers, schedules, push and slippery volumes', () => {
+    const schedule: ScheduleDef = { period: 8, active: 3, phase: 1 };
+    const burner: VolumeDef = {
+      kind: 'damage',
+      box: { min: { x: 0, y: 36, z: 0 }, max: { x: 8, y: 40, z: 8 } },
+      damagePerSecond: 20,
+      schedule,
+    };
+    const vent: VolumeDef = {
+      kind: 'push',
+      box: { min: { x: 0, y: 0, z: 0 }, max: { x: 4, y: 30, z: 4 } },
+      push: { x: 0, y: 30, z: 0 },
+    };
+    const spill: VolumeDef = {
+      kind: 'slippery',
+      box: { min: { x: 10, y: 0, z: 10 }, max: { x: 20, y: 1, z: 20 } },
+      frictionScale: 0.2,
+    };
+    const tub: VolumeDef = {
+      kind: 'water',
+      box: { min: { x: 0, y: 0, z: 0 }, max: { x: 60, y: 20, z: 30 } },
+      schedule: { period: 60, active: 30 },
+    };
+    const toaster: JumpPadDef = {
+      position: { x: 0, y: 36, z: 0 },
+      size: { x: 4, y: 1, z: 4 },
+      launch: { x: 0, y: 24, z: 0 },
+      schedule: { period: 6, active: 0.25 },
+    };
+    const train: MoverDef = {
+      brush: {
+        shape: 'box',
+        position: { x: 0, y: 1, z: 0 },
+        size: { x: 6, y: 2, z: 4 },
+        material: 'plastic-train',
+      },
+      motion: {
+        kind: 'path',
+        waypoints: [
+          { x: 0, y: 1, z: 0 },
+          { x: 40, y: 1, z: 0 },
+          { x: 40, y: 1, z: 40 },
+          { x: 0, y: 1, z: 40 },
+        ],
+        speed: 6,
+        mode: 'loop',
+      },
+      contactDamage: 20,
+      knockback: 12,
+    };
+    const fan: MoverDef = {
+      brush: {
+        shape: 'box',
+        position: { x: 12, y: 90, z: 0 },
+        size: { x: 24, y: 0.5, z: 6 },
+        material: 'wood-blade',
+      },
+      motion: { kind: 'spin', pivot: { x: 0, y: 90, z: 0 }, axis: { x: 0, y: 1, z: 0 }, rate: 0.8 },
+      phase: 0.25,
+      carry: true,
+    };
+    const map: MapDef = {
+      name: 'm6-shapes',
+      scale: 40,
+      brushes: [],
+      props: [],
+      spawns: [],
+      pickups: [],
+      jumpPads: [toaster],
+      volumes: [burner, vent, spill, tub],
+      movers: [train, fan],
+      lights: [],
+      navLinks: [],
+      cameras: [],
+      ambience: { loops: [], reverb: 'room' },
+    };
+    const mover: MoverState = {
+      id: 7,
+      kind: 'mover',
+      placementIndex: 1,
+      position: { x: 0, y: 90, z: 12 },
+      rotation: { x: 0, y: 0.7071, z: 0, w: 0.7071 },
+      velocity: { x: 0, y: 0, z: 0 },
+      angularVelocity: { x: 0, y: 0.8, z: 0 },
+    };
+    const dormant: VolumeState = {
+      id: 8,
+      kind: 'volume',
+      placementIndex: 0,
+      position: { x: 4, y: 38, z: 4 },
+      volumeKind: 'damage',
+      active: false,
+    };
+    const entities: EntityState[] = [mover, dormant];
+    const kinds: VolumeKind[] = ['kill', 'damage', 'water', 'push', 'slippery'];
+    const entityKinds: EntityKind[] = [
+      'pawn',
+      'projectile',
+      'mine',
+      'pickup',
+      'jumpPad',
+      'volume',
+      'mover',
+    ];
+    const crushed: DamageType = 'mover';
+    const spawned: SimEvent = { type: 'entitySpawned', tick: 0, id: 7, kind: 'mover' };
+
+    expect(map.movers).toHaveLength(2);
+    expect(map.volumes.map((v) => v.kind)).toEqual(['damage', 'push', 'slippery', 'water']);
+    expect(map.jumpPads[0]?.schedule?.period).toBe(6);
+    expect(burner.schedule?.phase).toBe(1);
+    expect(train.motion.kind === 'path' && train.motion.waypoints).toHaveLength(4);
+    expect(fan.motion.kind === 'spin' && fan.motion.rate).toBe(0.8);
+    expect(entities.map((e) => e.kind)).toEqual(['mover', 'volume']);
+    expect(dormant.active).toBe(false);
+    expect(kinds).toHaveLength(5);
+    expect(entityKinds).toContain('mover');
+    expect(crushed).toBe('mover');
+    expect(spawned.type).toBe('entitySpawned');
   });
 });

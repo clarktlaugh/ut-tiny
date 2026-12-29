@@ -18,6 +18,7 @@
  * ambience.update();
  * ```
  */
+import { KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
 import { LAUNDRY_LANDMARKS } from '../maps/laundry-room';
 import type { AmbienceDef, MapDef, Vec3 } from '../sim/types';
 import type { LoopCue, VoiceHandle } from './audioSystem';
@@ -33,6 +34,28 @@ export interface AmbienceSoundDef {
   interval?: readonly [number, number];
   /** Extra gain on top of the sound's own volume. Default 1. */
   volume?: number;
+  /**
+   * The mover the sound rides: a name in `AMBIENCE_MOVERS` or an index into
+   * `MapDef.movers`. A `loop` voice follows it every `update`.
+   */
+  mover?: string | number;
+}
+
+/** Named movers for `AmbienceSoundDef.mover`: `MapDef.movers` indices. */
+export const AMBIENCE_MOVERS: Readonly<Record<string, number>> = {
+  // The Kid's Bedroom train's engine: the first car, which leads the loop.
+  train: 0,
+};
+
+/** Where the movers are right now, by `MapDef.movers` index; undefined for an unknown index. */
+export type MoverPositions = (index: number) => Readonly<Vec3> | undefined;
+
+/** The mover index an ambience entry rides, or undefined. */
+export function moverIndex(def: Readonly<AmbienceSoundDef>): number | undefined {
+  const m = def.mover;
+  if (m === undefined) return undefined;
+  if (typeof m === 'number') return m;
+  return Object.hasOwn(AMBIENCE_MOVERS, m) ? AMBIENCE_MOVERS[m] : undefined;
 }
 
 /** Ambience keys the audio module knows. Unknown keys in a map are skipped. */
@@ -40,9 +63,14 @@ export const AMBIENCE_SOUNDS: Readonly<Record<string, AmbienceSoundDef>> = {
   'dryer-tumble': { sound: 'ambDryerTumble', mode: 'loop' },
   'washer-slosh': { sound: 'ambWasherSlosh', mode: 'loop' },
   'pipe-tick': { sound: 'ambPipeTick', mode: 'interval', interval: [6, 15] },
+  // Kid's Bedroom (P106).
+  'tv-through-wall': { sound: 'ambTvThroughWall', mode: 'loop' },
+  'clock-tick': { sound: 'ambClockTick', mode: 'loop' },
+  'train-clatter': { sound: 'ambTrainClatter', mode: 'loop', mover: 'train' },
 };
 
 const L = LAUNDRY_LANDMARKS;
+const B = KIDS_BEDROOM_LANDMARKS;
 const at = (p: Vec3 | undefined, y: number): Vec3 | undefined =>
   p ? { x: p.x, y, z: p.z } : undefined;
 
@@ -58,6 +86,16 @@ export const AMBIENCE_POSITIONS: Readonly<Record<string, Readonly<Record<string,
     'washer-slosh': at(L.washerRim, (L.washerRim?.y ?? 34) - 6),
     // The drain pipe under the sink.
     'pipe-tick': at(L.sinkBasin, 12),
+  }),
+  'kids-bedroom': definedOnly({
+    // The TV is in the next room: on the front wall beside the door, at the
+    // height of a TV on a stand (0.75 m real), so it comes through the door.
+    'tv-through-wall': B.doorFloor && { x: B.doorFloor.x, y: 30, z: 59 },
+    // A wind-up alarm clock on the headboard.
+    'clock-tick': at(B.bedHead, (B.bedHead?.y ?? 22) + 6),
+    // Where the clatter starts, until the first frame moves it onto the engine
+    // (`mover: 'train'`): the rug, at the cars' height.
+    'train-clatter': at(B.rug, B.trainRoof?.y ?? 1.8),
   }),
 };
 
@@ -122,6 +160,7 @@ export class Ambience {
   private wanted = false;
   private loopsStarted = false;
   private readonly handles: VoiceHandle[] = [];
+  private readonly riders: { handle: VoiceHandle; mover: number }[] = [];
   private readonly intervals: IntervalState[] = [];
 
   constructor(
@@ -166,11 +205,21 @@ export class Ambience {
     this.audio.setReverb('none');
   }
 
-  /** Call every frame: starts the loops once the context runs and fires due ticks. */
-  update(): void {
+  /**
+   * Call every frame: starts the loops once the context runs, moves loops that
+   * ride a mover to it (`movers` reads the world; the audio code does not) and
+   * fires due ticks.
+   */
+  update(movers?: MoverPositions): void {
     if (!this.wanted || !this.audio.running) return;
     const now = this.audio.backend.now();
-    if (!this.loopsStarted) this.startLoops(now);
+    if (!this.loopsStarted) this.startLoops(now, movers);
+    if (movers) {
+      for (const r of this.riders) {
+        const p = movers(r.mover);
+        if (p) r.handle.setPosition(p);
+      }
+    }
     for (const it of this.intervals) {
       if (now < it.nextAt) continue;
       const { layer } = it;
@@ -190,26 +239,32 @@ export class Ambience {
     this.stop();
   }
 
-  private startLoops(now: number): void {
+  private startLoops(now: number, movers?: MoverPositions): void {
     this.loopsStarted = true;
     for (const layer of this.layers) {
       if (layer.def.mode === 'interval') {
         this.intervals.push({ layer, nextAt: now + this.spacing(layer.def) });
         continue;
       }
+      const mover = moverIndex(layer.def);
+      const start = mover === undefined ? undefined : movers?.(mover);
+      const position = start ?? layer.position;
       const handle = this.audio.startLoop({
         sound: layer.def.sound,
         bus: 'music',
-        ...(layer.position ? { position: { ...layer.position } } : {}),
+        ...(position ? { position: { ...position } } : {}),
         volume: layer.def.volume ?? 1,
       });
-      if (handle) this.handles.push(handle);
+      if (!handle) continue;
+      this.handles.push(handle);
+      if (mover !== undefined && position) this.riders.push({ handle, mover });
     }
   }
 
   private stopLoops(): void {
     for (const h of this.handles) h.stop();
     this.handles.length = 0;
+    this.riders.length = 0;
     this.intervals.length = 0;
     this.loopsStarted = false;
   }

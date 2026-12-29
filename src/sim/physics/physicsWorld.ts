@@ -5,7 +5,11 @@
  * - static colliders built from `MapDef` brushes (and props, when geometry is supplied),
  * - one kinematic capsule per actor (pawns, and anything else that should be hit by
  *   traces or trip sensors),
- * - sensor boxes for volumes, jump pads, and anything else added with `addSensor`.
+ * - sensor boxes for volumes, jump pads, and anything else added with `addSensor`,
+ * - one kinematic body per `MapDef.movers` entry (P97), carrying the mover's
+ *   brush collider. The world places it every tick with `setMoverPose`; it is
+ *   in the `World` group (traces, sweeps and the ground probe hit it where it
+ *   is now) and also in `Movers`, so a query can ask for movers alone.
  *
  * Rapier does not integrate anything here: gravity is zero, there are no dynamic
  * bodies, and movement code sets actor positions directly. `step()` exists to
@@ -37,7 +41,7 @@
  * Steps and changes stay fatal as before.
  */
 import type RAPIER_NS from '@dimforge/rapier3d-compat';
-import type { Box3, Brush, EntityId, MapDef, PropRef, Quat, Vec3 } from '../types';
+import type { Box3, Brush, EntityId, MapDef, MoverDef, PropRef, Quat, Vec3 } from '../types';
 import { initPhysics, type Rapier } from './rapier';
 import {
   brushIsValid,
@@ -61,12 +65,14 @@ type RShape = RAPIER_NS.Shape;
 
 /** Bit mask selecting which collider categories a query can hit. */
 export const HitMask = {
-  /** Static map geometry: brushes and props. */
+  /** Map geometry: brushes, props and movers. */
   World: 1 << 0,
   /** Actor capsules. */
   Actors: 1 << 1,
   /** Sensor volumes. Excluded by default. */
   Sensors: 1 << 2,
+  /** Moving brushes only (P97). Movers are in `World` too, so `HIT_SOLID` hits them. */
+  Movers: 1 << 3,
 } as const;
 
 /** Default query mask: map geometry and actors, not sensors. */
@@ -85,6 +91,8 @@ export type SensorTag =
 export type ColliderTag =
   | { kind: 'brush'; index: number }
   | { kind: 'prop'; index: number }
+  /** `index` into `MapDef.movers` (P97). */
+  | { kind: 'mover'; index: number }
   | { kind: 'actor'; entity: EntityId }
   | { kind: 'sensor'; sensor: SensorId; tag: SensorTag };
 
@@ -133,6 +141,17 @@ export interface ShapeHit {
   collider: ColliderTag;
 }
 
+/** One collider near a shape, from `contacts()`. */
+export interface Contact {
+  collider: ColliderTag;
+  /** Signed distance between the shape and the collider; negative when they overlap. */
+  distance: number;
+  /** Unit normal pointing out of the collider, toward the shape. */
+  normal: Vec3;
+  /** Closest point on the collider, world space. */
+  point: Vec3;
+}
+
 /** A transition reported by `step()`. */
 export interface SensorEvent {
   type: 'enter' | 'exit';
@@ -156,6 +175,7 @@ export interface LoadMapOptions {
 const GROUP_WORLD = HitMask.World;
 const GROUP_ACTOR = HitMask.Actors;
 const GROUP_SENSOR = HitMask.Sensors;
+const GROUP_MOVER = HitMask.Movers;
 
 /** Rapier interaction groups: memberships in the high 16 bits, filter in the low 16. */
 function groups(memberships: number, filter: number): number {
@@ -193,6 +213,15 @@ interface SensorRecord {
   tag: SensorTag;
   /** Builds the sensor's collider again for a rebuild. */
   make: () => RColliderDesc;
+}
+
+interface MoverRecord {
+  body: RRigidBody;
+  collider: RCollider;
+  brush: Brush;
+  /** Last pose set from JS, kept so a rebuild can restore the body. */
+  position: Vec3;
+  rotation: Quat;
 }
 
 interface StaticRecord {
@@ -274,6 +303,7 @@ export class PhysicsWorld {
   private readonly statics: StaticRecord[] = [];
   private readonly actors = new Map<EntityId, ActorRecord>();
   private readonly sensors = new Map<SensorId, SensorRecord>();
+  private readonly movers = new Map<number, MoverRecord>();
   private nextSensorId: SensorId = 1;
   /** Exits owed for actors or sensors removed since the last step. */
   private pendingExits: SensorEvent[] = [];
@@ -336,8 +366,9 @@ export class PhysicsWorld {
   // -- Map loading ----------------------------------------------------------
 
   /**
-   * Add the map's brushes and props as static colliders, and its volumes and
-   * jump pads as sensors. Call once per world; queries see the result after `step()`.
+   * Add the map's brushes and props as static colliders, its volumes and
+   * jump pads as sensors, and its movers as kinematic bodies at their brush
+   * pose. Call once per world; queries see the result after `step()`.
    */
   loadMap(map: MapDef, options: LoadMapOptions = {}): void {
     map.brushes.forEach((brush, index) => this.addBrush(brush, index));
@@ -360,6 +391,7 @@ export class PhysicsWorld {
       };
       this.addSensor(box, { kind: 'jumpPad', placementIndex });
     });
+    (map.movers ?? []).forEach((mover, index) => this.addMover(mover, index));
   }
 
   /** Add one brush as a static collider. `index` is its position in `MapDef.brushes`. */
@@ -379,6 +411,14 @@ export class PhysicsWorld {
   }
 
   private brushDesc(brush: Brush, index: number): RColliderDesc {
+    return this.brushShapeDesc(brush, index)
+      .setTranslation(brush.position.x, brush.position.y, brush.position.z)
+      .setRotation(yawQuat(brush.yaw ?? 0))
+      .setCollisionGroups(groups(GROUP_WORLD, 0xffff));
+  }
+
+  /** A brush's collider shape in brush-local space (centred, before yaw). */
+  private brushShapeDesc(brush: Brush, index: number): RColliderDesc {
     const R = this.rapier;
     const { size } = brush;
     let desc: RColliderDesc | null;
@@ -394,10 +434,7 @@ export class PhysicsWorld {
         break;
     }
     if (!desc) throw new Error(`Brush ${index} (${brush.shape}) produced no collider`);
-    return desc
-      .setTranslation(brush.position.x, brush.position.y, brush.position.z)
-      .setRotation(yawQuat(brush.yaw ?? 0))
-      .setCollisionGroups(groups(GROUP_WORLD, 0xffff));
+    return desc;
   }
 
   private propDesc(prop: PropRef, geometry: PropGeometry, index: number): RColliderDesc {
@@ -437,6 +474,70 @@ export class PhysicsWorld {
     const rec: StaticRecord = { collider, tag, make };
     this.statics.push(rec);
     this.track(collider, tag);
+  }
+
+  // -- Movers ---------------------------------------------------------------
+
+  /**
+   * Add a mover's brush as a kinematic body at the brush pose (`index` is its
+   * place in `MapDef.movers`). `setMoverPose` moves it; queries see it after `step()`.
+   */
+  addMover(mover: MoverDef, index: number): void {
+    if (this.movers.has(index)) throw new Error(`Mover ${index} already exists`);
+    if (!brushIsValid(mover.brush)) {
+      throw new Error(`Mover ${index} (${mover.brush.shape}) has non-positive size`);
+    }
+    const rec = {
+      brush: mover.brush,
+      position: v3(mover.brush.position),
+      rotation: yawQuat(mover.brush.yaw ?? 0),
+    };
+    const made = this.guard(() => this.createMoverBody(rec, index));
+    this.movers.set(index, { ...rec, ...made });
+    this.track(made.collider, { kind: 'mover', index });
+  }
+
+  private createMoverBody(
+    rec: { brush: Brush; position: Vec3; rotation: Quat },
+    index: number,
+  ): { body: RRigidBody; collider: RCollider } {
+    const R = this.rapier;
+    const body = this.rawWorld.createRigidBody(
+      R.RigidBodyDesc.kinematicPositionBased()
+        .setTranslation(rec.position.x, rec.position.y, rec.position.z)
+        .setRotation(rec.rotation),
+    );
+    const collider = this.rawWorld.createCollider(
+      this.brushShapeDesc(rec.brush, index).setCollisionGroups(
+        groups(GROUP_WORLD | GROUP_MOVER, 0xffff),
+      ),
+      body,
+    );
+    return { body, collider };
+  }
+
+  /** Place a mover's body. Queries and sensors see it after `step()`. */
+  setMoverPose(index: number, position: Vec3, rotation: Quat): void {
+    const rec = this.movers.get(index);
+    if (!rec) throw new Error(`Unknown mover ${index}`);
+    rec.position = v3(position);
+    rec.rotation = { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w };
+    // A rebuild places the body at the recorded pose, so no retry.
+    this.guard(() => {
+      rec.body.setTranslation(rec.position, false);
+      rec.body.setRotation(rec.rotation, false);
+    }, false);
+  }
+
+  /** Last pose set for a mover, or undefined. */
+  moverPose(index: number): { position: Vec3; rotation: Quat } | undefined {
+    const rec = this.movers.get(index);
+    return rec ? { position: v3(rec.position), rotation: { ...rec.rotation } } : undefined;
+  }
+
+  /** Number of movers loaded. */
+  get moverCount(): number {
+    return this.movers.size;
   }
 
   // -- Sensors --------------------------------------------------------------
@@ -619,6 +720,24 @@ export class PhysicsWorld {
     );
   }
 
+  /**
+   * Colliders within `margin` of `shape` at `position` (overlapping ones
+   * included, with a negative distance), in a stable order (by kind, then
+   * id). Used to push pawns out of movers and to tell when a contact ends.
+   */
+  contacts(
+    shape: QueryShape,
+    position: Vec3,
+    options: QueryOptions & { rotation?: Quat; margin?: number } = {},
+  ): Contact[] {
+    return this.query(
+      (by) => this.contactsOnce(shape, offset(position, by), options),
+      [],
+      () =>
+        `k|${shapeKey(shape)}|${vecKey(position)}|${options.margin ?? 0}|${optionsKey(options)}`,
+    );
+  }
+
   /** Every collider overlapping `shape` at `position`, in a stable order (by kind, then id). */
   overlap(
     shape: QueryShape,
@@ -740,6 +859,39 @@ export class PhysicsWorld {
     return found.sort(compareTags);
   }
 
+  private contactsOnce(
+    shape: QueryShape,
+    position: Vec3,
+    options: QueryOptions & { rotation?: Quat; margin?: number },
+  ): Contact[] {
+    const margin = Math.max(0, options.margin ?? 0);
+    const rotation = options.rotation ?? IDENTITY;
+    const rshape = this.makeShape(shape);
+    const found: Contact[] = [];
+    this.rawWorld.intersectionsWithShape(
+      position,
+      rotation,
+      this.makeShape(inflate(shape, margin)),
+      (collider) => {
+        const tag = this.tags.get(collider.handle);
+        const contact = tag && collider.contactShape(rshape, position, rotation, margin);
+        if (!tag || !contact || contact.distance > margin) return true;
+        found.push({
+          collider: tag,
+          distance: contact.distance,
+          normal: v3(contact.normal1),
+          point: v3(contact.point1),
+        });
+        return true;
+      },
+      undefined,
+      this.queryGroups(options),
+      undefined,
+      this.ignoredBody(options),
+    );
+    return found.sort((a, b) => compareTags(a.collider, b.collider));
+  }
+
   /** Tag for a raw Rapier collider, or undefined (e.g. for results of raw-world queries). */
   colliderTag(collider: RCollider): ColliderTag | undefined {
     return this.tags.get(collider.handle);
@@ -755,6 +907,7 @@ export class PhysicsWorld {
     this.disposed = true;
     this.tags.clear();
     this.statics.length = 0;
+    this.movers.clear();
     this.actors.clear();
     this.sensors.clear();
     try {
@@ -845,7 +998,8 @@ export class PhysicsWorld {
 
   /**
    * Replace the Rapier world with a fresh one holding the same colliders:
-   * statics in insertion order, then sensors and actors by ascending id.
+   * statics in insertion order, then movers by index at their last pose,
+   * then sensors and actors by ascending id.
    * Actors keep their last JS-set position and their collider's current
    * capsule (the mover swaps it when crouching). The old world is freed if
    * Rapier still allows it; otherwise it is left to leak.
@@ -859,6 +1013,13 @@ export class PhysicsWorld {
     for (const rec of this.statics) {
       rec.collider = world.createCollider(rec.make());
       this.track(rec.collider, rec.tag);
+    }
+    for (const index of [...this.movers.keys()].sort((a, b) => a - b)) {
+      const rec = this.movers.get(index) as MoverRecord;
+      const made = this.createMoverBody(rec, index);
+      rec.body = made.body;
+      rec.collider = made.collider;
+      this.track(rec.collider, { kind: 'mover', index });
     }
     for (const id of [...this.sensors.keys()].sort((a, b) => a - b)) {
       const rec = this.sensors.get(id) as SensorRecord;
@@ -1012,12 +1173,34 @@ function currentCapsule(rec: ActorRecord): CapsuleDims {
   return rec.capsule;
 }
 
-const KIND_ORDER: Record<ColliderTag['kind'], number> = { brush: 0, prop: 1, actor: 2, sensor: 3 };
+const KIND_ORDER: Record<ColliderTag['kind'], number> = {
+  brush: 0,
+  prop: 1,
+  mover: 2,
+  actor: 3,
+  sensor: 4,
+};
+
+/** `shape` grown by `margin` on every side. */
+function inflate(shape: QueryShape, margin: number): QueryShape {
+  if (!(margin > 0)) return shape;
+  switch (shape.type) {
+    case 'sphere':
+      return { type: 'sphere', radius: shape.radius + margin };
+    case 'capsule':
+      return { type: 'capsule', radius: shape.radius + margin, halfHeight: shape.halfHeight };
+    case 'box': {
+      const h = shape.halfExtents;
+      return { type: 'box', halfExtents: { x: h.x + margin, y: h.y + margin, z: h.z + margin } };
+    }
+  }
+}
 
 function tagKey(tag: ColliderTag): number {
   switch (tag.kind) {
     case 'brush':
     case 'prop':
+    case 'mover':
       return tag.index;
     case 'actor':
       return tag.entity;

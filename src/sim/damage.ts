@@ -3,7 +3,7 @@
  *
  * `applyDamage(target, info, ctx)` is the one entry point every damage source
  * goes through: weapons, splash, fall damage, damage and kill volumes,
- * telefrags and suicides. Order of operations:
+ * telefrags, suicides and movers (P97, `moverContactInfo`). Order of operations:
  *
  *   dead or spawn-protected target → ignored
  *   → UDamage on the instigator doubles it
@@ -252,3 +252,23 @@ export function killVolumeInfo(message?: string): DamageInfo {
   if (message !== undefined) info.message = message;
   return info;
 }
+
+/**
+ * Struck by a moving brush (P97): `contactDamage` with the mover's knockback
+ * as momentum. Environmental: no instigator, no weapon.
+ */
+export function moverContactInfo(amount: number, momentum: Readonly<Vec3>): DamageInfo {
+  return {
+    amount,
+    damageType: 'mover',
+    instigator: NO_ENTITY,
+    weapon: null,
+    momentum: { x: momentum.x, y: momentum.y, z: momentum.z },
+  };
+}
+
+/**
+ * Crushed between a mover and the world (P97): enough damage to kill from
+ * full health and a full shield. Spawn protection still applies.
+ */
+export const MOVER_CRUSH_DAMAGE = 1000;

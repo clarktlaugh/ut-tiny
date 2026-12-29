@@ -14,6 +14,8 @@ import {
 } from 'three';
 import { parseDecalIndex, type ResolvedDecal } from '../art/decals';
 import { MATERIAL_FAMILIES } from '../art/manifest';
+import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
+import { KITCHEN } from '../../maps/kitchen';
 import { placeholderColor } from '../scene/materials';
 import { ArtMaterialLibrary, materialKey, parseMaterialKey } from './artMaterialLibrary';
 import {
@@ -111,12 +113,25 @@ describe('material definitions', () => {
   });
 
   it('has a physics row for every family in the contract, and a shared set for all but decal', () => {
+    // M6 families (P95) whose CC0 set has not landed yet: each map's textures packet
+    // (P101, P109, P118, P126, P134, P142, P150) adds the set and removes the family here.
+    const awaitingSet = new Set(['leather', 'felt', 'mirror']);
     for (const family of MATERIAL_FAMILIES) {
       expect(FAMILY_PHYSICS[family], family).toBeDefined();
       if (family === 'decal') {
         // P81: a decal's texture is its own file in the map's decal index, not a shared set.
         expect(INDEX.families[family]).toBeUndefined();
         expect(INDEX.detail[family]).toBeUndefined();
+        continue;
+      }
+      if (awaitingSet.has(family)) {
+        // Until its set lands the family resolves to the procedural fallback. Once the
+        // set is in the index this fails, so the list above shrinks with each packet.
+        expect(
+          INDEX.families[family],
+          `${family} set landed: drop it from awaitingSet`,
+        ).toBeUndefined();
+        expect(resolveMaterialDef(`${family}-test`, { index: INDEX }).set).toBeNull();
         continue;
       }
       expect(INDEX.families[family], `${family} set`).toBeDefined();
@@ -233,6 +248,143 @@ describe('material definitions', () => {
     expect(resolveMaterialDef('water-tub').opacity).toBeLessThan(1);
     expect(resolveMaterialDef('glass-bulb').opacity).toBe(1);
     expect(resolveMaterialDef('wood-shelf').opacity).toBe(1);
+  });
+});
+
+describe("Kid's Bedroom materials (P101)", () => {
+  const ids = [...new Set(KIDS_BEDROOM.brushes.map((b) => b.material).filter(Boolean))] as string[];
+
+  it('resolves every id the map names to a shared set and a detail pair', () => {
+    expect(ids.length).toBeGreaterThan(30);
+    for (const id of ids) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).not.toBeNull();
+      expect(INDEX.sets[def.set as string], id).toBeDefined();
+      expect(def.detailSet, id).not.toBeNull();
+      expect(def.tiling, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('draws the new families from their own scans', () => {
+    expect(resolveMaterialDef('carpet-floor', { index: INDEX }).set).toBe('carpet-012');
+    expect(resolveMaterialDef('foam-block', { index: INDEX }).set).toBe('styrofoam-004');
+    expect(resolveMaterialDef('laminate-desk', { index: INDEX }).set).toBe('wood-floor-064');
+    expect(resolveMaterialDef('emissive-screen', { index: INDEX }).set).toBe('emissive-panel');
+  });
+
+  it('recolors a dark scan with a gain that keeps the albedo under the clamp', () => {
+    for (const id of ['carpet-floor', 'carpet-rug', 'laminate-desk', 'laminate-shelf']) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.tintMode, id).toBe('recolor');
+      expect(def.tintGain, id).toBeGreaterThan(1);
+    }
+  });
+});
+
+describe("Kid's Bedroom detail at 0.5 m (P163)", () => {
+  const bedroomManifest = JSON.parse(
+    readFileSync(`${ROOT}public/maps/bedroom/art.json`, 'utf8'),
+  ) as {
+    materials: Record<
+      string,
+      { set: string; tiling: number; detail?: { set: string; tiling: number } }
+    >;
+  };
+  const laundryManifest = JSON.parse(
+    readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8'),
+  ) as typeof bedroomManifest;
+  // UV0 of every exported prop is one unit per real meter (40 game m), so a detail
+  // repeat is `detailTiling × 40 / tiling` game meters and its 512 texels cover that.
+  const repeatGameMeters = (id: string): number => {
+    const def = resolveMaterialDef(id, { index: INDEX });
+    return (def.detailTiling * 40) / def.tiling;
+  };
+
+  it('gives the bedroom pine, laminate and bedding a detail pair packed for 0.5 m', () => {
+    for (const id of ['wood-headboard', 'wood-chest', 'wood-block', 'wood-bedframe']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/pine');
+    }
+    for (const id of ['laminate-shelf', 'laminate-desk']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/melamine');
+    }
+    expect(INDEX.detail.pine).toBeDefined();
+    expect(INDEX.detail.melamine).toBeDefined();
+    // A visible feature per 2 mm real (0.08 game m): pine grain and the print sit 1 to 10
+    // texels apart, the weave has 32 cells a repeat (1.6 mm at the bedding's 0.6).
+    for (const id of ['wood-headboard', 'laminate-shelf']) {
+      expect((repeatGameMeters(id) / 512) * 10, id).toBeLessThan(0.08);
+    }
+    for (const id of ['fabric-duvet', 'fabric-pillow']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/fabric');
+      expect(repeatGameMeters(id) / 32, id).toBeLessThan(0.08);
+    }
+  });
+
+  it('leaves the laundry and kitchen wood on the family pair', () => {
+    for (const id of ['wood-door', 'wood-trim', 'wood-table', 'wood-shelf', 'wood-cabinet']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).detailSet, id).toBe('detail/wood');
+    }
+    expect(resolveMaterialDef('fabric-sheet', { index: INDEX }).detailTiling).toBe(
+      FAMILY_PHYSICS.fabric!.detailTiling,
+    );
+  });
+
+  it('keeps the carpet pile under the clamp with a mean albedo of a light carpet', () => {
+    // Carpet012 after the pack's contrast compression (`albedoContrast` 0.6): mean 0.050,
+    // p99 0.125 linear luminance (measured from the 1k source).
+    const def = resolveMaterialDef('carpet-floor', { index: INDEX });
+    const lin = [16, 8, 0].map((sh) => {
+      const c = ((def.tint >> sh) & 0xff) / 255;
+      return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+    });
+    expect(0.125 * def.tintGain * Math.max(...lin)).toBeLessThan(1);
+    const luma = 0.2126 * lin[0]! + 0.7152 * lin[1]! + 0.0722 * lin[2]!;
+    expect(0.05 * def.tintGain * luma).toBeGreaterThan(0.12);
+  });
+
+  it.each([
+    ['bedroom', bedroomManifest],
+    ['laundry', laundryManifest],
+  ] as const)('%s manifest refs are what the packer derives from the rows', (_map, manifest) => {
+    for (const [id, ref] of Object.entries(manifest.materials)) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(ref.set, id).toBe(def.set);
+      expect(ref.detail?.set, id).toBe(def.detailSet ?? undefined);
+      expect(ref.detail?.tiling, id).toBeCloseTo(def.detailTiling, 4);
+    }
+  });
+});
+
+describe('Kitchen materials (P109)', () => {
+  const ids = [...new Set(KITCHEN.brushes.map((b) => b.material).filter(Boolean))] as string[];
+
+  it('resolves every id the map names to a shared set and a detail pair', () => {
+    expect(ids.length).toBeGreaterThan(30);
+    for (const id of ids) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).not.toBeNull();
+      expect(INDEX.sets[def.set as string], id).toBeDefined();
+      expect(def.detailSet, id).not.toBeNull();
+      expect(def.tiling, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('draws stone and food from their own scans', () => {
+    expect(resolveMaterialDef('stone-counter', { index: INDEX }).set).toBe('granite-002-a');
+    expect(resolveMaterialDef('stone-sill', { index: INDEX }).set).toBe('granite-002-a');
+    for (const id of ['food-orange', 'food-kibble', 'food-egg', 'food-juice']) {
+      expect(resolveMaterialDef(id, { index: INDEX }).set, id).toBe('pizza-002');
+    }
+  });
+
+  it('recolors the food scan with a gain that keeps the albedo under the clamp', () => {
+    for (const id of ['food-orange', 'food-kibble', 'food-egg', 'food-juice']) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.tintMode, id).toBe('recolor');
+      expect(def.tintGain, id).toBeGreaterThan(1);
+      // Mean luminance 0.29 times the gain stays well under 1.
+      expect(0.29 * def.tintGain, id).toBeLessThan(0.8);
+    }
   });
 });
 

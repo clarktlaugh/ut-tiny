@@ -29,12 +29,74 @@ export interface DemoEntry {
   readonly whatToCheck: string;
   /** Three to five items for the demo's What-to-check card. */
   readonly checklist: readonly string[];
+  /**
+   * Key of the registered map (`src/maps/index.ts`) the demo plays on and dresses with
+   * that map's art bundle, if it has one (P96). The preview smoke derives its art pages,
+   * timeouts and manifest checks from it. Leave it out for benches and for demos that
+   * draw a map without its art (the stopgap `playable`, the sketch `scene`).
+   */
+  readonly map?: string;
 }
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'bedroom-art-tour',
+    title: "Kid's Bedroom art tour",
+    map: 'kids-bedroom',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P107',
+    updated: '2026-12-28',
+    whatToCheck:
+      "The realistic Kid's Bedroom on a guided tour: six cameras and seven close-ups, materials at 0.5 m in Macro mode, the window, night-light and drum fixture, the train, the ambience and the frame rate on the phone.",
+    checklist: [
+      'Next and Back through the thirteen stops: the room reads as a real kid’s bedroom seen by someone 4.5 cm tall; carpet, pine, laminate, duvet cotton, foam, plastic and the paper drum all look like their materials from 5 m.',
+      'Macro (M) at any stop locks the camera 0.5 m from the surface under the crosshair: carpet pile, wood grain, the sheet’s weave, the laptop screen’s grain still show; no blurry texels. Detail off in Options shows the macro texture alone.',
+      'Lighting: the window with its tilted blinds casting bar shadows on the carpet, the night-light’s warm pool at the socket, the paper drum overhead, the laptop screen’s glow, the dusk fill. Grey box in Options reloads the brushes for comparison.',
+      'Frame rate with the Perf overlay: low on the phone stays playable while the train runs; high on desktop keeps bloom and AO without stutter. Switch presets live in Options.',
+      'Ambience: a TV through the wall from the door side, the clock on the shelf, the train’s clatter round the loop; Free walk (G) roams from the current camera with the full movement set.',
+    ],
+  },
+  {
+    slug: 'kitchen-layout',
+    title: 'Kitchen layout',
+    map: 'kitchen',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P108',
+    updated: '2026-12-25',
+    whatToCheck:
+      'The grey-box Kitchen: the room read at 4.5 cm tall, every route from the Go-to sheet, the timed toaster and burners, the steam lift, the pads and hazards, and bots roaming the layout.',
+    checklist: [
+      'Scale: the room reads as a kitchen seen by someone 4.5 cm tall: the counter run with the sink, the drying rack, the knife across the basin, the stove with the pot, the fridge with its door ajar, the table and chairs.',
+      'Routes from the Go-to sheet (G) by touch: the dish towel and the broom up to the counter, the flour and the sponge pads, the rack to the window sill, the knife bridge, the lid into the pot and the steam out of it, the toaster onto the hood, the double jump to the Redeemer, the magnets down, the egg tray into the fridge, the fallen chair to the table.',
+      'Timing: the toaster pops every 6 s (watch the slice) and only then throws you; the two back burners take turns burning (20/s); the disposal hole in the sink kills; the juice spill slides; a plain drop off the counter is lethal, every ledge has a safe way down.',
+      'Bots (B): one to three bots roam, take pickups on every level, use the pads, the ramps, the stairs and the drops, and fight; markers by kind show the pads, volumes and links.',
+      'Frame rate on the phone with the Perf overlay; Tuning (T) changes the movement numbers and Copy feedback includes them.',
+    ],
+  },
+  {
+    slug: 'bedroom-layout',
+    title: "Kid's Bedroom layout",
+    map: 'kids-bedroom',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P100',
+    updated: '2026-12-24',
+    whatToCheck:
+      "The grey-box Kid's Bedroom: the room read at 4.5 cm tall, every route from the Go-to sheet, the train mover, the pads and hazards, and bots roaming the layout.",
+    checklist: [
+      'Scale: the room reads as a kid’s bedroom seen by someone 4.5 cm tall: the bed plateau, the toy chest with the blocks spilled into a stair, the bookshelf, the desk with the laptop and lamp, the train on its loop.',
+      'Routes from the Go-to sheet (G) by touch: the duvet corner and the whoopee cushion up to the bed, the block stairs to the chest rim and a double jump onto the bed, the foam pad to the desk, the laptop screen to the shelves, the lamp arm and a double jump to the Redeemer, the chair down.',
+      'The train: it carries you when you double-jump onto a car, and knocks you flying (15 damage) when it hits you; the pads launch with no fall damage; the register slots kill, the laptop exhaust burns.',
+      'Bots (B): one to three bots roam, take pickups on every level, use the pads, stairs and drops, and fight; markers by kind show the pads, volumes, links and the train’s path.',
+      'Frame rate on the phone with the Perf overlay; Tuning (T) changes the movement numbers and Copy feedback includes them.',
+    ],
+  },
+  {
     slug: 'laundry-art-tour',
     title: 'Laundry art tour',
+    map: 'laundry-room',
     milestone: 'M5',
     status: 'signoff',
     packet: 'P76',
@@ -69,6 +131,7 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'arsenal-sandbox',
     title: 'Arsenal sandbox',
+    map: 'laundry-room',
     milestone: 'M4',
     status: 'signoff',
     packet: 'P49',
@@ -86,6 +149,7 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'bot-deathmatch',
     title: 'Bot deathmatch',
+    map: 'laundry-room',
     milestone: 'M3',
     status: 'signoff',
     packet: 'P33',
@@ -103,6 +167,7 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'combat-sandbox',
     title: 'Combat sandbox',
+    map: 'laundry-room',
     milestone: 'M2',
     status: 'signoff',
     packet: 'P32',
@@ -120,18 +185,19 @@ export const DEMOS: readonly DemoEntry[] = [
   {
     slug: 'laundry-walkabout',
     title: 'Laundry walkabout',
+    map: 'laundry-room',
     milestone: 'M1',
     status: 'signoff',
-    packet: 'P31',
-    updated: '2026-10-20',
+    packet: 'P99',
+    updated: '2026-12-24',
     whatToCheck:
-      'The full movement set in the grey-box laundry room: feel, dodge and double jump, every jump pad route, room scale.',
+      'The full movement set in the grey-box laundry room: feel, dodge and double jump, every jump pad route, room scale, and bots to play the layout with.',
     checklist: [
       'Movement feel: run, jump, crouch and air control; the room reads as a giant laundry room.',
       'Dodge (double-tap a direction, or flick the stick) and double jump (jump again near the top of a jump).',
       'Each jump pad route from the Go-to panel: clothespins to the machine tops, the sink pad, the washer cap to the towel, the dryer corner cap and wall dodge to the shelf.',
       'Hazards and respawn: the iron burns, the sump kills, a drop from a machine top is lethal with the §4 numbers.',
-      'Tuning: change the movement numbers in the Tuning panel; Copy feedback includes them.',
+      'Tuning and Bots: change the movement numbers in Tuning; in Bots drop one to three bots in and watch them run the routes, and show the markers by kind. Copy feedback includes both.',
     ],
   },
   {

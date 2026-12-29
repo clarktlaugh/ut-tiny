@@ -1,11 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
   Box3,
+  BoxGeometry,
   BufferGeometry,
   DirectionalLight,
+  Group,
   Mesh,
   MeshStandardMaterial,
   PerspectiveCamera,
+  PointLight,
+  Quaternion,
   Vector3,
   type Object3D,
 } from 'three';
@@ -40,9 +44,15 @@ import {
 } from './entityViews';
 import { pickupMotion, PICKUP_HOVER, WorldModelLibrary } from '../viewmodel/worldModels';
 import { LAUNDRY_SKETCH } from './fixtures/laundrySketch';
+import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
+import { LAUNDRY_ROOM } from '../../maps/laundry-room';
+import { SUN_UNIFORMS, apertureAt } from '../art/sunAperture';
+import { DEFAULT_SUN_LUX, SUN_DRIFT_PERIOD, findSunWindow, sunFootprint } from '../art/sunlight';
+import { luminance } from '../art/lightmapped';
 import { MapView, mapBounds, DEFAULT_LIGHTS } from './mapView';
 import { MaterialLibrary, kelvinToRgb, placeholderColor, PLACEHOLDER_COLORS } from './materials';
 import { SceneView } from './sceneView';
+import { fakeArtSource, fakeManifest } from '../art/fakeArtSource';
 
 const EMPTY_MAP: MapDef = {
   name: 'empty',
@@ -204,6 +214,53 @@ describe('materials', () => {
 });
 
 describe('MapView', () => {
+  it('dims scheduled volume and pad markers while inactive and draws push arrows (P98)', () => {
+    const box = { min: { x: 0, y: 0, z: 0 }, max: { x: 2, y: 2, z: 2 } };
+    const schedule = { period: 2, active: 1 };
+    const view = new MapView({
+      ...EMPTY_MAP,
+      volumes: [
+        { kind: 'damage', box, damagePerSecond: 5, schedule },
+        { kind: 'push', box, push: { x: 0, y: 30, z: 0 } },
+        { kind: 'slippery', box, frictionScale: 0.3 },
+      ],
+      jumpPads: [
+        {
+          position: { x: 5, y: 0, z: 0 },
+          size: { x: 1, y: 1, z: 1 },
+          launch: { x: 0, y: 9, z: 0 },
+          schedule,
+        },
+        {
+          position: { x: 8, y: 0, z: 0 },
+          size: { x: 1, y: 1, z: 1 },
+          launch: { x: 0, y: 9, z: 0 },
+        },
+      ],
+    });
+    const names = view.markers.children.map((c) => c.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['volume:1:push', 'volume:1:push:direction', 'volume:2:slippery']),
+    );
+    const base = { position: { x: 0, y: 0, z: 0 } };
+    const states = (active: boolean): EntityState[] => [
+      { ...base, id: 1, kind: 'volume', placementIndex: 0, volumeKind: 'damage', active },
+      { ...base, id: 2, kind: 'volume', placementIndex: 1, volumeKind: 'push', active },
+      { ...base, id: 3, kind: 'jumpPad', placementIndex: 0, active },
+      { ...base, id: 4, kind: 'jumpPad', placementIndex: 1, active },
+    ];
+    view.syncMarkerStates(states(false));
+    expect(view.markerDimmed('volume', 0)).toBe(true);
+    expect(view.markerDimmed('jumpPad', 0)).toBe(true);
+    // Unscheduled markers keep their look (the shared pad material is untouched).
+    expect(view.markerDimmed('volume', 1)).toBe(false);
+    expect(view.markerDimmed('jumpPad', 1)).toBe(false);
+    view.syncMarkerStates(states(true));
+    expect(view.markerDimmed('volume', 0)).toBe(false);
+    expect(view.markerDimmed('jumpPad', 0)).toBe(false);
+    view.dispose();
+  });
+
   it('builds one mesh per brush, placed where the brush says', () => {
     const view = new MapView(LAUNDRY_SKETCH);
     expect(view.stats.brushes).toBe(LAUNDRY_SKETCH.brushes.length);
@@ -402,6 +459,13 @@ describe('SceneView', () => {
     expect(view.entityCount).toBe(3);
     expect(view.objectFor(9)!.visible).toBe(false);
     expect(view.objectFor(1)!.parent).toBe(view.scene);
+    // Pickups hover: GTAO's normal pass leaves them out (P106); pawns stay in.
+    view.objectFor(9)!.traverse((o) => {
+      if ((o as Mesh).isMesh) expect(o.userData.noAO).toBe(true);
+    });
+    view.objectFor(1)!.traverse((o) => {
+      if ((o as Mesh).isMesh) expect(o.userData.noAO).toBeUndefined();
+    });
 
     view.sync(null, state(1, [pawn(2, { alive: false })]), 0);
     expect(view.entityCount).toBe(1);
@@ -714,6 +778,112 @@ describe('MapView art layer', () => {
     view.dispose();
   });
 
+  /** An art root with one mesh per slot, tagged the way `applyArtScene` and `applyDetailScene` do. */
+  function artRoot(slots: readonly string[], detail: readonly string[] = []): Group {
+    const root = new Group();
+    for (const slot of slots) {
+      const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+      mesh.name = slot;
+      mesh.userData = { art: { slot } };
+      root.add(mesh);
+    }
+    for (const slot of detail) {
+      const mesh = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial());
+      mesh.name = `detail:${slot}`;
+      mesh.userData = { art: { slot, detail: true } };
+      root.add(mesh);
+    }
+    return root;
+  }
+
+  const visibleLights = (view: MapView) => {
+    const out: Object3D[] = [];
+    for (const child of view.lights.children) {
+      if (!child.visible) continue;
+      child.traverse((o) => {
+        if ((o as { isLight?: boolean }).isLight) out.push(o);
+      });
+    }
+    return out;
+  };
+
+  it("keeps a map's first castShadow light real-time whatever its kind: the bedroom's sun (P160)", () => {
+    const view = new MapView(KIDS_BEDROOM);
+    const sun = view.realtimeLight;
+    expect(sun).toBeInstanceOf(DirectionalLight);
+    expect(view.bulb).toBeNull();
+    const root = artRoot(
+      ['plastic-blind', 'glass-window', 'carpet-floor', 'wall-paint', 'fabric-duvet'],
+      ['fabric-dustbunny'],
+    );
+    view.addArt(root);
+    view.setArtVisible(true);
+    // One real-time light: the sun with its shadow; no shadow-casting point light is live.
+    const live = visibleLights(view);
+    expect(live).toEqual([sun]);
+    expect(live.some((l) => l instanceof PointLight && l.castShadow)).toBe(false);
+    const light = sun as DirectionalLight;
+    expect(light.castShadow).toBe(true);
+    expect(light.shadow.mapSize.x).toBe(2048);
+    expect(light.intensity).toBeCloseTo(DEFAULT_SUN_LUX / 683 / luminance(light.color), 6);
+    expect(view.artSun).toBe(light);
+    // The blinds and the bed cast; glass, the room's slabs and the detail only receive.
+    const casts = (name: string) => (root.getObjectByName(name) as Mesh).castShadow;
+    expect(casts('plastic-blind')).toBe(true);
+    expect(casts('fabric-duvet')).toBe(true);
+    expect(casts('glass-window')).toBe(false);
+    expect(casts('carpet-floor')).toBe(false);
+    expect(casts('wall-paint')).toBe(false);
+    expect(casts('detail:fabric-dustbunny')).toBe(false);
+
+    // The shadow camera holds the whole beam: every footprint corner projects inside it.
+    const window = findSunWindow(KIDS_BEDROOM, KIDS_BEDROOM.lights[1]!.direction!)!;
+    expect(window).not.toBeNull();
+    const dir = light.target.position.clone().sub(light.position).normalize();
+    light.shadow.camera.position.copy(light.position);
+    light.shadow.camera.lookAt(light.target.position);
+    light.shadow.camera.updateMatrixWorld();
+    for (const p of sunFootprint(window, dir, view.bounds)) {
+      const ndc = p.clone().project(light.shadow.camera);
+      for (const c of [ndc.x, ndc.y, ndc.z]) expect(Math.abs(c)).toBeLessThanOrEqual(1);
+    }
+    // The aperture is on and passes the beam only: the bed plateau in it, the desk corner not.
+    expect(SUN_UNIFORMS.utSunOn.value).toBe(1);
+    expect(apertureAt(new Vector3(-40, 22, -10), window, dir)).toBe(true);
+    expect(apertureAt(new Vector3(60, 0, 40), window, dir)).toBe(false);
+
+    // The bars drift: a quarter period swings the direction a degree about the vertical.
+    view.updateSun(SUN_DRIFT_PERIOD / 4);
+    const drifted = light.target.position.clone().sub(light.position).normalize();
+    expect((drifted.angleTo(dir) * 180) / Math.PI).toBeCloseTo(1, 1);
+    expect(drifted.y).toBeCloseTo(dir.y, 6);
+
+    view.setArtVisible(false);
+    expect(SUN_UNIFORMS.utSunOn.value).toBe(0);
+    expect(view.artSun).toBeNull();
+    expect(view.lights.children.every((l) => l.visible)).toBe(true);
+    expect(light.intensity).toBe(1.1);
+    view.dispose();
+  });
+
+  it('still keeps the laundry room its bulb, with the aperture off', () => {
+    const view = new MapView(LAUNDRY_ROOM);
+    view.addArt(artRoot(['plastic-blind', 'wood-shelf']));
+    view.setArtVisible(true);
+    const live = visibleLights(view);
+    expect(live).toHaveLength(1);
+    expect(live[0]).toBeInstanceOf(PointLight);
+    expect((live[0] as PointLight).castShadow).toBe(true);
+    expect(view.realtimeLight).toBe(live[0]);
+    expect(view.artSun).toBeNull();
+    expect(SUN_UNIFORMS.utSunOn.value).toBe(0);
+    // A bulb map leaves the statics casting nothing, as before.
+    view.art.traverse((o) => {
+      if (o instanceof Mesh) expect(o.castShadow).toBe(false);
+    });
+    view.dispose();
+  });
+
   it('picks the first point light as the bulb when none casts a shadow, and none without point lights', () => {
     const noShadow = new MapView({ ...lit, lights: lit.lights.filter((l) => !l.castShadow) });
     expect(noShadow.bulb?.position.y).toBe(50);
@@ -727,5 +897,229 @@ describe('MapView art layer', () => {
     dark.setArtVisible(false);
     expect(dark.lights.children.filter((l) => l.visible)).toHaveLength(dark.lights.children.length);
     dark.dispose();
+  });
+});
+
+describe('movers (P97)', () => {
+  const MOVER_MAP: MapDef = {
+    ...EMPTY_MAP,
+    movers: [
+      {
+        brush: {
+          shape: 'box',
+          position: { x: 0, y: 1, z: 0 },
+          size: { x: 4, y: 0.5, z: 2 },
+          material: 'wood',
+        },
+        motion: {
+          kind: 'path',
+          waypoints: [
+            { x: 0, y: 1, z: 0 },
+            { x: 10, y: 1, z: 0 },
+            { x: 10, y: 1, z: 10 },
+          ],
+          speed: 2,
+          mode: 'loop',
+        },
+      },
+      {
+        brush: {
+          shape: 'cylinder',
+          position: { x: 3, y: 5, z: 0 },
+          size: { x: 1, y: 0.2, z: 0 },
+          material: 'metal',
+        },
+        motion: {
+          kind: 'spin',
+          pivot: { x: 0, y: 5, z: 0 },
+          axis: { x: 0, y: 1, z: 0 },
+          rate: 1,
+        },
+      },
+    ],
+  };
+
+  function moverState(
+    id: number,
+    placementIndex: number,
+    position: { x: number; y: number; z: number },
+    yaw = 0,
+  ): EntityState {
+    return {
+      id,
+      kind: 'mover',
+      placementIndex,
+      position,
+      rotation: { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) },
+      velocity: { x: 0, y: 0, z: 0 },
+      angularVelocity: { x: 0, y: 0, z: 0 },
+    };
+  }
+
+  it('draws each mover with its brush geometry and placeholder material, interpolated', () => {
+    const view = new SceneView(MOVER_MAP);
+    const a = state(1, [
+      moverState(5, 0, { x: 0, y: 1, z: 0 }),
+      moverState(6, 1, { x: 3, y: 5, z: 0 }),
+    ]);
+    const b = state(2, [
+      moverState(5, 0, { x: 2, y: 1, z: 0 }),
+      moverState(6, 1, { x: 0, y: 5, z: -3 }, Math.PI / 2),
+    ]);
+    view.sync(null, a, 1);
+    view.sync(a, b, 0.5);
+    const platform = view.objectFor(5)!;
+    expect(platform.name).toBe('mover:5:0');
+    const mesh = platform.getObjectByName('brush') as Mesh;
+    expect(mesh).toBeInstanceOf(Mesh);
+    expect((mesh.material as MeshStandardMaterial).color.getHex()).toBe(placeholderColor('wood'));
+    expectVecClose(worldBox(platform).getSize(new Vector3()), { x: 4, y: 0.5, z: 2 });
+    expectVecClose(platform.position, { x: 1, y: 1, z: 0 });
+    // Half way through a quarter turn.
+    const disc = view.objectFor(6)!;
+    expect(disc.rotation.y).toBeCloseTo(Math.PI / 4, 5);
+    expect(view.entityCount).toBe(2);
+    view.dispose();
+  });
+
+  it('skips a mover state the map does not describe', () => {
+    const view = new SceneView(EMPTY_MAP);
+    view.sync(null, state(1, [moverState(5, 0, { x: 0, y: 1, z: 0 })]), 1);
+    expect(view.entityCount).toBe(0);
+    view.dispose();
+  });
+
+  it('marks a path with a line through its waypoints and a spin with its axis', () => {
+    const mv = new MapView(MOVER_MAP);
+    const path = mv.markers.getObjectByName('mover:0:path') as Mesh;
+    expect(path?.type).toBe('LineLoop');
+    expect((path.geometry as BufferGeometry).getAttribute('position').count).toBe(3);
+    const axis = mv.markers.getObjectByName('mover:1:axis') as Mesh;
+    expect(axis?.type).toBe('Line');
+    const box = new Box3().setFromObject(axis);
+    expect(box.min.x).toBeCloseTo(0);
+    expect(box.max.x).toBeCloseTo(0);
+    expect(box.max.y - box.min.y).toBeGreaterThan(1);
+    // Movers are entities, not static brushes.
+    expect(mv.stats.brushes).toBe(0);
+    mv.dispose();
+  });
+  /**
+   * A bundle with a movers file (P106): `movers.glb` holds a part tagged `mover: 0` that
+   * replaces the decal `decal-livery-0` of the detail file, whose other decal stays.
+   */
+  function moverArtSource() {
+    const base = fakeArtSource({
+      manifest: fakeManifest({
+        scene: [
+          { file: 'scene.glb', lightmap: 0 },
+          { file: 'movers.glb' },
+          { file: 'decals/decals.glb' },
+        ],
+      }),
+    });
+    const box = (name: string, slot: string) => {
+      const m = new Mesh(new BoxGeometry(1, 1, 1), new MeshStandardMaterial({ name: slot }));
+      m.name = name;
+      return m;
+    };
+    return {
+      ...base,
+      gltf(url: string, signal?: AbortSignal, onBytes?: (n: number) => void) {
+        if (/movers\.glb$/.test(url)) {
+          return Promise.resolve().then(() => {
+            onBytes?.(1000);
+            const root = new Group();
+            const part = new Group();
+            part.name = 'mover-0';
+            part.userData = { mover: 0, replacesDetail: ['decal-livery-0'] };
+            part.add(box('car', 'wood-train'), box('decal-livery-0', 'wood-trainstripe'));
+            root.add(part);
+            // A part for a mover the map does not have stays where it is (merged, drawn still).
+            const stray = new Group();
+            stray.userData = { mover: 7 };
+            stray.add(box('stray', 'wood-train'));
+            root.add(stray);
+            return root;
+          });
+        }
+        if (/decals\.glb$/.test(url)) {
+          return Promise.resolve().then(() => {
+            onBytes?.(1000);
+            const root = new Group();
+            root.add(box('decal-livery-0', 'wood-trainstripe'), box('decal-other-0', 'wood-trim'));
+            return root;
+          });
+        }
+        return base.gltf(url, signal, onBytes);
+      },
+    };
+  }
+
+  it('hangs a mover art part on its view in place of the brush, and gives it back on unload (P106)', async () => {
+    const view = new SceneView(MOVER_MAP);
+    // One mover view exists before the art, the other appears after it.
+    view.sync(null, state(1, [moverState(5, 0, { x: 2, y: 1, z: 0 })]), 1);
+    const result = await view.loadArt({
+      manifestUrl: '/maps/test/art.json',
+      source: moverArtSource(),
+      textureIndex: null,
+      warn: () => {},
+    });
+    expect(result.ok).toBe(true);
+    const platform = view.objectFor(5)!;
+    const part = platform.getObjectByName('mover-0')!;
+    expect(part).toBeDefined();
+    expect(part.parent).toBe(platform);
+    expectVecClose(part.position, { x: 0, y: 0, z: 0 });
+    expect(platform.getObjectByName('brush')!.visible).toBe(false);
+    expect(view.art!.movers.get(0)).toBe(part);
+    expect(view.art!.movers.has(7)).toBe(false);
+    // Out of GTAO's normal pass: the moving parts are too small to occlude (whole-frame budget).
+    part.traverse((o) => {
+      if ((o as Mesh).isMesh) expect(o.userData.noAO, o.name).toBe(true);
+    });
+    // The static copy of the livery decal is gone; the other decal stays.
+    const names: string[] = [];
+    view.mapView.art.traverse((o) => names.push(o.name));
+    expect(names).not.toContain('mover-0');
+    expect(names).not.toContain('car');
+    expect(names.filter((n) => n === 'decal-livery-0')).toHaveLength(0);
+    expect(names.join(' ')).toMatch(/wood-trim|decal-other-0/);
+    // The part follows the mover.
+    view.sync(null, state(2, [moverState(5, 0, { x: 6, y: 1, z: 0 })]), 1);
+    platform.updateWorldMatrix(true, true);
+    expectVecClose(part.getWorldPosition(new Vector3()), { x: 6, y: 1, z: 0 });
+    // A view made after the art (mover 0 again under a new id) gets the part.
+    view.sync(null, state(3, [moverState(9, 0, { x: 1, y: 1, z: 0 })]), 1);
+    expect(view.objectFor(9)!.getObjectByName('mover-0')).toBe(part);
+    expect(view.objectFor(9)!.getObjectByName('brush')!.visible).toBe(false);
+    view.unloadArt();
+    expect(part.parent).toBeNull();
+    expect(view.objectFor(9)!.getObjectByName('brush')!.visible).toBe(true);
+    view.dispose();
+  });
+
+  it('takes the brush yaw back out of a part on a turned mover', async () => {
+    const turned: MapDef = {
+      ...MOVER_MAP,
+      movers: [
+        { ...MOVER_MAP.movers![0]!, brush: { ...MOVER_MAP.movers![0]!.brush, yaw: Math.PI / 2 } },
+      ],
+    };
+    const view = new SceneView(turned);
+    await view.loadArt({
+      manifestUrl: '/maps/test/art.json',
+      source: moverArtSource(),
+      textureIndex: null,
+      warn: () => {},
+    });
+    view.sync(null, state(1, [moverState(5, 0, { x: 0, y: 1, z: 0 }, Math.PI / 2)]), 1);
+    const part = view.objectFor(5)!.getObjectByName('mover-0')!;
+    part.updateWorldMatrix(true, false);
+    // The group turns by the brush yaw; the part, modelled in world axes, ends up unturned.
+    const q = part.getWorldQuaternion(new Quaternion());
+    expect(Math.abs(q.w)).toBeCloseTo(1, 5);
+    view.dispose();
   });
 });

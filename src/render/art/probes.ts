@@ -28,6 +28,7 @@ import {
 } from 'three';
 import type { Box3, Vec3 } from '../../sim/types';
 import type { HookableShader } from '../materials/detailShader';
+import { SUN_APERTURE_EDIT, SUN_APERTURE_MARKER, SUN_PARS, bindSunUniforms } from './sunAperture';
 import { PROBE_FLOATS, probeByteLength, type ArtProbeGrid, type GridDims } from './manifest';
 
 /** A decoded probe grid: `dims` probes of `PROBE_FLOATS` coefficients in manifest order. */
@@ -169,7 +170,7 @@ export interface ProbeUniforms {
 /** `Material.userData` key of the probe extension's uniforms. */
 const USER_DATA_KEY = 'utProbeLit';
 /** Bump when the GLSL changes so three.js does not reuse a stale program. */
-const CACHE_KEY = 'ut-probes-1';
+const CACHE_KEY = 'ut-probes-2';
 
 /** Uniform declarations of the per-object probe, appended after `lights_pars_begin`. */
 export const PROBE_PARS = /* glsl */ `
@@ -203,9 +204,20 @@ export function applyProbeHooks(
   if (!stock) throw new Error(`probes: three.js has no ${PROBE_HOOK_CHUNKS[1]} chunk`);
   shader.uniforms.utSh = uniforms.utSh;
   shader.uniforms.utShOn = uniforms.utShOn;
+  bindSunUniforms(shader.uniforms);
   shader.fragmentShader = shader.fragmentShader
-    .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>${PROBE_PARS}`)
-    .replace('#include <lights_fragment_begin>', probeLitLightsChunk(stock));
+    .replace('#include <lights_pars_begin>', `#include <lights_pars_begin>${PROBE_PARS}${SUN_PARS}`)
+    .replace('#include <lights_fragment_begin>', probeLitLightsChunk(sunMaskedChunk(stock)));
+}
+
+/**
+ * The stock `lights_fragment_begin` with the directional term masked by the
+ * sun aperture (P160): a pawn outside the window's beam gets no sun.
+ */
+export function sunMaskedChunk(chunk: string): string {
+  const n = chunk.split(SUN_APERTURE_MARKER).length - 1;
+  if (n !== 1) throw new Error(`probes: sun aperture marker found ${n} times, expected 1`);
+  return chunk.replace(SUN_APERTURE_EDIT.find, SUN_APERTURE_EDIT.replace);
 }
 
 /** Fresh zeroed probe uniforms. */

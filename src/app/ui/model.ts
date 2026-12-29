@@ -6,13 +6,15 @@ import { SKILL_NAMES } from '../../controllers/bot/skill';
 import { sanitizeSetup, type MatchSetup } from '../matchFlow';
 import type { Settings } from '../settings';
 import type { ScoreboardRow } from '../../sim/rules/scoreboard';
+import { MAP_LIST } from '../../maps';
 
 export interface MapOption {
   key: string;
   name: string;
 }
 
-export const DEFAULT_MAPS: readonly MapOption[] = [{ key: 'laundry-room', name: 'Laundry Room' }];
+/** Every registered map (`src/maps/index.ts`), in §7 build order. */
+export const DEFAULT_MAPS: readonly MapOption[] = MAP_LIST.map(({ key, name }) => ({ key, name }));
 
 export function skillName(level: number): string {
   return SKILL_NAMES[Math.min(SKILL_NAMES.length - 1, Math.max(0, Math.round(level)))] ?? 'Novice';

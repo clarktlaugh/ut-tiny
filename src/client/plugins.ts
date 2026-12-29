@@ -18,8 +18,13 @@
  * pull FX or HUD code into pages that do not use them.
  */
 import type { Camera, Object3D } from 'three';
-import { Ambience, type AmbienceAudio, type AmbienceOptions } from '../audio/ambience';
-import type { MapDef, SimEvent, WorldState } from '../sim/types';
+import {
+  Ambience,
+  type AmbienceAudio,
+  type AmbienceOptions,
+  type MoverPositions,
+} from '../audio/ambience';
+import type { MapDef, SimEvent, Vec3, WorldState } from '../sim/types';
 import type { ClientPlugin } from './client';
 
 /** The part of `FxSystem` the adapter drives. */
@@ -80,8 +85,23 @@ export function ambiencePlugin(
   if (!audio) return {};
   const ambience = new Ambience(audio, map, options);
   ambience.start();
+  let positions = new Map<number, Vec3>();
+  const moverAt: MoverPositions = (i) => positions.get(i);
   return {
-    frame: () => ambience.update(),
+    // Mover positions come from the frame's world state, so the audio code never reads the sim.
+    frame: (f) => {
+      positions = moverPositions(f.state, positions);
+      ambience.update(moverAt);
+    },
     dispose: () => ambience.dispose(),
   };
+}
+
+/** Mover positions by `MapDef.movers` index, reusing `into` (cleared first). */
+function moverPositions(state: Readonly<WorldState>, into: Map<number, Vec3>): Map<number, Vec3> {
+  into.clear();
+  for (const e of state.entities) {
+    if (e.kind === 'mover') into.set(e.placementIndex, e.position);
+  }
+  return into;
 }

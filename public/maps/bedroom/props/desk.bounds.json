@@ -1,0 +1,219 @@
+{
+  "prop": "desk",
+  "map": "kids-bedroom",
+  "scale": 40.0,
+  "placement": {
+    "x": 58.0,
+    "y": 0.0,
+    "z": -23.0
+  },
+  "bounds": {
+    "min": {
+      "x": 46.0,
+      "y": 0.0,
+      "z": -60.0
+    },
+    "max": {
+      "x": 70.0,
+      "y": 46.8688,
+      "z": 1.0
+    }
+  },
+  "parts": {
+    "deskTop": {
+      "min": {
+        "x": 46.0,
+        "y": 28.0,
+        "z": -47.0
+      },
+      "max": {
+        "x": 70.0,
+        "y": 30.0,
+        "z": 1.0
+      }
+    },
+    "deskPanels": {
+      "min": {
+        "x": 46.0,
+        "y": 0.0,
+        "z": -47.0
+      },
+      "max": {
+        "x": 70.0,
+        "y": 28.0,
+        "z": 1.0
+      }
+    },
+    "deskBack": {
+      "min": {
+        "x": 69.8,
+        "y": 10.0,
+        "z": -45.0
+      },
+      "max": {
+        "x": 70.0,
+        "y": 28.0,
+        "z": -1.0
+      }
+    },
+    "laptopBase": {
+      "min": {
+        "x": 48.0,
+        "y": 30.0,
+        "z": -46.0
+      },
+      "max": {
+        "x": 62.0,
+        "y": 30.41,
+        "z": -36.0
+      }
+    },
+    "laptopKeys": {
+      "min": {
+        "x": 51.26,
+        "y": 30.4,
+        "z": -45.34
+      },
+      "max": {
+        "x": 54.0086,
+        "y": 30.45,
+        "z": -36.66
+      }
+    },
+    "laptopLid": {
+      "min": {
+        "x": 54.3486,
+        "y": 29.9963,
+        "z": -46.0
+      },
+      "max": {
+        "x": 62.0,
+        "y": 37.0913,
+        "z": -36.0
+      }
+    },
+    "laptopScreen": {
+      "min": {
+        "x": 54.8896,
+        "y": 30.716,
+        "z": -45.55
+      },
+      "max": {
+        "x": 61.6522,
+        "y": 36.8051,
+        "z": -36.45
+      }
+    },
+    "pencilCup": {
+      "min": {
+        "x": 47.5,
+        "y": 30.0,
+        "z": -24.5
+      },
+      "max": {
+        "x": 52.5,
+        "y": 35.0,
+        "z": -19.5
+      }
+    },
+    "pencils": {
+      "min": {
+        "x": 48.6759,
+        "y": 30.3775,
+        "z": -23.3755
+      },
+      "max": {
+        "x": 51.3188,
+        "y": 37.7669,
+        "z": -20.8115
+      }
+    },
+    "lampBase": {
+      "min": {
+        "x": 61.85,
+        "y": 30.0,
+        "z": -34.2
+      },
+      "max": {
+        "x": 69.2,
+        "y": 31.0,
+        "z": -27.0
+      }
+    },
+    "lampArm": {
+      "min": {
+        "x": 64.0,
+        "y": 30.1312,
+        "z": -60.0
+      },
+      "max": {
+        "x": 66.0,
+        "y": 46.8688,
+        "z": -31.0
+      }
+    },
+    "lampLinks": {
+      "min": {
+        "x": 63.99,
+        "y": 31.0,
+        "z": -57.5708
+      },
+      "max": {
+        "x": 66.01,
+        "y": 43.7682,
+        "z": -32.4
+      }
+    },
+    "lampHead": {
+      "min": {
+        "x": 64.0,
+        "y": 41.0,
+        "z": -59.65
+      },
+      "max": {
+        "x": 66.0,
+        "y": 46.3114,
+        "z": -56.6
+      }
+    },
+    "movingBox": {
+      "min": {
+        "x": 64.0,
+        "y": 0.0,
+        "z": -59.9
+      },
+      "max": {
+        "x": 69.9,
+        "y": 30.02,
+        "z": -47.0
+      }
+    }
+  },
+  "materials": [
+    "cardboard-box",
+    "emissive-screen",
+    "glass-bulb",
+    "glass-touchpad",
+    "laminate-desk",
+    "laminate-edge",
+    "metal-ferrule",
+    "metal-lamp",
+    "metal-lampbase",
+    "metal-spring",
+    "paper-tape",
+    "plastic-cap",
+    "plastic-cup",
+    "plastic-glide",
+    "plastic-grommet",
+    "plastic-hinge",
+    "plastic-key",
+    "plastic-laptop",
+    "plastic-switch",
+    "rubber-cord",
+    "rubber-eraser",
+    "wood-pencil"
+  ],
+  "triangles": 8250,
+  "glbBytes": 216240,
+  "generator": "desk.py"
+}

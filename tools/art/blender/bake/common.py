@@ -3,7 +3,7 @@
 The three bake scripts (``lightmaps.py``, ``probes.py``, ``environment.py``) open the
 assembled scene P69 saved (``.cache/<map>-scene.blend``), render with Cycles on the CPU and
 write their results under ``.cache/bake/<map>/`` for the packer (``tools/art/pack/pack-bundle.ts``).
-What they share lives here: the map table, the quality presets, the argument parser, the
+What they share lives here: the map lookup (the registry, ``lib/maps.py``), the quality presets, the argument parser, the
 static-mesh selection, bake plumbing (target image, pass filters, pixels in and out of
 numpy, the compositor denoiser), EXR output and the inside-geometry test.
 
@@ -22,24 +22,33 @@ from pathlib import Path
 
 import bpy
 import numpy as np
-from mathutils import Vector
+from mathutils import Matrix, Vector
 
-from lib import units, uv
+from lib import maps, units, uv
 
 ROOT = Path(__file__).resolve().parents[4]
 
-#: Short map name -> what the chain needs to know about it (M6 maps add a row).
-MAPS = {
-    "laundry": {
-        "name": "laundry-room",
-        "mapdef": ".cache/laundry-room.mapdef.json",
-        "scene": ".cache/laundry-scene.blend",
-        "record": ".cache/laundry-scene.json",
-        #: P69 metered this from the reference stills (docs/ART.md section 13); the record
-        #: only holds it after a full stills run, so the bake carries the documented figure.
-        "exposure": 19.03,
-    },
+#: Art directory -> the map exposure P69's pattern metered from the reference stills
+#: (docs/ART.md section 13). The scene record only holds it after a full stills run, so the
+#: bake carries the documented figure; an M6 room packet adds its map's row.
+EXPOSURE = {
+    "laundry": 19.03,
+    "bedroom": 32.0,
 }
+
+
+def map_info(key_or_dir: str) -> dict:
+    """What the chain needs to know about a registered map (``lib/maps.py``, P96)."""
+    row = maps.resolve(key_or_dir)
+    d = row["dir"]
+    return {
+        "dir": d,
+        "name": row["key"],
+        "mapdef": row["mapdef"],
+        "scene": f".cache/{d}-scene.blend",
+        "record": f".cache/{d}-scene.json",
+        "exposure": EXPOSURE.get(d),
+    }
 
 #: The quality knobs (docs/ART.md section 14). ``atlas`` is the lightmap edge in texels,
 #: ``samples`` the Cycles samples per lightmap pass, ``probe_samples`` per probe sphere texel,
@@ -49,9 +58,12 @@ QUALITY = {
     "production": {"atlas": 2048, "samples": 512, "probe_samples": 256, "env_samples": 384, "env_size": 256},
 }
 
-#: MapDef point lights the game keeps real-time (``lib/lighting.py`` names them ``Bulb``,
-#: ``Bulb1`` ...): their direct term is never baked (the mixed-lighting rule).
-REALTIME_LIGHT_PREFIX = "Bulb"
+#: ``MapDef.lights`` kinds that can be a map's real-time shadow light (P160).
+REALTIME_KINDS = ("point", "spot", "directional")
+#: How close a Cycles light must sit to its MapDef light to be it: 1 cm for a point light,
+#: and a direction within about 0.8 degrees for the sun.
+LIGHT_MATCH_DISTANCE = 0.01
+LIGHT_MATCH_COS = 0.9999
 #: Camera-only emitters the assembly adds (``laundry_scene.dress_for_cycles``): never exported.
 CAMERA_ONLY_MATERIALS = ("sky-card",)
 #: P74's signature detail lives in these collections and ships in its own GLBs
@@ -68,7 +80,8 @@ def parse_args(prog: str, add=None) -> argparse.Namespace:
     """``run.sh bake/<script>.py -- [map] [--quality q] [...]``; ``add(parser)`` adds extras."""
     argv = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else []
     p = argparse.ArgumentParser(prog=f"run.sh bake/{prog}")
-    p.add_argument("map", nargs="?", default="laundry", choices=sorted(MAPS))
+    p.add_argument("map", nargs="?", default="laundry",
+                   type=lambda m: maps.resolve(m)["dir"], help="map key or art directory (default laundry)")
     p.add_argument("--quality", default="preview", choices=sorted(QUALITY))
     p.add_argument("--blend", default=None, help="assembled scene (default .cache/<map>-scene.blend)")
     p.add_argument("--out", default=None, help="bake directory (default .cache/bake/<map>)")
@@ -81,15 +94,18 @@ def parse_args(prog: str, add=None) -> argparse.Namespace:
     if args.samples:
         for k in ("samples", "probe_samples", "env_samples"):
             args.preset[k] = args.samples
-    args.map_info = MAPS[args.map]
+    args.map_info = map_info(args.map)
     args.blend_path = ROOT / (args.blend or args.map_info["scene"])
     args.out_dir = ROOT / (args.out or f".cache/bake/{args.map}")
     args.out_dir.mkdir(parents=True, exist_ok=True)
     return args
 
 
-def open_scene(args) -> bpy.types.Scene:
-    """Open the assembled ``.blend`` (fails loudly: the scene script makes it in seconds)."""
+def open_scene(args, movers_glb: Path | None = None) -> bpy.types.Scene:
+    """Open the assembled ``.blend`` (fails loudly: the scene script makes it in seconds).
+
+    The detail collections and the mover parts (``take_movers``) leave the scene; with
+    ``movers_glb`` the movers are exported there first (the lightmap step does that)."""
     if not args.blend_path.exists():
         raise SystemExit(f"{args.blend_path} missing; run: tools/art/blender/run.sh rooms/{args.map}_scene.py --no-stills")
     bpy.ops.wm.open_mainfile(filepath=str(args.blend_path))
@@ -101,6 +117,10 @@ def open_scene(args) -> bpy.types.Scene:
     dropped = drop_detail()
     if dropped:
         print(f"dropped {dropped} detail objects (decals and scatter ship in their own GLBs)")
+    movers = take_movers(args, movers_glb)
+    if movers:
+        print(f"took {movers['objects']} mover objects out of the bake ({movers['movers']} movers"
+              f"{', exported to ' + movers['file'] if movers.get('file') else ''})")
     return scene
 
 
@@ -118,6 +138,95 @@ def drop_detail() -> int:
     return n
 
 
+def mover_parts(args) -> dict[str, dict]:
+    """Scene object name -> ``{"index", "rest"}`` for every prop node a sidecar's ``movers``
+    table names (P103's train: ``train:trainEngine`` is ``MapDef.movers[0]``, modelled at
+    ``rest``, the mover brush's position, in game meters)."""
+    out: dict[str, dict] = {}
+    props = ROOT / "public" / "maps" / args.map / "props"
+    for side in sorted(props.glob("*.bounds.json")) if props.exists() else []:
+        table = json.loads(side.read_text()).get("movers") or {}
+        prop = side.name[: -len(".bounds.json")]
+        for node, row in table.items():
+            out[f"{prop}:{node}"] = {"index": int(row["index"]), "rest": row["rest"]}
+    return out
+
+
+def take_movers(args, export: Path | None = None) -> dict | None:
+    """Remove the mover parts (``mover_parts``) from the open scene: they move, so the atlas,
+    the probes, the environment and ``scene.glb`` must not hold them where the props have
+    them (all three cars at the loop's first corner). With ``export``, write them first as a
+    GLB in game meters, Y-up, one node ``mover:<index>`` per mover in mover-local space (the
+    rest position at the origin), for the renderer to hang on the mover's view (P106)."""
+    parts = mover_parts(args)
+    if not parts:
+        if export is not None and export.exists():
+            export.unlink()
+        return None
+    by_index: dict[int, list] = {}
+    rest_of: dict[int, dict] = {}
+    for o in bpy.data.objects:
+        root = o
+        while root is not None and root.name not in parts:
+            root = root.parent
+        if root is None or o.type != "MESH":
+            continue
+        row = parts[root.name]
+        by_index.setdefault(row["index"], []).append(o)
+        rest_of[row["index"]] = row["rest"]
+    if not by_index:
+        return None
+    objs = [o for group in by_index.values() for o in group]
+    report: dict = {"movers": len(by_index), "objects": len(objs)}
+    if export is not None:
+        report.update(_export_movers(by_index, rest_of, export))
+    for o in objs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.context.view_layer.update()
+    return report
+
+
+def _export_movers(by_index: dict, rest_of: dict, path: Path) -> dict:
+    """One joined mesh per mover, its rest position at the origin, in game meters, Y-up."""
+    made = []
+    for index in sorted(by_index):
+        rest = rest_of[index]
+        offset = Vector(units.blender_from_game((rest["x"], rest["y"], rest["z"])))
+        pieces = []
+        for o in by_index[index]:
+            me = o.data.copy()
+            me.transform(o.matrix_world)
+            if o.matrix_world.determinant() < 0:
+                me.flip_normals()
+            me.transform(Matrix.Translation(-offset))
+            me.transform(Matrix.Scale(units.SCALE, 4))
+            piece = bpy.data.objects.new(f"mover-piece:{index}", me)
+            bpy.context.scene.collection.objects.link(piece)
+            pieces.append(piece)
+        select_only(pieces)
+        bpy.context.view_layer.objects.active = pieces[0]
+        if len(pieces) > 1:
+            bpy.ops.object.join()
+        car = bpy.context.view_layer.objects.active
+        car.name = f"mover:{index}"
+        made.append(car)
+    select_only(made)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    bpy.ops.export_scene.gltf(
+        filepath=str(path), export_format="GLB", use_selection=True, export_apply=True,
+        export_yup=True, export_texcoords=True, export_normals=True, export_materials="EXPORT",
+        export_image_format="NONE", export_cameras=False, export_lights=False,
+        export_animations=False, export_skins=False, export_morph=False, export_extras=False,
+    )
+    triangles = 0
+    for car in made:
+        triangles += sum(len(p.vertices) - 2 for p in car.data.polygons)
+        me = car.data
+        bpy.data.objects.remove(car, do_unlink=True)
+        bpy.data.meshes.remove(me)
+    return {"file": str(path.relative_to(ROOT)), "bytes": path.stat().st_size, "triangles": triangles}
+
+
 def load_mapdef(args) -> dict:
     return json.loads((ROOT / args.map_info["mapdef"]).read_text())
 
@@ -129,6 +238,8 @@ def exposure_for(args) -> float:
         data = json.loads(record.read_text())
         if isinstance(data.get("exposure"), (int, float)) and data["exposure"] > 0:
             return float(data["exposure"])
+    if args.map_info["exposure"] is None:
+        raise SystemExit(f"no exposure for {args.map}: add it to bake/common.py EXPOSURE or run the stills")
     return float(args.map_info["exposure"])
 
 
@@ -157,28 +268,105 @@ def scene_lights() -> dict[str, bpy.types.Object]:
     return {o.name: o for o in bpy.data.objects if o.type == "LIGHT"}
 
 
-def realtime_lights() -> list[bpy.types.Object]:
-    """The bulb(s): MapDef point lights the renderer keeps live."""
-    return [o for n, o in scene_lights().items() if n.startswith(REALTIME_LIGHT_PREFIX)]
+def realtime_light_def(mapdef: dict) -> tuple[int, dict] | None:
+    """The map's one real-time shadow light (docs/ART.md section 8, P160): the first
+    ``castShadow`` entry of ``MapDef.lights`` of any kind, else the first point light (the
+    renderer's fallback, ``MapView.realtimeLight``). Its index and ``LightDef``; None for a map
+    without one."""
+    lights = mapdef.get("lights", [])
+    for i, ld in enumerate(lights):
+        if ld.get("castShadow") and ld.get("kind") in REALTIME_KINDS:
+            return i, ld
+    for i, ld in enumerate(lights):
+        if ld.get("kind") == "point":
+            return i, ld
+    return None
+
+
+def _light_direction(obj) -> Vector:
+    """Where a Cycles sun (or spot) shines, Blender axes: its local -Z."""
+    return (obj.matrix_world.to_quaternion() @ Vector((0.0, 0.0, -1.0))).normalized()
+
+
+def realtime_lights(mapdef: dict) -> list[bpy.types.Object]:
+    """The Cycles light(s) standing for the map's real-time light, whose direct term the bake
+    leaves to the renderer: the light at its MapDef position (a point or spot light, the
+    laundry's ``Bulb``) or the sun along its MapDef direction (the bedroom's ``Daylight``).
+    Matched by place, not by name, so every room script's naming works."""
+    found = realtime_light_def(mapdef)
+    if not found:
+        return []
+    _, ld = found
+    out = []
+    for obj in scene_lights().values():
+        kind = obj.data.type
+        if ld["kind"] == "directional":
+            d = ld.get("direction") or {"x": 0.0, "y": -1.0, "z": 0.0}
+            want = Vector((d["x"], -d["z"], d["y"])).normalized()
+            if kind == "SUN" and _light_direction(obj).dot(want) >= LIGHT_MATCH_COS:
+                out.append(obj)
+        elif ld.get("position") and kind in ("POINT", "SPOT"):
+            want = Vector(units.blender_from_game(ld["position"]))
+            if (obj.matrix_world.translation - want).length <= LIGHT_MATCH_DISTANCE:
+                out.append(obj)
+    return sorted(out, key=lambda o: o.name)
+
+
+def realtime_record(mapdef: dict, realtime: list) -> dict:
+    """What a bake step records about the real-time light: the MapDef entry the rule picked
+    and the Cycles light(s) it matched."""
+    found = realtime_light_def(mapdef)
+    if not found:
+        return {"rule": "first castShadow MapDef light", "index": None, "lights": []}
+    i, ld = found
+    return {"rule": "first castShadow MapDef light", "index": i, "kind": ld["kind"],
+            "castShadow": bool(ld.get("castShadow")), "lights": [o.name for o in realtime]}
+
+
+#: Material-id prefixes of the brushes that make a room's shell: the laundry's
+#: ``floor-concrete``, ``ceiling-drywall`` and ``wall-<side>``, the bedroom's
+#: ``carpet-floor`` pieces and its four ``wall-paint`` slabs (P106).
+SHELL_PREFIXES = ("floor-", "carpet-floor", "ceiling-", "wall-")
+
+
+def shell_slabs(mapdef: dict) -> list[dict]:
+    """The floor, ceiling and wall slabs: unrotated shell-material brushes that are thin on
+    one axis (under a quarter of the smaller of the other two). A map may split a slab into
+    pieces (the bedroom's floor round its register)."""
+    out = []
+    for b in mapdef["brushes"]:
+        if not str(b.get("material", "")).startswith(SHELL_PREFIXES) or b.get("yaw"):
+            continue
+        s = sorted((b["size"]["x"], b["size"]["y"], b["size"]["z"]))
+        if s[0] < 0.25 * s[1]:
+            out.append(b)
+    return out
 
 
 def room_interior(mapdef: dict):
-    """Game-space box of the air inside the six ``shell`` brushes (each brush's inner face is
-    the one nearer the room center). Returns (min, max) tuples."""
-    shells = [b for b in mapdef["brushes"] if b.get("material") in (
-        "floor-concrete", "ceiling-drywall", "wall-back", "wall-front", "wall-left", "wall-right")]
-    if len(shells) != 6:
-        raise RuntimeError(f"expected six shell brushes, found {len(shells)}")
-    lo = [-math.inf] * 3
-    hi = [math.inf] * 3
+    """Game-space box of the air inside the shell slabs (``shell_slabs``): on each axis, the
+    inner faces of the slabs that are thin on it, those below the middle of the shell bounding
+    the room from below and those above from above. Returns (min, max) tuples."""
+    shells = shell_slabs(mapdef)
+    boxes = []
     for b in shells:
         p = (b["position"]["x"], b["position"]["y"], b["position"]["z"])
         s = (b["size"]["x"], b["size"]["y"], b["size"]["z"])
-        axis = min(range(3), key=lambda i: s[i])  # the thin axis of a slab
-        if p[axis] > (48.0 if axis == 1 else 0.0):
-            hi[axis] = min(hi[axis], p[axis] - s[axis] / 2)
-        else:
-            lo[axis] = max(lo[axis], p[axis] + s[axis] / 2)
+        boxes.append((p, s, min(range(3), key=lambda i: s[i])))  # the thin axis of a slab
+    lo = [-math.inf] * 3
+    hi = [math.inf] * 3
+    for axis in range(3):
+        on = [(p, s) for p, s, a in boxes if a == axis]
+        if not on:
+            continue
+        mid = (min(p[axis] for p, _ in on) + max(p[axis] for p, _ in on)) / 2
+        for p, s in on:
+            if p[axis] > mid:
+                hi[axis] = min(hi[axis], p[axis] - s[axis] / 2)
+            else:
+                lo[axis] = max(lo[axis], p[axis] + s[axis] / 2)
+    if not all(math.isfinite(v) for v in lo + hi):
+        raise RuntimeError(f"expected a floor, a ceiling and four walls among {len(shells)} shell brushes")
     return tuple(lo), tuple(hi)
 
 

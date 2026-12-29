@@ -108,6 +108,66 @@ describe('material families', () => {
     expect(def.detailStrength).toBe(0);
   });
 
+  it('include the nine M6 families (P95) after decal, each with a colour, a row and a parse', () => {
+    const m6 = [
+      'carpet',
+      'leather',
+      'foam',
+      'felt',
+      'stone',
+      'laminate',
+      'emissive',
+      'mirror',
+      'food',
+    ];
+    expect([...MATERIAL_FAMILIES].slice(-m6.length)).toEqual(m6);
+    expect(MATERIAL_FAMILIES).toHaveLength(29);
+    expect(new Set(MATERIAL_FAMILIES).size).toBe(29);
+    for (const family of m6) {
+      const id = `${family}-test`;
+      expect(isMaterialId(id), id).toBe(true);
+      expect(materialFamily(id)).toBe(family);
+      expect(placeholderColor(id), id).toBe(PLACEHOLDER_COLORS[family]);
+      // No two families share a grey-box colour: the layout demos tell them apart by it.
+      const same = MATERIAL_FAMILIES.filter(
+        (f) => PLACEHOLDER_COLORS[f] === PLACEHOLDER_COLORS[family],
+      );
+      expect(same, `${family} colour`).toEqual([family]);
+    }
+    // The physical models the §4 table promises.
+    expect(FAMILY_PHYSICS.mirror!.metalness).toEqual([1, 1]);
+    expect(FAMILY_PHYSICS.mirror!.roughness[1]).toBeLessThanOrEqual(0.05);
+    expect(FAMILY_PHYSICS.emissive!.detailStrength).toBe(0);
+    expect(FAMILY_PHYSICS.carpet!.sheen).toBeGreaterThan(0);
+    expect(FAMILY_PHYSICS.felt!.sheen).toBeGreaterThan(0);
+    expect(FAMILY_PHYSICS.leather!.clearcoat).toBeGreaterThan(0);
+    expect(FAMILY_PHYSICS.laminate!.clearcoat).toBeGreaterThan(0);
+    // The ids the M6 rooms will use parse in a manifest; `emissive-screen` is the slot the
+    // renderer may animate (§7.2).
+    const manifest = parseArtManifest(
+      fakeManifest({
+        materials: {
+          'emissive-screen': { set: 'emissive-001', tiling: 40 },
+          'felt-baize': { set: 'felt-001', tiling: 20 },
+          'mirror-dresser': { set: 'mirror-001', tiling: 40 },
+        },
+      }),
+    );
+    expect(Object.keys(manifest.materials)).toEqual([
+      'emissive-screen',
+      'felt-baize',
+      'mirror-dresser',
+    ]);
+    expect(() =>
+      parseArtManifest(fakeManifest({ materials: { 'velvet-x': { set: 's', tiling: 1 } } })),
+    ).toThrow(/known family/);
+    // The laundry bundle still parses with the extended list.
+    const laundry: unknown = JSON.parse(
+      readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8') as string,
+    );
+    expect(parseArtManifest(laundry).map).toBe('laundry-room');
+  });
+
   it('read the decal index: slot, file, roughness per decal, keyed by slot with URLs', () => {
     const index = parseDecalIndex(fakeDecalIndex());
     expect(index.decals.map((d) => d.material)).toEqual([

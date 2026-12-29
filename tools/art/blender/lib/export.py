@@ -58,11 +58,13 @@ def _prettier_json(data: dict, print_width: int = 100) -> str:
 
 
 def export_prop(name: str, objects: list, placement, out_dir, mapdef: dict | None = None,
-                scale: float = units.SCALE, tiles: dict[str, float] | None = None) -> dict:
+                scale: float = units.SCALE, tiles: dict[str, float] | None = None,
+                extra: dict | None = None) -> dict:
     """Write ``<name>.glb`` and ``<name>.bounds.json`` for ``objects`` (one named part each).
 
     ``placement`` is the game-space position of the prop origin (``brushes.placement``).
-    Returns the sidecar dict. Object names become the GLB node names.
+    Returns the sidecar dict. Object names become the GLB node names. ``extra`` adds keys
+    to the sidecar after ``glbBytes`` (the train's ``movers`` table).
     """
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -116,6 +118,10 @@ def export_prop(name: str, objects: list, placement, out_dir, mapdef: dict | Non
         "glbBytes": os.path.getsize(glb),
         "generator": Path(sys.argv[sys.argv.index("--python") + 1]).name if "--python" in sys.argv else None,
     }
+    for key, value in (extra or {}).items():
+        if key in sidecar:
+            raise ValueError(f"sidecar key {key!r} is reserved")
+        sidecar[key] = value
     side.write_text(_prettier_json(sidecar))
     print(f"wrote {glb} ({sidecar['glbBytes']} bytes, {triangles} triangles) and {side.name}")
     return sidecar

@@ -16,7 +16,7 @@ import { createCombatBot, type CombatBotController } from '../../controllers/bot
 import { worldSenses } from '../../controllers/bot/senses';
 import { PICKUPS } from '../../data/pickups';
 import { WEAPONS } from '../../data/weapons';
-import { LAUNDRY_ROOM } from '../../maps/laundry-room';
+import { DEFAULT_MAP_KEY, MAPS, mapByKey } from '../../maps';
 import { NavMesh, bakeNavMesh } from '../../nav';
 import { DeathmatchRules } from '../../sim/rules';
 import { buildScoreboard, type Scoreboard } from '../../sim/rules/scoreboard';
@@ -42,7 +42,7 @@ import { rulesFor, sanitizeSetup, type MatchSetup } from '../../app/matchFlow';
  * device.
  */
 export const DEMO_SETUP: Readonly<MatchSetup> = Object.freeze({
-  map: 'laundry-room',
+  map: DEFAULT_MAP_KEY,
   bots: 3,
   botSkill: 3,
   fragLimit: 8,
@@ -68,12 +68,11 @@ export function botName(index: number): string {
 }
 
 /** Maps the menu can pick (keys of `MatchSetup.map`). */
-export const MATCH_MAPS: Readonly<Record<string, MapDef>> = Object.freeze({
-  'laundry-room': LAUNDRY_ROOM,
-});
+export const MATCH_MAPS: Readonly<Record<string, MapDef>> = MAPS;
 
+/** The registered map for a key; unknown keys fall back to the first map. */
 export function mapFor(key: string): MapDef {
-  return MATCH_MAPS[key] ?? LAUNDRY_ROOM;
+  return mapByKey(key) ?? MAPS[DEFAULT_MAP_KEY]!;
 }
 
 /** A world under deathmatch rules with the setup's limits (3 s countdown unless told otherwise). */

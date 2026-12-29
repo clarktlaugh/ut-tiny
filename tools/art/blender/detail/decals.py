@@ -17,7 +17,12 @@ the target. Each decal has:
 Placement hints are game meters (see ``spec.ts``): ``target`` is the imported
 object ``<prop>:<part>``, ``face`` the outward normal (``+x -x +y +z -z``), ``at``
 a point near the centre, ``rotate`` degrees about the normal, ``scale`` a size
-multiplier.
+multiplier. An entry may carry ``grid`` (cells across and up, P105), which replaces
+the ``CELLS_PER_DM`` density for a decal over a fine relief, such as a row of book spines.
+
+Other maps (P105): ``place(index_path=..., png_dir=...)`` reads
+``public/maps/<dir>/decals/index.json`` and the PNGs in ``.cache/decals/<dir>/``;
+``paths(dir)`` gives both. The defaults are the laundry room's.
 """
 
 from __future__ import annotations
@@ -43,6 +48,8 @@ OFFSET = 0.0005
 REACH = 0.06
 #: Grid cells per 10 cm of decal edge (at least 1, at most 24 per edge).
 CELLS_PER_DM = 6
+#: Most cells per edge a ``grid`` hint may ask for.
+MAX_GRID = 400
 
 FACES = {
     # game face -> (normal, up) in Blender axes; game (x, y, z) is Blender (x, -z, y) (lib/units).
@@ -54,23 +61,32 @@ FACES = {
 }
 
 
+def paths(map_dir: str) -> tuple[Path, Path]:
+    """``(index, png_dir)`` of a map's decals, by art directory (``build.ts``'s layout)."""
+    if map_dir == "laundry":
+        return INDEX, PNG_DIR
+    return Path(f"public/maps/{map_dir}/decals/index.json"), PNG_DIR / map_dir
+
+
 def load_index(path: Path | None = None) -> dict:
     return json.loads((ROOT / (path or INDEX)).read_text())
 
 
-def ensure_pngs(index: dict) -> None:
+def ensure_pngs(index: dict, png_dir: Path | None = None, map_dir: str = "laundry") -> None:
     """Blender cannot read KTX2: make sure the generator's PNGs exist (re-running it if not)."""
-    missing = [d["name"] for d in index["decals"] if not (ROOT / PNG_DIR / f"{d['name']}.png").exists()]
+    png_dir = png_dir or PNG_DIR
+    missing = [d["name"] for d in index["decals"] if not (ROOT / png_dir / f"{d['name']}.png").exists()]
     if not missing:
         return
-    print(f"decals: PNGs missing for {', '.join(missing)}; running tools/art/decals/run.sh")
-    res = subprocess.run(["bash", str(ROOT / "tools/art/decals/run.sh")], cwd=ROOT, capture_output=True, text=True)
+    print(f"decals: PNGs missing for {', '.join(missing)}; running tools/art/decals/run.sh {map_dir}")
+    res = subprocess.run(["bash", str(ROOT / "tools/art/decals/run.sh"), map_dir], cwd=ROOT, capture_output=True,
+                         text=True)
     if res.returncode != 0:
         sys.stderr.write(res.stdout + res.stderr)
         print("decals: generator failed; decals get flat placeholder colours")
 
 
-def material(entry: dict) -> bpy.types.Material:
+def material(entry: dict, png_dir: Path | None = None) -> bpy.types.Material:
     """``decal-<name>``: the PNG's colour and alpha over a Principled BSDF, alpha-blended."""
     name = entry["material"]
     mat = bpy.data.materials.get(name)
@@ -83,7 +99,7 @@ def material(entry: dict) -> bpy.types.Material:
     nt = mat.node_tree
     bsdf = nt.nodes.get("Principled BSDF")
     bsdf.inputs["Roughness"].default_value = float(entry.get("roughness", 0.5))
-    png = ROOT / PNG_DIR / f"{entry['name']}.png"
+    png = ROOT / (png_dir or PNG_DIR) / f"{entry['name']}.png"
     if png.exists():
         img = bpy.data.images.load(str(png), check_existing=True)
         img.colorspace_settings.name = "sRGB"
@@ -134,13 +150,17 @@ def frame(placement: dict, size: tuple[float, float]):
     return centre, n, right, up, (size[0] * s / 2, size[1] * s / 2)
 
 
-def build_one(entry: dict, placement: dict, index: int, col) -> tuple[bpy.types.Object, dict]:
+def build_one(entry: dict, placement: dict, index: int, col,
+              png_dir: Path | None = None) -> tuple[bpy.types.Object, dict]:
     """One projected decal for ``placement``; returns the object and its record."""
     target = find_target(placement["target"])
     size = (float(entry["size"]["w"]), float(entry["size"]["h"]))
     centre, n, right, up, (hw, hh) = frame(placement, size)
-    nu = max(1, min(24, round(2 * hw * 10 * CELLS_PER_DM)))
-    nv = max(1, min(24, round(2 * hh * 10 * CELLS_PER_DM)))
+    if entry.get("grid"):
+        nu, nv = (max(1, min(MAX_GRID, int(c))) for c in entry["grid"])
+    else:
+        nu = max(1, min(24, round(2 * hw * 10 * CELLS_PER_DM)))
+        nv = max(1, min(24, round(2 * hh * 10 * CELLS_PER_DM)))
 
     points: list[Vector | None] = []
     for j in range(nv + 1):
@@ -182,7 +202,7 @@ def build_one(entry: dict, placement: dict, index: int, col) -> tuple[bpy.types.
                 loop[uv_layer].uv = (ii / nu, jj / nv)
     name = f"decal:{entry['name']}:{index}"
     obj = mesh.from_bmesh(name, bm, col)
-    obj.data.materials.append(material(entry))
+    obj.data.materials.append(material(entry, png_dir))
     for poly in obj.data.polygons:
         poly.use_smooth = True
     uv.lightmap_unwrap(obj)
@@ -202,15 +222,16 @@ def build_one(entry: dict, placement: dict, index: int, col) -> tuple[bpy.types.
     return obj, record
 
 
-def place(col=None, index_path: Path | None = None) -> tuple[list, list[dict]]:
+def place(col=None, index_path: Path | None = None, png_dir: Path | None = None,
+          map_dir: str = "laundry") -> tuple[list, list[dict]]:
     """Every decal of the index in the current scene. Returns (objects, records)."""
     col = col or mesh.collection("detail decals")
     index = load_index(index_path)
-    ensure_pngs(index)
+    ensure_pngs(index, png_dir, map_dir)
     objs, records = [], []
     for entry in index["decals"]:
         for k, placement in enumerate(entry["placements"]):
-            obj, rec = build_one(entry, placement, k, col)
+            obj, rec = build_one(entry, placement, k, col, png_dir)
             objs.append(obj)
             records.append(rec)
     print(f"decals: {len(objs)} placed from {len(index['decals'])} textures")

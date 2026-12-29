@@ -72,7 +72,7 @@ import {
   type GoalContext,
   type GoalWeights,
 } from './goals';
-import { padHazards } from './hazards';
+import { mapHazards } from './hazards';
 import {
   RouteCostField,
   copy,
@@ -267,7 +267,7 @@ export class BotController implements Controller {
     });
     this.follower = new PathFollower(this.nav, {
       allowedLinks: this.profile.allowedLinks,
-      hazards: options.map ? padHazards(options.map) : [],
+      hazards: options.map ? mapHazards(options.map) : [],
       ...(options.movement ? { movement: options.movement } : {}),
       ...(options.planner ? { planner: options.planner } : {}),
     });

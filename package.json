@@ -24,8 +24,9 @@
     "art:mapdef": "node tools/art/mapdef-json.ts",
     "art:props": "bash tools/art/blender/run.sh",
     "art:textures": "bash tools/art/textures/run.sh",
-    "art:room": "bash tools/art/blender/run.sh rooms/laundry_shell.py",
-    "art:scene": "bash tools/art/blender/run.sh rooms/laundry_scene.py",
+    "art:room": "bash tools/art/build/room.sh shell",
+    "art:scene": "bash tools/art/build/room.sh scene",
+    "art:decals": "bash tools/art/decals/run.sh",
     "art:bake": "bash tools/art/pack/art-bake.sh"
   },
   "dependencies": {

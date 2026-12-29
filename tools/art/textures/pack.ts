@@ -51,6 +51,21 @@ interface SetEntry {
    * for the towel's pile, while `detail/fabric` stays the shirts' weave).
    */
   detail?: string;
+  /**
+   * High-pass gains of the extra `detail` pair's normal (default 2.5) and roughness
+   * (default 1.5); the family pairs keep the defaults. A smooth scan (Wood099's pine,
+   * WoodFloor064's laminate) has a normal map whose high pass is a few levels of 255 at
+   * the default, which ETC1S flattens to nothing (P163: `detail/pine`, `detail/melamine`).
+   */
+  detailGain?: number;
+  detailRoughGain?: number;
+  /**
+   * Compress the albedo's linear luminance around its mean, `L' = mean^(1-k) L^k`, before
+   * packing (default 1, unchanged). For a pile scan whose gaps are near black and tips
+   * many times the mean (Carpet012: p5 0.004, p95 0.15), which reads as blotches, and
+   * whose recolor then leaves a dark mean albedo (P163).
+   */
+  albedoContrast?: number;
 }
 
 type DetailPattern = 'weave' | 'brushed' | 'fine-brushed' | 'orange-peel' | 'crackle';
@@ -365,6 +380,7 @@ function familyDetail(
   entry: Pick<SetEntry, 'detailPattern'>,
   photo: { normal: Uint8Array; rough: Uint8Array } | null,
   n: number,
+  gain: { normal: number; rough: number } = { normal: 2.5, rough: 1.5 },
 ): DetailPair {
   const pattern = FAMILY_PATTERN[family] ?? entry.detailPattern;
   if (pattern === 'orange-peel' || pattern === 'crackle') return smoothFamilyDetail(pattern, n);
@@ -376,7 +392,10 @@ function familyDetail(
     };
   }
   if (!photo) throw new Error(`${family}: no detail pattern and no photo`);
-  return { dn: highPassNormal(photo.normal, n, 2.5), dr: highPassGray(photo.rough, n, 1.5) };
+  return {
+    dn: highPassNormal(photo.normal, n, gain.normal),
+    dr: highPassGray(photo.rough, n, gain.rough),
+  };
 }
 
 /** Height field in about [-1, 1] for a procedural detail pattern. */
@@ -485,6 +504,36 @@ function highPassGray(src: Uint8Array, n: number, gain: number): Uint8Array {
   return out;
 }
 
+const srgbToLinear = (c: number): number =>
+  c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+const linearToSrgb = (c: number): number =>
+  c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+
+/**
+ * In place on sRGB RGB bytes: scale each texel's linear colour so its Rec. 709
+ * luminance becomes `mean^(1-k) L^k` (`SetEntry.albedoContrast`); hue is kept.
+ */
+function compressContrast(rgbBytes: Uint8Array, k: number): void {
+  const n = rgbBytes.length / 3;
+  const lin = new Float32Array(rgbBytes.length);
+  const lum = new Float32Array(n);
+  let sum = 0;
+  for (let i = 0; i < n; i++) {
+    for (let c = 0; c < 3; c++) lin[i * 3 + c] = srgbToLinear(rgbBytes[i * 3 + c] / 255);
+    lum[i] = 0.2126 * lin[i * 3] + 0.7152 * lin[i * 3 + 1] + 0.0722 * lin[i * 3 + 2];
+    sum += lum[i];
+  }
+  const mean = sum / n;
+  for (let i = 0; i < n; i++) {
+    const l = Math.max(lum[i], 1e-5);
+    const f = (mean / l) ** (1 - k);
+    for (let c = 0; c < 3; c++) {
+      const v = Math.min(1, lin[i * 3 + c] * f);
+      rgbBytes[i * 3 + c] = Math.round(linearToSrgb(v) * 255);
+    }
+  }
+}
+
 function roughFromHeight(h: Float32Array, gain: number): Uint8Array {
   const out = new Uint8Array(h.length);
   for (let i = 0; i < h.length; i++) {
@@ -515,7 +564,9 @@ async function packSet(entry: SetEntry): Promise<Record<string, string>> {
   mkdirSync(tmp, { recursive: true });
   mkdirSync(out, { recursive: true });
 
-  await writePng(`${tmp}/albedo.png`, await rgb(need, size), size, size, 3);
+  const albedo = await rgb(need, size);
+  if (entry.albedoContrast !== undefined) compressContrast(albedo, entry.albedoContrast);
+  await writePng(`${tmp}/albedo.png`, albedo, size, size, 3);
   toktx(`${out}/albedo.ktx2`, `${tmp}/albedo.png`, 'albedo', true);
 
   await writePng(`${tmp}/normal.png`, await rgb(`${prefix}NormalGL.jpg`, size), size, size, 3);
@@ -549,7 +600,11 @@ async function packSet(entry: SetEntry): Promise<Record<string, string>> {
   const srcRough = await gray(`${prefix}Roughness.jpg`, detailN);
   const photo = { normal: srcNormal, rough: srcRough };
   for (const family of [...entry.families, ...(entry.detail ? [entry.detail] : [])]) {
-    const { dn, dr } = familyDetail(family, entry, photo, detailN);
+    const extra = family === entry.detail;
+    const { dn, dr } = familyDetail(family, entry, photo, detailN, {
+      normal: (extra && entry.detailGain) || 2.5,
+      rough: (extra && entry.detailRoughGain) || 1.5,
+    });
     await writeDetail(family, dn, dr, tmp);
   }
   for (const key of EXTRA_HIGHPASS[entry.id] ?? []) {
@@ -637,6 +692,17 @@ const PROCEDURAL: ProceduralSet[] = [
     roughness: 0.04,
     metalness: 0,
     detailPattern: 'ripple',
+  },
+  // P101: a lit panel (laptop screen, night-light) has no photo worth scanning. The
+  // albedo is a neutral light grey; each emissive-* row tints it and wires the glow.
+  {
+    id: 'emissive-panel',
+    families: ['emissive'],
+    tileMeters: 0.5,
+    albedo: [0.85, 0.87, 0.9],
+    roughness: 0.12,
+    metalness: 0,
+    detailPattern: 'smudge',
   },
 ];
 

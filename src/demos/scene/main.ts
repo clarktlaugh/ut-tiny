@@ -7,8 +7,10 @@
  * When the first frame has rendered, `document.body.dataset.ready` is `"1"`.
  * With `camera=` the What-to-check card stays closed so screenshots are clean.
  *
- * `art=1` (P72) switches to the real laundry room (`LAUNDRY_ROOM`) and loads
- * its art bundle (`manifest=` overrides the URL, default `/maps/laundry/art.json`)
+ * `map=<key>` (P96) shows any registered map (`src/maps/index.ts`) instead of
+ * the laundry sketch; without it `art=1` means the laundry room.
+ * `art=1` (P72) switches to the real map (`LAUNDRY_ROOM` by default) and loads
+ * its art bundle (`manifest=` overrides the URL, default the map's `art.manifest`)
  * through `SceneView.loadArt`: lightmapped statics, probe-lit pawns, ACES at
  * the map exposure. `data-ready` then waits for the art to finish or fail,
  * markers default to hidden, and `pawns=x,y,z;x,y,z` places frozen pawns
@@ -16,7 +18,7 @@
  * the renderer and the art result for the capture script.
  */
 import { ACESFilmicToneMapping, NoToneMapping, PCFShadowMap, WebGLRenderer } from 'three';
-import { LAUNDRY_ROOM } from '../../maps/laundry-room';
+import { DEFAULT_MAP_KEY, mapByKey } from '../../maps';
 import { WebArtAssetSource } from '../../render/art/loader';
 import { staticUniformsOf } from '../../render/art/lightmapped';
 import { applyShadowPreset } from '../../render/post';
@@ -33,10 +35,17 @@ if (!canvas || !hud) throw new Error('scene.html is missing #scene or #hud');
 
 const params = new URLSearchParams(location.search);
 const fixedCamera = params.get('camera');
-const wantArt = params.get('art') === '1';
-const manifestUrl =
-  params.get('manifest') ?? LAUNDRY_ROOM.art?.manifest ?? '/maps/laundry/art.json';
-const map: MapDef = wantArt ? { ...LAUNDRY_ROOM, art: { manifest: manifestUrl } } : LAUNDRY_SKETCH;
+const mapKey = params.get('map');
+const realMap = mapByKey(mapKey ?? DEFAULT_MAP_KEY);
+if (!realMap) throw new Error(`scene.html: no registered map ${mapKey}`);
+const manifestUrl = params.get('manifest') ?? realMap.art?.manifest ?? null;
+/** Art loads with `art=1` when the map has a bundle (or `manifest=` names one). */
+const wantArt = params.get('art') === '1' && manifestUrl !== null;
+const map: MapDef = wantArt
+  ? { ...realMap, art: { manifest: manifestUrl } }
+  : mapKey !== null
+    ? realMap
+    : LAUNDRY_SKETCH;
 const fixedPawns = parsePawns(params.get('pawns'));
 const fixedPose = parsePose(params.get('pose'));
 /** A fixed camera (named or explicit) freezes the sim for clean screenshots. */
@@ -112,7 +121,7 @@ const artSource = wantArt ? new WebArtAssetSource(renderer) : null;
 if (artSource) {
   void view
     .loadArt({
-      manifestUrl,
+      manifestUrl: manifestUrl!,
       source: artSource,
       onProgress: (p) => {
         const mb = (n: number): string => `${(n / 1e6).toFixed(1)} MB`;

@@ -12,7 +12,7 @@
  * per device. A demo fails on a console error, an uncaught page error, a
  * failed request, a bad HTTP status, `body[data-ready="1"]` never appearing
  * (the art-loading demos get `ART_READY_TIMEOUT_MS`, since `data-ready` waits
- * for the laundry art bundle),
+ * for the map's art bundle),
  * or a blank frame (the canvas, or the page when there is none, is
  * screenshotted a few seconds after load and must show several distinct
  * colors with real contrast). Only requests to the page's own host count:
@@ -21,8 +21,11 @@
  * (default `$TMPDIR/ut-tiny-preview-smoke`). `EXTRA_PAGES` adds demo URLs with a
  * query (the scene demo with `?art=1`, P75).
  *
- * Before the demos, the art bundles are checked (P75): every manifest in
- * `ART_MANIFESTS` must be served as `application/json` and parse, and each
+ * The art pages and manifests are derived (P96, `artPlan`): a registry demo or an
+ * `EXTRA_PAGES` entry whose `map` (`src/maps/index.ts`) has `MapDef.art` set is an
+ * art page, and that map's manifest is checked.
+ * Before the demos, the art bundles are checked (P75): every derived manifest
+ * must be served as `application/json` and parse, and each
  * `.ktx2` it names (lightmaps, environment) as `image/ktx2` and `.glb` as
  * `model/gltf-binary`. The SPA fallback answers a missing file with
  * `index.html` and a 200, so the type is what proves the file is there.
@@ -37,7 +40,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { chromium, devices, type Browser, type BrowserContextOptions } from 'playwright-core';
-import { parseArgs } from './browser.ts';
+import { parseArgs, ssrLoad } from './browser.ts';
 import { DEMOS } from '../src/demos/registry.ts';
 
 const CHROMIUM_ARGS = [
@@ -63,22 +66,53 @@ const SCREENSHOT_TIMEOUT_MS = 90_000;
 /** The art loader's failure warning (`SceneView.loadArt`). */
 const ART_FAILURE_TEXT = 'placeholder brushes stay';
 
-/** Art manifests the deploy must serve, with their bundle files (P75). */
-export const ART_MANIFESTS: readonly string[] = ['/maps/laundry/art.json'];
-
-/** Demo pages loaded on top of the registry's, as `<slug>.html?<query>`. */
-export const EXTRA_PAGES: readonly { slug: string; query: string; label: string }[] = [
-  { slug: 'scene', query: 'art=1', label: 'scene-art' },
+/** Demo pages loaded on top of the registry's, as `<slug>.html?<query>`, on `map` if set. */
+export const EXTRA_PAGES: readonly PageSpec[] = [
+  { slug: 'scene', query: 'art=1', label: 'scene-art', map: 'laundry-room' },
 ];
 
-/** Demos that load the laundry art (every `createClient` demo on `LAUNDRY_ROOM`). */
-const ART_SLUGS = new Set([
-  'laundry-walkabout',
-  'combat-sandbox',
-  'bot-deathmatch',
-  'arsenal-sandbox',
-  'scene-art',
-]);
+/** What the smoke derives from the demo and map registries (P96). */
+export interface ArtPlan {
+  /** Art manifests the deploy must serve, with their bundle files (P75). */
+  readonly manifests: readonly string[];
+  /** Page labels that load a map's art: the long timeout, the loading bar, the warning. */
+  readonly slugs: ReadonlySet<string>;
+}
+
+/**
+ * Art pages and manifests: a demo (or extra page) whose `map` has an art bundle is an
+ * art page, and every such map's manifest is checked once. `mapArt` is map key → its
+ * `MapDef.art.manifest`, or null for a grey-box map.
+ */
+export function artPlan(
+  demos: readonly { slug: string; map?: string }[],
+  extras: readonly PageSpec[],
+  mapArt: Readonly<Record<string, string | null>>,
+): ArtPlan {
+  const manifests: string[] = [];
+  const slugs = new Set<string>();
+  const pages = [...demos.map((d) => ({ label: d.slug, map: d.map })), ...extras];
+  for (const p of pages) {
+    if (p.map === undefined) continue;
+    if (!(p.map in mapArt)) throw new Error(`${p.label}: map ${p.map} is not registered`);
+    const manifest = mapArt[p.map];
+    if (!manifest) continue;
+    slugs.add(p.label);
+    if (!manifests.includes(manifest)) manifests.push(manifest);
+  }
+  return { manifests, slugs };
+}
+
+/** Map key → art manifest (or null) for every registered map, read through Vite. */
+async function loadMapArt(): Promise<Record<string, string | null>> {
+  const mod = await ssrLoad<{ MAPS: Record<string, { art?: { manifest: string } }> }>(
+    '/src/maps/index.ts',
+  );
+  return Object.fromEntries(
+    Object.entries(mod.MAPS).map(([key, map]) => [key, map.art?.manifest ?? null]),
+  );
+}
+
 const POLL_MS = 15_000;
 
 interface Device {
@@ -390,7 +424,7 @@ async function headType(url: string): Promise<{ status: number; type: string }> 
  */
 export async function checkArtAssets(
   base: string,
-  manifests: readonly string[] = ART_MANIFESTS,
+  manifests: readonly string[],
 ): Promise<string[]> {
   const failures: string[] = [];
   for (const path of manifests) {
@@ -437,6 +471,8 @@ interface PageSpec {
   readonly slug: string;
   readonly label: string;
   readonly query?: string;
+  /** Registered map key the page plays on (`src/maps/index.ts`). */
+  readonly map?: string;
 }
 
 async function runSlugs(
@@ -444,11 +480,12 @@ async function runSlugs(
   base: string,
   pages: readonly (string | PageSpec)[],
   outDir: string,
+  artSlugs: ReadonlySet<string> = new Set(),
 ): Promise<DemoResult[]> {
   const results: DemoResult[] = [];
   for (const entry of pages) {
     const spec: PageSpec = typeof entry === 'string' ? { slug: entry, label: entry } : entry;
-    const art = ART_SLUGS.has(spec.label);
+    const art = artSlugs.has(spec.label);
     const timeout = art ? ART_READY_TIMEOUT_MS : READY_TIMEOUT_MS;
     for (const device of DEVICES) {
       // card=0 so the What-to-check card does not cover the frame.
@@ -626,6 +663,22 @@ async function selfTest(browser: Browser, outDir: string): Promise<boolean> {
     }
     // The wait must time out against the wrong SHA.
     // Art bundle types: a good bundle passes; a wrong type, a 404 and HTML fail.
+    const plan = artPlan(
+      [{ slug: 'a', map: 'arty' }, { slug: 'b', map: 'grey' }, { slug: 'c' }],
+      [{ slug: 'a', query: 'x=1', label: 'a-x', map: 'arty' }],
+      { arty: '/maps/arty/art.json', grey: null },
+    );
+    if ([...plan.slugs].join() !== 'a,a-x' || plan.manifests.join() !== '/maps/arty/art.json') {
+      ok = false;
+      console.error(
+        `self-test: artPlan derived ${JSON.stringify([...plan.slugs])} ${JSON.stringify(plan.manifests)}`,
+      );
+    }
+    const mapArt = await loadMapArt();
+    if (!artPlan(DEMOS, EXTRA_PAGES, mapArt).manifests.length) {
+      ok = false;
+      console.error('self-test: no art manifest derived from the registries');
+    }
     const good = await checkArtAssets(base, ['/good/art.json']);
     if (good.length) {
       ok = false;
@@ -709,7 +762,11 @@ try {
     await waitForDeploy(base, sha, Number(args.get('wait') ?? 15), () =>
       fetchDeployStatus(repo, sha),
     );
-    const artFailures = await checkArtAssets(base);
+    const plan = artPlan(DEMOS, EXTRA_PAGES, await loadMapArt());
+    console.log(
+      `art pages: ${[...plan.slugs].join(', ') || 'none'}; manifests: ${plan.manifests.join(', ') || 'none'}`,
+    );
+    const artFailures = await checkArtAssets(base, plan.manifests);
     console.log(`${artFailures.length ? 'FAIL' : 'ok  '} art bundle types`);
     for (const f of artFailures) console.log(`       ${f}`);
     const only = args.get('demo')?.split(',');
@@ -717,7 +774,7 @@ try {
       ...DEMOS.map((d) => d.slug),
       ...EXTRA_PAGES.map((p) => ({ ...p })),
     ].filter((p) => !only || only.includes(typeof p === 'string' ? p : p.label));
-    const results = await runSlugs(browser, base, pages, outDir);
+    const results = await runSlugs(browser, base, pages, outDir, plan.slugs);
     failed = artFailures.length > 0 || results.some((r) => r.failures.length > 0);
     console.log(failed ? 'preview-smoke FAILED' : 'preview-smoke ok');
   }

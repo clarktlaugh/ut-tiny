@@ -1,5 +1,5 @@
 /** Small synthetic maps for nav tests. */
-import type { Brush, MapDef, NavLinkDef, Vec3, VolumeDef } from '../sim/types';
+import type { Brush, MapDef, MoverDef, NavLinkDef, Vec3, VolumeDef } from '../sim/types';
 
 export const v = (x: number, y: number, z: number): Vec3 => ({ x, y, z });
 
@@ -16,7 +16,12 @@ export function span(min: Vec3, max: Vec3): Brush {
 /** A 20 × 20 m room (x, z ∈ ±10) with floor at y 0 and a ceiling at `height`, plus `extra` brushes. */
 export function testRoom(
   extra: Brush[] = [],
-  opts: { height?: number; navLinks?: NavLinkDef[]; volumes?: VolumeDef[] } = {},
+  opts: {
+    height?: number;
+    navLinks?: NavLinkDef[];
+    volumes?: VolumeDef[];
+    movers?: MoverDef[];
+  } = {},
 ): MapDef {
   const h = opts.height ?? 10;
   return {
@@ -36,5 +41,6 @@ export function testRoom(
     navLinks: opts.navLinks ?? [],
     cameras: [],
     ambience: { loops: [], reverb: 'none' },
+    ...(opts.movers ? { movers: opts.movers } : {}),
   };
 }

@@ -1,0 +1,125 @@
+{
+  "prop": "chair",
+  "map": "kids-bedroom",
+  "scale": 40.0,
+  "placement": {
+    "x": 36.0,
+    "y": 0.0,
+    "z": -14.0
+  },
+  "bounds": {
+    "min": {
+      "x": 27.6953,
+      "y": -0.0796,
+      "z": -22.0
+    },
+    "max": {
+      "x": 44.0,
+      "y": 30.0,
+      "z": 7.0
+    }
+  },
+  "parts": {
+    "chairBase": {
+      "min": {
+        "x": 29.8082,
+        "y": 0.8,
+        "z": -19.3908
+      },
+      "max": {
+        "x": 42.1918,
+        "y": 2.0,
+        "z": -7.6
+      }
+    },
+    "casters": {
+      "min": {
+        "x": 29.7859,
+        "y": 0.0,
+        "z": -19.52
+      },
+      "max": {
+        "x": 42.2141,
+        "y": 1.35,
+        "z": -7.65
+      }
+    },
+    "gasLift": {
+      "min": {
+        "x": 33.0,
+        "y": 2.0,
+        "z": -17.0
+      },
+      "max": {
+        "x": 39.0,
+        "y": 16.0,
+        "z": -7.05
+      }
+    },
+    "seat": {
+      "min": {
+        "x": 28.0,
+        "y": 16.0,
+        "z": -22.0
+      },
+      "max": {
+        "x": 40.0,
+        "y": 18.0,
+        "z": -6.0
+      }
+    },
+    "backrest": {
+      "min": {
+        "x": 39.98,
+        "y": 16.0,
+        "z": -22.0
+      },
+      "max": {
+        "x": 44.0,
+        "y": 30.0,
+        "z": -6.0
+      }
+    },
+    "armrests": {
+      "min": {
+        "x": 30.0,
+        "y": 16.4,
+        "z": -22.0
+      },
+      "max": {
+        "x": 40.0,
+        "y": 24.0,
+        "z": -6.0
+      }
+    },
+    "backpack": {
+      "min": {
+        "x": 27.6953,
+        "y": -0.0796,
+        "z": -5.0
+      },
+      "max": {
+        "x": 44.0,
+        "y": 9.14,
+        "z": 7.0
+      }
+    }
+  },
+  "materials": [
+    "chrome-piston",
+    "fabric-backpack",
+    "fabric-pocket",
+    "fabric-seam",
+    "fabric-seat",
+    "fabric-strap",
+    "metal-mechanism",
+    "metal-zipper",
+    "plastic-caster",
+    "plastic-chair",
+    "plastic-chairbase",
+    "plastic-cover"
+  ],
+  "triangles": 5322,
+  "glbBytes": 124008,
+  "generator": "chair.py"
+}

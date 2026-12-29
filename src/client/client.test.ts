@@ -75,7 +75,7 @@ class FakeAudio implements AudioBackend<number> {
   }
   play(_b: number, cue: SoundCue): VoiceHandle {
     this.cues.push(cue);
-    return { stop() {} };
+    return { stop() {}, setPosition() {} };
   }
   setBusGain(): void {}
   setMasterGain(): void {}
@@ -604,7 +604,7 @@ class LoopAudio extends FakeAudio {
   reverbs: (number | null)[] = [];
   playLoop(_b: number, cue: { sound: string }): VoiceHandle {
     this.loops.push(cue.sound);
-    return { stop: () => void this.stopped++ };
+    return { stop: () => void this.stopped++, setPosition: () => {} };
   }
   setReverb(impulse: unknown, wet: number): void {
     this.reverbs.push(impulse ? wet : null);
