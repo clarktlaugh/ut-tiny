@@ -4,7 +4,7 @@
  * §12 tick budget.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { carryBetween, MoverSystem, quatFromAxisAngle, turnYaw } from './movers';
+import { carryBetween, CORNER_EASE, MoverSystem, quatFromAxisAngle, turnYaw } from './movers';
 import { rotateVec } from './physics/shapes';
 import {
   Buttons,
@@ -416,6 +416,214 @@ describe('movers in a world', () => {
       expect.objectContaining({ type: 'death', victim: id, damageType: 'mover' }),
     );
   });
+});
+
+/** Yaw about +Y of a yaw-only quaternion, in [−π, π). */
+function yawOf(q: { y: number; w: number }): number {
+  const a = 2 * Math.atan2(q.y, q.w);
+  return ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+}
+
+/** `a` wrapped into [−π, π). */
+function wrapDiff(a: number): number {
+  return ((((a + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) - Math.PI;
+}
+
+/** The horizontal direction of a brush's local +X under its rotation. */
+function longAxis(q: { x: number; y: number; z: number; w: number }): { x: number; z: number } {
+  const d = rotateVec(q, v(1, 0, 0));
+  return { x: d.x, z: d.z };
+}
+
+describe('faceTravel path movers (P162)', () => {
+  /** The square loop (10 m legs, 5 m/s), a 4 × 0.5 × 2 brush lying along the first leg, facing its travel. */
+  const FACING: MoverDef = {
+    brush: box(v(0, 1, 0), v(4, 0.5, 2)),
+    motion: { ...SQUARE.motion, faceTravel: true } as MoverDef['motion'],
+  };
+  const SPEED = 5;
+  const LEG = 10;
+  /** Half the easing span at each corner of the square, m. */
+  const SPAN = CORNER_EASE * LEG;
+  /** Pose at `s` metres along the loop from the first waypoint. */
+  const at = (sys: MoverSystem, s: number) => sys.poseAt(0, Math.round((s / SPEED) * TICK_RATE));
+  /** The loop runs +X, +Z, −X, −Z: clockwise seen from above, a quarter turn to the right each corner. */
+  const LEG_YAW = [0, -Math.PI / 2, -Math.PI, Math.PI / 2];
+
+  it('lies along each leg of a rectangular loop, turned the short way at each corner', () => {
+    const sys = new MoverSystem([FACING]);
+    for (const [leg, yaw] of LEG_YAW.entries()) {
+      const mid = at(sys, leg * LEG + LEG / 2);
+      expect(yawOf(mid.rotation), `leg ${leg}`).toBeCloseTo(
+        yawOf({ y: Math.sin(yaw / 2), w: Math.cos(yaw / 2) }),
+        6,
+      );
+    }
+    const dir = (s: number) => longAxis(at(sys, s).rotation);
+    expect(dir(5).x).toBeCloseTo(1, 6);
+    expect(dir(15).z).toBeCloseTo(1, 6);
+    expect(dir(25).x).toBeCloseTo(-1, 6);
+    expect(dir(35).z).toBeCloseTo(-1, 6);
+    // Without the flag the brush keeps its yaw all the way round.
+    const plain = new MoverSystem([{ ...FACING, motion: SQUARE.motion }]);
+    for (const s of [5, 15, 25, 35])
+      expect(yawOf(plain.poseAt(0, Math.round((s / SPEED) * TICK_RATE)).rotation)).toBe(0);
+  });
+
+  it('turns through each corner within the easing span, half way at the corner, monotonically', () => {
+    const sys = new MoverSystem([FACING]);
+    for (let corner = 1; corner <= 4; corner++) {
+      const c = corner * LEG;
+      const before = LEG_YAW[corner - 1]!;
+      const after = LEG_YAW[corner % 4]!;
+      const rel = (s: number) => wrapDiff(yawOf(at(sys, s % (4 * LEG)).rotation) - before);
+      // Untouched up to the span, done at the span: a quarter turn to the right.
+      expect(rel(c - SPAN - 0.05), `corner ${corner} before`).toBeCloseTo(0, 6);
+      expect(
+        yawOf(at(sys, (c + SPAN + 0.05) % (4 * LEG)).rotation),
+        `corner ${corner} after`,
+      ).toBeCloseTo(yawOf({ y: Math.sin(after / 2), w: Math.cos(after / 2) }), 6);
+      expect(rel(c), `corner ${corner} middle`).toBeCloseTo(-Math.PI / 4, 6);
+      // Monotonic and continuous through the arc (a few degrees a tick at most).
+      let last = 0;
+      for (let s = c - SPAN; s <= c + SPAN + 1e-9; s += SPEED / TICK_RATE) {
+        const r = rel(s);
+        expect(r).toBeLessThanOrEqual(last + 1e-9);
+        expect(last - r).toBeLessThan(0.2);
+        last = r;
+      }
+      expect(last).toBeCloseTo(-Math.PI / 2, 2);
+    }
+    // At the first waypoint (phase 0) a loop mover is half way through its closing turn.
+    expect(yawOf(sys.poseAt(0, 0).rotation)).toBeCloseTo(Math.PI / 4, 6);
+  });
+
+  it('reports the yaw rate as angular velocity about +Y through a corner and none on a straight', () => {
+    const sys = new MoverSystem([FACING]);
+    const tickAt = (s: number) => Math.round((s / SPEED) * TICK_RATE);
+    expectNear(sys.kinematicsAt(0, tickAt(5)).angularVelocity, v(0, 0, 0));
+    const k = sys.kinematicsAt(0, tickAt(LEG));
+    // A quarter turn over 2 × SPAN metres at SPEED, steepest (×1.5) in the middle of the smoothstep.
+    const peak = (-(Math.PI / 2) * 1.5) / ((2 * SPAN) / SPEED);
+    expect(k.angularVelocity.y).toBeCloseTo(peak, 1);
+    expect(k.angularVelocity.x).toBe(0);
+    expect(k.angularVelocity.z).toBe(0);
+    expect(k.velocity.x + k.velocity.z).toBeCloseTo(SPEED, 3);
+  });
+
+  it('keeps the forward heading on the way back of a pingPong path, and through a vertical leg', () => {
+    const bend: MoverDef = {
+      brush: box(v(0, 1, 0), v(4, 0.5, 2)),
+      motion: {
+        kind: 'path',
+        waypoints: [v(0, 1, 0), v(10, 1, 0), v(10, 6, 0), v(10, 6, 10)],
+        speed: 5,
+        mode: 'pingPong',
+        faceTravel: true,
+      },
+    };
+    const sys = new MoverSystem([bend]);
+    const total = 25;
+    const yawAt = (s: number) => yawOf(sys.poseAt(0, Math.round((s / SPEED) * TICK_RATE)).rotation);
+    // Up the vertical leg the heading does not change; the only corner is at its top (span 0.5 m).
+    expect(yawAt(12.5)).toBeCloseTo(0, 6);
+    expect(yawAt(14.4)).toBeCloseTo(0, 6);
+    expect(yawAt(15.6)).toBeCloseTo(-Math.PI / 2, 6);
+    expect(yawAt(20)).toBeCloseTo(-Math.PI / 2, 6);
+    // Coming back (cycle − s) it reverses: same heading at the same place.
+    expect(yawAt(2 * total - 20)).toBeCloseTo(-Math.PI / 2, 6);
+    expect(yawAt(2 * total - 5)).toBeCloseTo(0, 6);
+    // Reversing at an end is no turn.
+    expect(yawAt(total)).toBeCloseTo(-Math.PI / 2, 6);
+    expect(yawAt(0)).toBeCloseTo(0, 6);
+  });
+
+  it('boxes each leg along its heading plus the swing at each corner for the bot hazards', () => {
+    const sys = new MoverSystem([FACING]);
+    const boxes = sys.sweptBoxes(0);
+    expect(boxes).toHaveLength(8);
+    // Leg 0 runs +X with the 4 m side along it: 2 m across. Leg 1 runs +Z: 2 m across in x.
+    expect(boxes[0]!.max.z - boxes[0]!.min.z).toBeCloseTo(2, 6);
+    expect(boxes[1]!.max.x - boxes[1]!.min.x).toBeCloseTo(2, 6);
+    expect(boxes[1]!.max.z - boxes[1]!.min.z).toBeCloseTo(LEG + 4, 6);
+    // The swing at the first corner: the brush's circumscribed circle from a span before to a span after.
+    const r = Math.hypot(2, 1);
+    const swing = boxes[4]!;
+    expect(swing.min.x).toBeCloseTo(10 - SPAN - r, 6);
+    expect(swing.max.x).toBeCloseTo(10 + r, 6);
+    expect(swing.min.z).toBeCloseTo(-r, 6);
+    expect(swing.max.z).toBeCloseTo(SPAN + r, 6);
+    const all = sys.sweptBounds(0);
+    expect(all.min.x).toBeCloseTo(-r, 6);
+    expect(all.max.z).toBeCloseTo(10 + r, 6);
+    // A plain square is still four bands.
+    expect(new MoverSystem([SQUARE]).sweptBoxes(0)).toHaveLength(4);
+  });
+
+  it('carries a rider round a corner and turns it with the brush', async () => {
+    // A wide, slow loop so a pawn can stand on it: 20 m legs at 2 m/s, the brush 6 × 0.5 × 6.
+    const slow: MoverDef = {
+      brush: box(v(0, 0.25, 0), v(6, 0.5, 6)),
+      motion: {
+        kind: 'path',
+        waypoints: [v(0, 0.25, 0), v(20, 0.25, 0), v(20, 0.25, 20), v(0, 0.25, 20)],
+        speed: 2,
+        mode: 'loop',
+        faceTravel: true,
+      },
+    };
+    // Spawn 2 m ahead of the brush centre on the first leg, standing on the brush. The first
+    // waypoint is the loop's closing corner, so the brush finishes that turn over the first 2 m
+    // (1 s); the pawn slides a little before the carry takes hold, then rides where it stands.
+    const w = await world(moverMap([slow], v(2, 0.5, 0)));
+    const id = w.addPlayer('p', { name: 'P', isBot: false });
+    run(w, 60);
+    const m0 = moverEntity(w);
+    expect(yawOf(m0.rotation)).toBeCloseTo(0, 6);
+    const yaw0 = pawn(w, id).yaw;
+    const dx = pawn(w, id).position.x - m0.position.x;
+    const dz = pawn(w, id).position.z - m0.position.z;
+    expect(pawn(w, id).grounded).toBe(true);
+    expect(Math.hypot(dx, dz)).toBeLessThan(3);
+    const follow = (): InputCommand => ({ ...NULL_INPUT, yaw: pawn(w, id).yaw });
+    // 2 m along; the corner at 20 m is 9 s away and its turn is done 1 s after.
+    run(w, 10 * TICK_RATE, follow, id);
+    const m = moverEntity(w);
+    const p = pawn(w, id);
+    expect(p.grounded).toBe(true);
+    expect(yawOf(m.rotation)).toBeCloseTo(-Math.PI / 2, 3);
+    // The pawn turned a quarter to the right with the brush and its spot on the roof turned with it.
+    expect(p.yaw - yaw0).toBeCloseTo(-Math.PI / 2, 2);
+    expect(p.position.x - m.position.x).toBeCloseTo(-dz, 1);
+    expect(p.position.z - m.position.z).toBeCloseTo(dx, 1);
+  });
+
+  it('two worlds with a facing mover and riders agree after 600 ticks', async () => {
+    const map = flatMap({
+      movers: [FACING],
+      spawns: [
+        { position: v(0, 1.5, 0), yaw: 0, pitch: 0 },
+        { position: v(5, 0, 5), yaw: Math.PI, pitch: 0 },
+      ],
+    });
+    const play = async () => {
+      const w = await world(map, 2);
+      const ids = [0, 1].map((n) =>
+        w.addPlayer(`bot:${n}`, { name: `Bot ${n}`, isBot: true, skill: n }),
+      );
+      for (let t = 1; t <= 600; t++) {
+        const inputs = new Map<PawnId, InputCommand>();
+        ids.forEach((pid, n) => inputs.set(pid, scriptedInput(n, t)));
+        w.step(inputs);
+      }
+      return w.getState();
+    };
+    const a = await play();
+    const b = await play();
+    expect(a).toEqual(b);
+    const mover = a.entities.find((e) => e.kind === 'mover') as MoverState;
+    expect(Math.abs(yawOf(mover.rotation))).toBeGreaterThan(0);
+  }, 60_000);
 });
 
 describe('movers: determinism and budget', () => {

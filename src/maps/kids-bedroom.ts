@@ -364,7 +364,9 @@ const RUG = { x: 2, z: 2, diameter: 30, thick: 0.3 };
 /**
  * Toy train on a closed loop of track around the rug (§7.5): a 0.4 m track
  * bed and three 6 × 3.6 × 2 m cars (5 cm wooden toy cars) at 9 m/s, a little
- * faster than a run. Car roofs are 1.8 m up: a double jump to ride.
+ * faster than a run. Car roofs are 1.8 m up: a double jump to ride. The cars
+ * are modelled along +X, the first leg's direction, and turn to face the
+ * track on the other legs (`faceTravel`, P162).
  */
 const TRACK = { minX: -16, maxX: 20, minZ: -32, maxZ: 36, width: 4, thick: 0.4 };
 const TRAIN = { length: 6, width: 3.6, height: 1.4, speed: 9, cars: 3, spacing: 7 };
@@ -704,7 +706,14 @@ const movers: MoverDef[] = Array.from({ length: TRAIN.cars }, (_, i) => ({
     TRAIN_PATH[0]!,
     v(TRAIN.length, TRAIN.height, TRAIN.width),
   ),
-  motion: { kind: 'path', waypoints: TRAIN_PATH, speed: TRAIN.speed, mode: 'loop' },
+  // The cars face along the track and swing round each corner (P162).
+  motion: {
+    kind: 'path',
+    waypoints: TRAIN_PATH,
+    speed: TRAIN.speed,
+    mode: 'loop',
+    faceTravel: true,
+  },
   // Cars follow the engine at `spacing` along the loop (the engine leads, so it has the largest phase).
   phase: ((TRAIN.cars - 1 - i) * TRAIN.spacing) / TRAIN_LOOP,
   carry: true,
