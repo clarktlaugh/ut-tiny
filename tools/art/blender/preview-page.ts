@@ -130,6 +130,18 @@ const HIDES: Record<string, Record<string, string[]>> = {
       'glass-cup',
       'food-soda',
     ],
+    // P120, batch 2: the screen wall. The sub cones pulse from `JumpPadState.active` (the
+    // sidecar's `scheduled` table).
+    screen: ['plastic-bezel', 'emissive-screen', 'plastic-cable'],
+    speakers: ['wood-speaker', 'wood-subwoofer', 'fabric-grille'],
+    console: [
+      'wood-console',
+      'metal-receiver',
+      'emissive-display',
+      'plastic-cablebox',
+      'fabric-speaker',
+      'glass-candle',
+    ],
   },
 };
 

@@ -1,0 +1,243 @@
+{
+  "prop": "speakers",
+  "map": "home-theater",
+  "scale": 40.0,
+  "placement": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": -45.15
+  },
+  "bounds": {
+    "min": {
+      "x": -68.0,
+      "y": 0.0,
+      "z": -69.9
+    },
+    "max": {
+      "x": 68.0,
+      "y": 56.0,
+      "z": -37.94
+    }
+  },
+  "parts": {
+    "towerLeft": {
+      "min": {
+        "x": -54.0,
+        "y": 0.0,
+        "z": -52.0
+      },
+      "max": {
+        "x": -44.0,
+        "y": 56.0,
+        "z": -38.26
+      }
+    },
+    "grilleLeft": {
+      "min": {
+        "x": -53.5,
+        "y": 2.0,
+        "z": -38.3
+      },
+      "max": {
+        "x": -44.5,
+        "y": 29.0,
+        "z": -37.94
+      }
+    },
+    "driversLeft": {
+      "min": {
+        "x": -51.95,
+        "y": 33.05,
+        "z": -39.05
+      },
+      "max": {
+        "x": -46.05,
+        "y": 51.95,
+        "z": -38.02
+      }
+    },
+    "subLeft": {
+      "min": {
+        "x": -68.0,
+        "y": 0.0,
+        "z": -69.9
+      },
+      "max": {
+        "x": -50.0,
+        "y": 17.02,
+        "z": -52.5
+      }
+    },
+    "subTopLeft": {
+      "min": {
+        "x": -68.0,
+        "y": 17.0,
+        "z": -69.9
+      },
+      "max": {
+        "x": -50.0,
+        "y": 18.0,
+        "z": -52.5
+      }
+    },
+    "subGrilleLeft": {
+      "min": {
+        "x": -64.85,
+        "y": 17.55,
+        "z": -66.85
+      },
+      "max": {
+        "x": -53.15,
+        "y": 18.0,
+        "z": -55.15
+      }
+    },
+    "subClothLeft": {
+      "min": {
+        "x": -67.0,
+        "y": 1.0,
+        "z": -52.5
+      },
+      "max": {
+        "x": -51.0,
+        "y": 17.0,
+        "z": -51.94
+      }
+    },
+    "subConeLeft": {
+      "min": {
+        "x": -64.55,
+        "y": 15.4,
+        "z": -66.55
+      },
+      "max": {
+        "x": -53.45,
+        "y": 17.15,
+        "z": -55.45
+      }
+    },
+    "towerRight": {
+      "min": {
+        "x": 44.0,
+        "y": 0.0,
+        "z": -52.0
+      },
+      "max": {
+        "x": 54.0,
+        "y": 56.0,
+        "z": -38.26
+      }
+    },
+    "grilleRight": {
+      "min": {
+        "x": 44.5,
+        "y": 2.0,
+        "z": -38.3
+      },
+      "max": {
+        "x": 53.5,
+        "y": 29.0,
+        "z": -37.94
+      }
+    },
+    "driversRight": {
+      "min": {
+        "x": 46.05,
+        "y": 33.05,
+        "z": -39.05
+      },
+      "max": {
+        "x": 51.95,
+        "y": 51.95,
+        "z": -38.02
+      }
+    },
+    "subRight": {
+      "min": {
+        "x": 50.0,
+        "y": 0.0,
+        "z": -69.9
+      },
+      "max": {
+        "x": 68.0,
+        "y": 17.02,
+        "z": -52.5
+      }
+    },
+    "subTopRight": {
+      "min": {
+        "x": 50.0,
+        "y": 17.0,
+        "z": -69.9
+      },
+      "max": {
+        "x": 68.0,
+        "y": 18.0,
+        "z": -52.5
+      }
+    },
+    "subGrilleRight": {
+      "min": {
+        "x": 53.15,
+        "y": 17.55,
+        "z": -66.85
+      },
+      "max": {
+        "x": 64.85,
+        "y": 18.0,
+        "z": -55.15
+      }
+    },
+    "subClothRight": {
+      "min": {
+        "x": 51.0,
+        "y": 1.0,
+        "z": -52.5
+      },
+      "max": {
+        "x": 67.0,
+        "y": 17.0,
+        "z": -51.94
+      }
+    },
+    "subConeRight": {
+      "min": {
+        "x": 53.45,
+        "y": 15.4,
+        "z": -66.55
+      },
+      "max": {
+        "x": 64.55,
+        "y": 17.15,
+        "z": -55.45
+      }
+    }
+  },
+  "materials": [
+    "fabric-grille",
+    "metal-badge",
+    "metal-driverframe",
+    "metal-subgrille",
+    "metal-tweeter",
+    "paper-cone",
+    "plastic-baffle",
+    "plastic-basket",
+    "plastic-cone",
+    "plastic-plinth",
+    "rubber-foot",
+    "rubber-surround",
+    "wood-speaker",
+    "wood-subwoofer"
+  ],
+  "triangles": 10224,
+  "glbBytes": 245576,
+  "generator": "speakers.py",
+  "scheduled": {
+    "subConeLeft": {
+      "jumpPad": 0
+    },
+    "subConeRight": {
+      "jumpPad": 1
+    }
+  }
+}
