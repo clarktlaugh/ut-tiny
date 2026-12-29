@@ -40,6 +40,24 @@ export interface DemoEntry {
 
 export const DEMOS: readonly DemoEntry[] = [
   {
+    slug: 'kitchen-art-tour',
+    title: 'Kitchen art tour',
+    map: 'kitchen',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P116',
+    updated: '2026-12-29',
+    whatToCheck:
+      'The realistic Kitchen on a guided tour: six cameras and seven close-ups, materials at 0.5 m in Macro mode, the window daylight, the under-cabinet LEDs and the fridge lamp, the ambience and the frame rate on the phone.',
+    checklist: [
+      'Next and Back through the thirteen stops: the room reads as a real kitchen seen by someone 4.5 cm tall; glazed tile, granite, brushed steel, enamel, painted wood, glass, plastic and the oranges’ skin all look like their materials from 5 m.',
+      'Macro (M) at any stop locks the camera 0.5 m from the surface under the crosshair: the tile glaze and grout, the granite speckle, the steel’s brushing, the wood grain, the juice film’s skin still show; no blurry texels. Detail off in Options shows the macro texture alone.',
+      'Lighting: the daylight through the window over the sink with its hard shadow on the counter and the floor, the LED strips under the uppers washing the backsplash, the fridge lamp lighting the shelves through the open door, the hood lamps, the dome overhead. Grey box in Options reloads the brushes for comparison.',
+      'Frame rate with the Perf overlay: low on the phone stays playable; high on desktop keeps bloom and AO without stutter. Switch presets live in Options.',
+      'Ambience: the fridge compressor humming low at the back of the fridge, the range hood’s fan in the hood, the odd drip into the basin; Free walk (G) roams from the current camera with the full movement set.',
+    ],
+  },
+  {
     slug: 'bedroom-art-tour',
     title: "Kid's Bedroom art tour",
     map: 'kids-bedroom',
