@@ -44,6 +44,15 @@ SPOTS = {
         ("desk", (54.0, 36.0, -12.0)),
         ("shelf top", (40.0, 54.0, -54.0)),
     ],
+    # P115: the Kitchen's landmarks (KITCHEN_LANDMARKS), a pawn's chest height over each.
+    "kitchen": [
+        ("floor centre", (-10.0, 6.0, 0.0)),
+        ("cutting board", (-16.0, 44.0, -58.0)),
+        ("table top", (24.0, 36.0, 24.0)),
+        ("in the fridge", (66.0, 7.0, -50.0)),
+        ("in the pot", (30.0, 44.0, -52.0)),
+        ("hood top", (34.0, 78.0, -65.0)),
+    ],
 }
 SPHERE_PX = 160
 ALBEDO = 0.5

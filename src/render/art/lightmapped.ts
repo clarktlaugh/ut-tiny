@@ -34,6 +34,7 @@ import {
   type PointLight,
   type Texture,
   type IUniform,
+  Vector3,
 } from 'three';
 import type { LightDef, MaterialId } from '../../sim/types';
 import type { HookableShader } from '../materials/detailShader';
@@ -518,6 +519,49 @@ export interface ArtSceneOptions {
   chunks: Readonly<Record<string, string>>;
 }
 
+/**
+ * Slots GTAO's normal pass leaves out (`userData.noAO`, P92): lit panels are
+ * light sources, and glass (windows, shelves, the pot lid; opaque since P86)
+ * passes the ambient light, so neither should darken what is behind or under
+ * it.
+ */
+export function skipsAmbientOcclusion(slot: MaterialId): boolean {
+  return slot.startsWith(PANEL_PREFIX) || slot.startsWith('glass-');
+}
+
+/**
+ * A static mesh with less surface than this (game m²; 40 is a 16 cm square
+ * at the maps' 40× scale) stays out of GTAO's normal pass too: knobs, rivets,
+ * magnets, labels and stems are too small to occlude at AO scale, and each is
+ * a draw. P115: the Kitchen's `table` stop was 304 draws on high (§12: 300),
+ * 96 of them the normal pass, a third of those slots under this area.
+ */
+export const AO_MIN_AREA = 40;
+
+/** World-space surface area of a mesh's triangles (game m²). */
+export function meshArea(mesh: Mesh): number {
+  const geometry = mesh.geometry;
+  const pos = geometry.getAttribute('position');
+  if (!pos) return 0;
+  const index = geometry.getIndex();
+  const n = index ? index.count : pos.count;
+  const m = mesh.matrixWorld;
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  let area = 0;
+  for (let t = 0; t + 2 < n; t += 3) {
+    const i = index ? index.getX(t) : t;
+    const j = index ? index.getX(t + 1) : t + 1;
+    const k = index ? index.getX(t + 2) : t + 2;
+    a.fromBufferAttribute(pos, i).applyMatrix4(m);
+    b.fromBufferAttribute(pos, j).applyMatrix4(m).sub(a);
+    c.fromBufferAttribute(pos, k).applyMatrix4(m).sub(a);
+    area += 0.5 * b.cross(c).length();
+  }
+  return area;
+}
+
 /** What `applyArtScene` did, for tests and the overlay. */
 export interface ArtSceneReport {
   meshes: number;
@@ -557,7 +601,11 @@ export function applyArtScene(root: Object3D, options: ArtSceneOptions): ArtScen
     child.material = material;
     child.castShadow = false;
     child.receiveShadow = true;
-    child.userData = { ...child.userData, art: { slot } };
+    child.userData = {
+      ...child.userData,
+      art: { slot },
+      ...(skipsAmbientOcclusion(slot) || meshArea(child) < AO_MIN_AREA ? { noAO: true } : {}),
+    };
     child.matrixAutoUpdate = false;
   });
   for (const m of loaded) m.dispose();
