@@ -78,8 +78,8 @@
       }
     },
     "ceiling-drywall": {
-      "set": "office-ceiling-001",
-      "tiling": 24,
+      "set": "painted-plaster-017",
+      "tiling": 40,
       "detail": {
         "set": "detail/ceiling",
         "tiling": 3
@@ -832,8 +832,8 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 7625963,
-    "triangles": 123070,
+    "bytes": 7728244,
+    "triangles": 123456,
     "drawCalls": 147
   },
   "notes": {
@@ -841,7 +841,7 @@
     "probes": "radiance SH9 (three.js SphericalHarmonics3 order), game axes",
     "environment": "equirectangular RGBA16F, three.js equirect convention, for PMREMGenerator.fromEquirectangular",
     "quality": "production",
-    "texelsPerMeter": 175.2,
+    "texelsPerMeter": 183.4,
     "movers": "movers.glb (P106): one node mover:<index> per MapDef.movers entry in mover-local game meters, probe-lit like a detail file; the renderer parents each to its mover view",
     "detail": "decals/decals.glb and decals/scatter.glb (P74) are probe-lit detail files (P81): no lightmap, band-0 probe term per vertex or instance; budget counts their triangles (scatter × instances) and draw calls, and the decal KTX2s"
   },

@@ -508,6 +508,8 @@ keeps the P88 card, byte for byte.
 | 2026-12-28 | The environment cubemap is captured at game (−10, 48, −20), not the room centre (P113)                                   | The steel and the backsplash are on the back and west L; the capture sits where their reflections are seen from                                                 |
 | 2026-12-29 | Flat detail pairs get an extra high-gain pair (`detail/pine`, `detail/melamine`), not a stronger `detailStrength` (P163) | ETC1S had already dropped a high pass of a few levels; the shader can only amplify its block noise. An extra pair keeps the laundry's family pair byte for byte |
 | 2026-12-29 | Carpet012 is contrast-compressed at pack time (`albedoContrast` 0.6), not tinted darker (P163)                           | `recolor` keeps the scan's 38:1 gap-to-tip ratio and the gain barely clipped; compressing it lifts the mean albedo and softens the tips in the sun bars         |
+| 2026-12-29 | The `ceiling` family is PaintedPlaster017 (the walls' roller-painted drywall); OfficeCeiling001 is dropped (P167)        | The drop-ceiling scan put a T-bar grid every 15 cm on every map's ceiling; a house ceiling is painted drywall. Plaster007 is weathered and stained              |
+| 2026-12-29 | Tape seams are feathered into the slab's own face (`feather_bands`), never boxes proud of it (P167)                      | Each box was its own lightmap island, so the bake drew every band as a panel of its own brightness with a dark outline; one chart bakes continuous              |
 
 ## 11. The prop pattern (P66)
 
@@ -903,7 +905,10 @@ npx vitest run tests/art/bedroom-room.test.ts
 `wood-door`, `metal-register`): one carpet slab with the register's opening cut out, the
 galvanised duct boot below it down to the kill volume's floor, the three-bar grille flush with
 the carpet (the slots between the bars are the trap), four walls with seams, pops and a toy-car
-scuff, the baseboard stopped at the door casing, the ceiling with a semi-flush paper-drum
+scuff (P167: the tape seams, on the walls and the ceiling, are `lib/shell.py`'s `feather_bands`, a
+0.5 mm tent raised out of the slab's own face and feathered over the band's 25 cm, so the
+unwrap keeps wall and seams one lightmap chart; separate proud boxes baked as panels with
+dark outlines), the baseboard stopped at the door casing, the ceiling with a semi-flush paper-drum
 fixture (canopy, stem, socket, a 35 cm paper drum closed by a paper diffuser, the A19 globe
 centred on the MapDef light) and a smoke detector, the window (vinyl frame, single-hung sashes
 with a meeting rail, 3 mm glass in the wall's middle, stool and apron) with inside-mount 2-inch
