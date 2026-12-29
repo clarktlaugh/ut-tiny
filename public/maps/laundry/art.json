@@ -59,8 +59,8 @@
       }
     },
     "ceiling-drywall": {
-      "set": "office-ceiling-001",
-      "tiling": 24,
+      "set": "painted-plaster-017",
+      "tiling": 40,
       "detail": {
         "set": "detail/ceiling",
         "tiling": 3
@@ -829,7 +829,7 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 8402608,
+    "bytes": 8402609,
     "triangles": 207913,
     "drawCalls": 122
   },

@@ -114,44 +114,62 @@ class Room:
 # ---------------------------------------------------------------------------
 
 
-def tape_seams(name, col, start, u_axis, z_range, inward_normal, length, extra_vertical=()):
-    """Raised joint-compound bands over the sheet joints of a wall: one horizontal at the
-    4 ft line and a vertical one every 8 ft (plus ``extra_vertical`` metres from ``start``).
+def feather_bands(obj, origin, u_axis, v_axis, inward_normal, bands, width: float | None = None,
+                  height: float | None = None) -> None:
+    """Raise joint-compound bands out of a slab's own face, in place: each band is a tent
+    ``height`` proud on its centre line, feathered to nothing at ``width / 2`` either side.
+
+    ``origin`` is a point on the face, ``u_axis`` and ``v_axis`` unit vectors in it and
+    ``inward_normal`` the face's normal into the room. ``bands`` are ``(axis, centre, lo, hi)``:
+    ``("u", c, lo, hi)`` is a band whose centre line is ``u = c`` for ``v`` in ``lo..hi`` (a
+    vertical joint on a wall), ``("v", c, lo, hi)`` one along ``u`` at ``v = c``. Where bands
+    cross, the higher lift wins, so a crossing is never twice as proud.
+
+    The bands used to be separate boxes standing proud of the face (P104). Each was its own
+    lightmap island beside the wall's, so the bake showed every band as a panel of its own
+    brightness with a dark outline (P167). Feathered into the face, a band tilts the surface
+    by a quarter of a degree, far under the unwrap's angle limit, so wall and bands stay one
+    chart and the lightmap stays continuous, the way a taped and sanded joint reads in a room.
+    """
+    w = DRYWALL["tape_w"] if width is None else width
+    h = DRYWALL["tape_h"] if height is None else height
+    o, u, v, n = Vector(origin), Vector(u_axis), Vector(v_axis), Vector(inward_normal)
+    half = w / 2
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    cuts = sorted({(axis, round(c + d, 6)) for axis, c, _lo, _hi in bands for d in (-half, 0.0, half)})
+    for axis, c in cuts:
+        no = u if axis == "u" else v
+        geom = bm.verts[:] + bm.edges[:] + bm.faces[:]
+        bmesh.ops.bisect_plane(bm, geom=geom, dist=1e-6, plane_co=o + no * c, plane_no=no)
+    for vert in bm.verts:
+        rel = vert.co - o
+        if abs(rel.dot(n)) > 1e-5:  # not on the face (the slab's back, a pocket, a groove)
+            continue
+        a, b = rel.dot(u), rel.dot(v)
+        lift = 0.0
+        for axis, c, lo, hi in bands:
+            across, along = (a, b) if axis == "u" else (b, a)
+            if lo - 1e-6 <= along <= hi + 1e-6:
+                lift = max(lift, h * max(0.0, 1.0 - abs(across - c) / half))
+        vert.co += n * lift
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+
+
+def tape_seams(wall, start, u_axis, z_range, inward_normal, length, extra_vertical=()):
+    """Feather the tape bands over a wall's sheet joints into its face (``feather_bands``):
+    one horizontal at the 4 ft line and a vertical one every 8 ft (plus ``extra_vertical``
+    metres from ``start``), floor to ceiling.
 
     ``start`` is the wall's corner on its face, ``u_axis`` the unit vector along the wall.
+    Call it after the booleans that cut the slab, so the cut faces are lifted too.
     """
-    pieces = []
-    w, h = DRYWALL["tape_w"], DRYWALL["tape_h"]
-    n = Vector(inward_normal)
-    u = Vector(u_axis)
     z0, z1 = z_range
-    base = Vector(start)
-
-    def band(a, b, zlo, zhi):
-        """A box from ``a`` to ``b`` along ``u`` between ``zlo`` and ``zhi``, ``h`` proud of the
-        wall and ``EMBED`` inside it, so no face of it lies on the wall's own face."""
-        lo = base + u * min(a, b)
-        hi = base + u * max(a, b)
-        corner_lo = Vector((min(lo.x, hi.x), min(lo.y, hi.y), zlo))
-        corner_hi = Vector((max(lo.x, hi.x), max(lo.y, hi.y), zhi))
-        for i in range(2):  # thickness along the normal, growing into the room
-            if abs(n[i]) > 0.5:
-                if n[i] > 0:
-                    corner_lo[i] -= EMBED
-                    corner_hi[i] = corner_lo[i] + EMBED + h
-                else:
-                    corner_hi[i] += EMBED
-                    corner_lo[i] = corner_hi[i] - EMBED - h
-        return span("tape", tuple(corner_lo), tuple(corner_hi), col)
-
-    zs = DRYWALL["sheet"]
-    pieces.append(band(0.0, length, zs - w / 2, zs + w / 2))
-    # Vertical bands stop at the horizontal one: two boxes sharing a volume render as a black
-    # square where they cross (coincident faces), so the joint is three boxes, never two.
-    for x in [x for x in (DRYWALL["sheet"] * 2, *extra_vertical) if 0.1 < x < length - 0.1]:
-        pieces.append(band(x - w / 2, x + w / 2, z0, zs - w / 2))
-        pieces.append(band(x - w / 2, x + w / 2, zs + w / 2, z1))
-    return mesh.join(pieces, name)
+    bands = [("v", DRYWALL["sheet"], 0.0, length)]
+    bands += [("u", x, z0, z1) for x in (DRYWALL["sheet"] * 2, *extra_vertical) if 0.1 < x < length - 0.1]
+    feather_bands(wall, start, u_axis, (0.0, 0.0, 1.0), inward_normal, bands)
 
 
 def nail_pops(name, col, start, u_axis, inward_normal, spots):
