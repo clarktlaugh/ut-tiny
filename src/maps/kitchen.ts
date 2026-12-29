@@ -1451,6 +1451,8 @@ export const KITCHEN: MapDef = {
   navLinks,
   cameras,
   ambience: { loops: ['fridge-hum', 'range-hood-fan', 'faucet-drip'], reverb: 'tiled-room' },
+  // Realistic art bundle (M6, P115): render-only; collision and nav stay on the brushes.
+  art: { manifest: '/maps/kitchen/art.json' },
 };
 
 export default KITCHEN;

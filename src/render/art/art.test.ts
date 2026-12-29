@@ -615,6 +615,79 @@ describe('lightmapped statics', () => {
     for (const m of loaded) expect(m.userData).toBeDefined();
   });
 
+  it('lights the emissive panels at their stills radiance; other slots stay unlit (P115)', async () => {
+    const { PANEL_GLOW, DEFAULT_PANEL_GLOW } = await import('./lightmapped');
+    const slots = ['emissive-led', 'emissive-clock', 'emissive-nightlight', 'steel-burner'];
+    const source = fakeArtSource({ slots });
+    const root = await source.gltf('/maps/kitchen/scene.glb');
+    const library = new Map<string, MeshStandardMaterial>();
+    applyArtScene(root, {
+      materialFor: (slot) => {
+        let m = library.get(slot);
+        if (!m) {
+          m = new MeshStandardMaterial({ name: slot, color: 0xf2e0c0 });
+          library.set(slot, m);
+        }
+        return m;
+      },
+      lighting: { lightMap: source.textures[0] ?? null, decode: { range: 2.5, rgbm: true } },
+      exposure: 38,
+      chunks: ShaderChunk,
+    });
+    const led = library.get('emissive-led')!;
+    expect(led.emissiveIntensity).toBe(PANEL_GLOW['emissive-led']);
+    expect(led.emissive.getHex()).toBe(led.color.getHex());
+    expect(led.emissiveMap).toBe(led.map);
+    expect(library.get('emissive-clock')!.emissiveIntensity).toBe(0.5);
+    // A panel without a figure (the bedroom's night-light) takes the placeholder strength.
+    expect(library.get('emissive-nightlight')!.emissiveIntensity).toBe(DEFAULT_PANEL_GLOW);
+    const burner = library.get('steel-burner')!;
+    expect(burner.emissive.getHex()).toBe(0);
+    // Panels stay out of GTAO's normal pass; an occluding slot does not.
+    const flags = new Map(
+      root.children.map((c) => [
+        (c.userData as { art: { slot: string } }).art.slot,
+        c.userData.noAO,
+      ]),
+    );
+    expect(flags.get('emissive-led')).toBe(true);
+    expect(flags.get('emissive-nightlight')).toBe(true);
+    // The fake's 2 m cubes (24 m²) are under AO_MIN_AREA: small props stay out too.
+    expect(flags.get('steel-burner')).toBe(true);
+    // Every lamp clips at the kitchen's exposure; the clock face is the dim one.
+    for (const k of ['emissive-dome', 'emissive-led', 'emissive-hoodlight', 'emissive-fridgelamp'])
+      expect(PANEL_GLOW[k]! * 38, k).toBeGreaterThan(16);
+  });
+
+  it('keeps meshes under AO_MIN_AREA of surface out of the GTAO normal pass (P115)', async () => {
+    const three = await import('three');
+    const { AO_MIN_AREA, meshArea } = await import('./lightmapped');
+    const root = new three.Group();
+    const big = new three.Mesh(new three.BoxGeometry(10, 10, 10), new three.MeshStandardMaterial());
+    big.material.name = 'wood-table';
+    const small = new three.Mesh(new three.BoxGeometry(2, 2, 2), new three.MeshStandardMaterial());
+    small.material.name = 'plastic-knob';
+    // Scale counts: a 2 m cube scaled 3× is 216 m².
+    const scaled = new three.Mesh(new three.BoxGeometry(2, 2, 2), new three.MeshStandardMaterial());
+    scaled.material.name = 'steel-pot';
+    scaled.scale.setScalar(3);
+    root.add(big, small, scaled);
+    root.updateMatrixWorld(true);
+    expect(meshArea(big)).toBeCloseTo(600, 6);
+    expect(meshArea(small)).toBeCloseTo(24, 6);
+    expect(meshArea(scaled)).toBeCloseTo(216, 6);
+    expect(AO_MIN_AREA).toBeGreaterThan(24);
+    applyArtScene(root, {
+      materialFor: (slot) => new MeshStandardMaterial({ name: slot }),
+      lighting: { lightMap: null, decode: { range: 2.5, rgbm: true } },
+      exposure: 38,
+      chunks: ShaderChunk,
+    });
+    expect(big.userData.noAO).toBeUndefined();
+    expect(small.userData.noAO).toBe(true);
+    expect(scaled.userData.noAO).toBeUndefined();
+  });
+
   it('drives the bulb in the bake units: inverse square, lumens / 683 / 4π × scale², luminance 1', () => {
     const light = new PointLight(0xffffff, 1.4, 0, 0);
     light.castShadow = true;

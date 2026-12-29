@@ -1621,3 +1621,161 @@ Before and after stills of the four stops are in `docs/art/bedroom/p164/` (befor
 The Cycles stills use the flat placeholder colour per family (`lib/materials.py`), so the
 dust cover and the bunnies are not dark or grey there. Only their shapes changed in
 `docs/art/bedroom/bed.jpg` and `underbed.jpg`.
+
+### The Kitchen (P115)
+
+`KITCHEN.art = { manifest: '/maps/kitchen/art.json' }`: `kitchen-layout` and every client demo on
+the map load the bundle behind the loading bar (`?art=0` keeps the grey box). The kitchen has no
+movers. Its scheduled pieces (the two back burners, the toaster's toast and lever) are static in the
+bundle: the coils are plain steel and the toast stays at the toasting pose. The game does not light a
+coil while its damage volume is on: that needs a scheduled-node table in the manifest, filed as P173
+(#321). Collision, the nav bake, routes and links are unchanged.
+
+#### The production bake
+
+`bash tools/art/build/build-map.sh kitchen` on a 4-core container (Blender 4.5.18, 2026-12-29), at
+the full production preset (2048² atlas, **512 spp × 2**). The container stops a background task at
+2 h, so the chain ran detached (`setsid nohup`) and was polled. The `textures`, `props` and `details`
+steps reproduced the committed files byte for byte. `room` rebuilt `shell.glb` with the same 10 810
+triangles and 40 bytes of float noise, so the committed shell was kept, as for the laundry room.
+No `build-kitchen.sh` is needed, but the generic chain needed five changes for this map:
+
+- **The floor is tiles** (`bake/common.py` `SHELL_PREFIXES`): `room_interior` found no floor slab
+  among the kitchen's shell brushes and stopped the lightmap step. `tile-floor` (the 56 tiles) and
+  `tile-grout` (the bed under them) are now shell prefixes; the air box reads (−80, 0, −70) to
+  (80, 104, 70). No other map has either material.
+- **The exposure row** (`EXPOSURE["kitchen"] = 38.0546`, P113's metered figure): a `--no-stills`
+  scene run leaves none in `.cache/kitchen-scene.json`, and the bake stops without one.
+- **The hot coils bake as steel** (`common.clear_pass_index`): the scene keys the two scheduled
+  coils' camera-only glow on `pass_index` 1 (P113's note for this packet). The environment capture is
+  a camera render and would show them lit for good; every bake step now zeroes `pass_index` on load.
+- **The capture point is per map** (`common.ENVIRONMENT_CENTER`, read by `environment.py` when there
+  is no `--center`): the kitchen's is game (−10, 48, −20), P113's decision (section 13). The laundry
+  room and the bedroom have no row and keep the room centre.
+- **The contact sheet's spheres** (`contact_sheet.py` `SPOTS["kitchen"]`) stand at six landmarks
+  instead of the laundry's sample points: floor centre, cutting board, table top, in the fridge,
+  in the pot, hood top (`docs/art/kitchen/bake/contact-sheet.jpg`).
+
+| Step        | Result                                                                                                                          | Time    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| assembly    | 103 meshes, 70 725 faces (15 085 hidden), 9 169 islands; no movers                                                              | 1 s     |
+| lightmaps   | 2048² atlas, 134.3 texels/m (7.44 mm) on the big surfaces, coverage 0.70, 512 spp × 2; shell check 0 of 68 seen from 1 512 eyes | 72 min  |
+| probes      | 8 × 6 × 7 grid, 290 of 336 valid, 256 spp, two passes (the sun's direct term left to the renderer)                              | 3.3 min |
+| environment | six 256² faces at 384 spp at game (−10, 48, −20) to a 1024 × 512 RGBA16F equirect                                               | 61 s    |
+| pack        | `scene.glb` 1.87 MB, atlas 2.36 MB (12 mips), `env.ktx2` 2.26 MB, `probes.bin` 36 KB, `decals/` 0.92 MB                         | 29 s    |
+| total       | `art.json` `budget.bytes` 7 456 658                                                                                             | 77 min  |
+
+The lighting split follows section 8: the daylight (`Daylight`, the first `castShadow` MapDef light)
+is the real-time light, so pass A bakes the dome, the three LED strips, the fridge lamp and the sky
+fill whole (median irradiance 0.0024) and pass B the sun's bounce alone. Pass B's median is 0: the
+sun through the window lands on a strip of counter and a patch of floor, and most texels get no
+measurable bounce from it. The kitchen's atlas density (134 texels/m) is lower than the laundry's
+(171) and the bedroom's (175) because the kitchen has about twice the lit surface (164 m² of
+unhidden area at the 40× scale). The contact sheet shows no grain or dark triangles.
+
+#### Budgets
+
+| Budget                 | Limit   | Kitchen                                                                     |
+| ---------------------- | ------- | --------------------------------------------------------------------------- |
+| Bundle on disk         | ≤ 40 MB | 7.46 MB without `props/` and `room/` (`budget.bytes` 7 456 658)             |
+| Static draw calls      | ≤ 300   | 152 in the files: `scene.glb` 131 (one per material), decals and scatter 21 |
+| Static triangles, low  | ≤ 400 k | 91 703: `scene.glb` 70 725, decals and instanced scatter 20 978             |
+| Static triangles, high | ≤ 1 M   | the same: one level of detail                                               |
+
+`tests/art/budget.test.ts` and `tests/art/bundle.test.ts` pass on the committed bundle.
+
+#### The whole frame
+
+Measured like P106: production build (`npm run preview`), headless Chromium with SwiftShader,
+`/demos/kitchen-layout.html?card=0&quality=<q>&touch=0&perf=1` with art on, the pawn sent to each
+camera's Go-to place (`window.__tour.goTo('camera:<name>')`), `renderer.info` with `autoReset` off
+and reset once per frame, the maximum over ten frames (2026-12-29). Low is the emulated Pixel 7 in
+landscape, high a 1280 × 720 desktop viewport. No console errors on either run.
+
+| Camera   | low (Pixel 7 landscape, 1294 × 540): calls / triangles | high (1280 × 720): calls / triangles |
+| -------- | ------------------------------------------------------ | ------------------------------------ |
+| overview | 54 / 37 k                                              | 186 / 119 k                          |
+| sink     | 40 / 15 k                                              | 104 / 60 k                           |
+| stove    | 64 / 30 k                                              | 161 / 96 k                           |
+| fridge   | 66 / 29 k                                              | 150 / 88 k                           |
+| table    | 131 / 70 k                                             | 290 / 164 k                          |
+| floor    | 132 / 68 k                                             | 253 / 160 k                          |
+
+Textures 119–124 (low) and 137–143 (high), programs 31 and 40. The bundle loads in 25 s on the
+emulated phone and 67 s on the desktop viewport under SwiftShader. The median frame is 0.25–0.52 s
+on low and 0.84–1.08 s on high (a CPU rasterizer, so only the ratios mean anything).
+
+The first high run measured **304 calls at `table`**, over §12's 300. That stop looks across the
+floor under the table at both counters and the fridge. It is the sun's shadow pass (38), the main
+pass (138), GTAO's normal pass (99), the view model (7) and 22 post quads. The normal pass drew
+about 96 static meshes, a third of them knobs, rivets, magnets, labels and stems with a few square
+centimetres of surface each. `applyArtScene` now flags two kinds of static mesh `userData.noAO`
+(skipped by `ScaledGTAOPass`, P92):
+
+- the lit panels (`emissive-*`) and glass (`skipsAmbientOcclusion`): light sources, and glass
+  passes the ambient light;
+- meshes with under `AO_MIN_AREA` (40 game m², a 16 cm square at the 40× scale) of world-space
+  surface (`meshArea`, after the per-material merge): too small to occlude at AO scale.
+
+`table` went from 304 to 290 on high, `floor` from 270 to 253 and the overview from 191 to 186. Low
+has no GTAO and is unchanged. The laundry room and the bedroom get the same flags, so their high
+frames lose a few normal-pass draws.
+
+#### Lit panels
+
+The `emissive` family's slots were drawn as plain lightmapped surfaces. Only the bulb's globe had a
+glow (`applyGlobeGlow`), and the bake puts no light from the panels in the atlas (P113's decision:
+the Cycles lights carry the light). The kitchen's LED strips, hood lamps, fridge lamp, dome and
+clock therefore rendered dark. `applyPanelGlow` (`lightmapped.ts`) gives every `emissive-*` slot its
+albedo as emissive (tint × map) at the radiance the stills draw for camera rays (`PANEL_GLOW`, from
+`rooms/kitchen_scene.py` `EMISSIVE_RADIANCE`: LED strips 8, hood lamps and fridge lamp 6, dome 2.5,
+clock 0.5 W/m²/sr). The renderer's exposure is the map exposure, so the lamps clip to white as in the
+stills. A slot without a figure glows at `DEFAULT_PANEL_GLOW` (2, the placeholder strength of
+`lib/materials.py`), so the bedroom's laptop screen and night-light now glow as its stills show them.
+
+#### Screenshots beside the stills
+
+`docs/art/kitchen/p115/<camera>.jpg`: the P113 Cycles still on the left and the game on the right,
+at the six `MapDef` camera poses (`node scripts/screenshot.ts --map kitchen --art --width 960
+--height 540`, the scene demo with the art on). The layout and the light match. The P113 stills
+use the flat placeholder colour per family, and the game shows the CC0 sets. Three looks for the art
+tour (P116) to judge: the dishwasher front and the hood read as a dark, rough scan rather than
+brushed steel; the oranges' pitted `food-orange` skin has dark speckles; the granite reads busier
+than the stills' flat counter.
+
+#### Ambience
+
+`KITCHEN.ambience` plays three seamless loops on the music bus (`sounds.ts`, `ambience.ts`), each
+placed from `KITCHEN_LANDMARKS`:
+
+| Key              | Sound             | Period | Where                                                    | Recipe                                                                                                                                   |
+| ---------------- | ----------------- | ------ | -------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `fridge-hum`     | `ambFridgeHum`    | 4 s    | low at the back of the fridge (`fridgeTop` at 6 m)       | the compressor's 120 Hz hum with a second line half a hertz off (a slow beat), 60, 240 and 360 Hz, and the condenser fan's soft hiss     |
+| `range-hood-fan` | `ambRangeHoodFan` | 4 s    | in the hood, 4 m under its top (`hood`, y 68)            | a dull rush of air (300 Hz low-passed noise with a slight 0.5 Hz wobble), the 90 Hz blade-pass tone and the shaft rate under it          |
+| `faucet-drip`    | `ambFaucetDrip`   | 4 s    | at the water standing in the basin (`basin` + 6 m, y 34) | three drops a period at 0.4, 1.6 and 2.8 s, each a 30 ms plink that rises in pitch (`chirp`) over the tick of the impact, silent between |
+
+`LoopLayer.chirp` (`synth.ts`) is new: a tonal layer's frequency becomes `freq × (1 + chirp ×
+pulse)`, with the pulse following the layer's LFO. With full depth the layer is silent between
+pulses, so the loop's seam stays clean. The hood fan was first a two-band noise (1.4 kHz hiss over a
+260 Hz rumble). At 8 kHz its seam step was 0.29, over the seamless-loop test's 0.15, because any
+second noise band in the seed-11 render landed a large step on the seam. It is one 300 Hz band now,
+the sound of air through the mesh filters.
+
+The reverb is the new `tiled-room` preset (`buses.ts`): decay 1.1 s, pre-delay 7 ms, damping
+6.5 kHz, wet 1.3. The kitchen is the laundry room's size, but its tiles, tiled backsplash, granite,
+steel and glass leave little to soak the sound up. It is the longest, brightest and wettest tail of
+the three presets, with its first reflection a touch earlier than the laundry's. The sound board
+(`/demos/audio.html?ambience=kitchen`) has the kitchen in its map switch, and the three loops are
+among the catalog buttons.
+
+The issue named a stove igniter click; `KITCHEN.ambience` has the range hood fan instead, and the
+stove is an electric coil range (no igniter). The map's keys were kept.
+
+#### Smoke
+
+The preview smoke derives its manifests from the registry, so `/maps/kitchen/art.json` and its
+files are checked by type, and `kitchen-layout` runs as an art page (150 s, the loading bar
+must go). A 1v3 match on the map (`kitchen-layout?bots=3&skill=3`, production build, art on, 120 s)
+had no console errors. The same match with `?art=0` logged `findPath` errors from the bot route
+graph (`routeGraph.ts`: an edge in a chain with no matching entry, `reading 'detour'`). They come and
+go between runs, so they don't depend on the art; filed as P172 (#320).

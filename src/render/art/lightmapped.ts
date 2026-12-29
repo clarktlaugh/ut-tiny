@@ -34,6 +34,7 @@ import {
   type PointLight,
   type Texture,
   type IUniform,
+  Vector3,
 } from 'three';
 import type { LightDef, MaterialId } from '../../sim/types';
 import type { HookableShader } from '../materials/detailShader';
@@ -80,6 +81,26 @@ export const BULB_SLOT: MaterialId = 'glass-bulb';
  * clipped highlight like the stills.
  */
 export const GLOBE_GLOW = 4;
+
+/** Prefix of the lit-panel slots (the `emissive` family: LED strips, lamps, screens). */
+export const PANEL_PREFIX = 'emissive-';
+
+/**
+ * Radiance (W/m²/sr, the bake's units) each lit panel shows, as the Cycles
+ * stills draw it for camera rays (`rooms/kitchen_scene.py` `EMISSIVE_RADIANCE`,
+ * P113). The panels light nothing: the bake's lights carry the light, and the
+ * atlas has no light from them. A slot not listed glows at `DEFAULT_PANEL_GLOW`,
+ * the placeholder emission strength of `lib/materials.py` the bedroom's stills
+ * use for the laptop screen and the night-light.
+ */
+export const PANEL_GLOW: Readonly<Record<string, number>> = {
+  'emissive-dome': 2.5,
+  'emissive-led': 8,
+  'emissive-hoodlight': 6,
+  'emissive-fridgelamp': 6,
+  'emissive-clock': 0.5,
+};
+export const DEFAULT_PANEL_GLOW = 2;
 
 /**
  * The sky the window glass shows: the bake's camera-only sky card
@@ -467,6 +488,21 @@ export function applyGlobeGlow(
   material.needsUpdate = true;
 }
 
+/**
+ * Make a lit panel (`PANEL_PREFIX` slot) glow (P115): its albedo (the tint is
+ * the colour of the light, the map the diffuser's grain) as emissive at the
+ * slot's `PANEL_GLOW` radiance. The renderer's exposure is the map exposure, so
+ * the lamps clip to white as they do in the stills.
+ */
+export function applyPanelGlow(material: MeshStandardMaterial, slot: MaterialId): void {
+  material.emissive.copy(material.color);
+  material.emissiveMap = material.map;
+  material.emissiveIntensity = Object.hasOwn(PANEL_GLOW, slot)
+    ? PANEL_GLOW[slot]!
+    : DEFAULT_PANEL_GLOW;
+  material.needsUpdate = true;
+}
+
 // ---------------------------------------------------------------------------
 // Scene meshes
 // ---------------------------------------------------------------------------
@@ -481,6 +517,49 @@ export interface ArtSceneOptions {
   /** The manifest's sky note (P165): the window glass shows it. Absent: the flat card. */
   sky?: ArtSky;
   chunks: Readonly<Record<string, string>>;
+}
+
+/**
+ * Slots GTAO's normal pass leaves out (`userData.noAO`, P92): lit panels are
+ * light sources, and glass (windows, shelves, the pot lid; opaque since P86)
+ * passes the ambient light, so neither should darken what is behind or under
+ * it.
+ */
+export function skipsAmbientOcclusion(slot: MaterialId): boolean {
+  return slot.startsWith(PANEL_PREFIX) || slot.startsWith('glass-');
+}
+
+/**
+ * A static mesh with less surface than this (game m²; 40 is a 16 cm square
+ * at the maps' 40× scale) stays out of GTAO's normal pass too: knobs, rivets,
+ * magnets, labels and stems are too small to occlude at AO scale, and each is
+ * a draw. P115: the Kitchen's `table` stop was 304 draws on high (§12: 300),
+ * 96 of them the normal pass, a third of those slots under this area.
+ */
+export const AO_MIN_AREA = 40;
+
+/** World-space surface area of a mesh's triangles (game m²). */
+export function meshArea(mesh: Mesh): number {
+  const geometry = mesh.geometry;
+  const pos = geometry.getAttribute('position');
+  if (!pos) return 0;
+  const index = geometry.getIndex();
+  const n = index ? index.count : pos.count;
+  const m = mesh.matrixWorld;
+  const a = new Vector3();
+  const b = new Vector3();
+  const c = new Vector3();
+  let area = 0;
+  for (let t = 0; t + 2 < n; t += 3) {
+    const i = index ? index.getX(t) : t;
+    const j = index ? index.getX(t + 1) : t + 1;
+    const k = index ? index.getX(t + 2) : t + 2;
+    a.fromBufferAttribute(pos, i).applyMatrix4(m);
+    b.fromBufferAttribute(pos, j).applyMatrix4(m).sub(a);
+    c.fromBufferAttribute(pos, k).applyMatrix4(m).sub(a);
+    area += 0.5 * b.cross(c).length();
+  }
+  return area;
 }
 
 /** What `applyArtScene` did, for tests and the overlay. */
@@ -515,13 +594,18 @@ export function applyArtScene(root: Object3D, options: ArtSceneOptions): ArtScen
     if (!prepared.has(material)) {
       applyStaticLighting(material, options.lighting, options.chunks);
       if (slot === BULB_SLOT) applyGlobeGlow(material, options.exposure);
+      else if (slot.startsWith(PANEL_PREFIX)) applyPanelGlow(material, slot);
       if (slot === WINDOW_SLOT && options.sky) applySkyPane(material, options.sky);
       prepared.add(material);
     }
     child.material = material;
     child.castShadow = false;
     child.receiveShadow = true;
-    child.userData = { ...child.userData, art: { slot } };
+    child.userData = {
+      ...child.userData,
+      art: { slot },
+      ...(skipsAmbientOcclusion(slot) || meshArea(child) < AO_MIN_AREA ? { noAO: true } : {}),
+    };
     child.matrixAutoUpdate = false;
   });
   for (const m of loaded) m.dispose();

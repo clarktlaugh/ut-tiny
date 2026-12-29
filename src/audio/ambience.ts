@@ -19,6 +19,7 @@
  * ```
  */
 import { KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
+import { KITCHEN_LANDMARKS } from '../maps/kitchen';
 import { LAUNDRY_LANDMARKS } from '../maps/laundry-room';
 import type { AmbienceDef, MapDef, Vec3 } from '../sim/types';
 import type { LoopCue, VoiceHandle } from './audioSystem';
@@ -67,10 +68,15 @@ export const AMBIENCE_SOUNDS: Readonly<Record<string, AmbienceSoundDef>> = {
   'tv-through-wall': { sound: 'ambTvThroughWall', mode: 'loop' },
   'clock-tick': { sound: 'ambClockTick', mode: 'loop' },
   'train-clatter': { sound: 'ambTrainClatter', mode: 'loop', mover: 'train' },
+  // Kitchen (P115).
+  'fridge-hum': { sound: 'ambFridgeHum', mode: 'loop' },
+  'range-hood-fan': { sound: 'ambRangeHoodFan', mode: 'loop' },
+  'faucet-drip': { sound: 'ambFaucetDrip', mode: 'loop' },
 };
 
 const L = LAUNDRY_LANDMARKS;
 const B = KIDS_BEDROOM_LANDMARKS;
+const K = KITCHEN_LANDMARKS;
 const at = (p: Vec3 | undefined, y: number): Vec3 | undefined =>
   p ? { x: p.x, y, z: p.z } : undefined;
 
@@ -96,6 +102,16 @@ export const AMBIENCE_POSITIONS: Readonly<Record<string, Readonly<Record<string,
     // Where the clatter starts, until the first frame moves it onto the engine
     // (`mover: 'train'`): the rug, at the cars' height.
     'train-clatter': at(B.rug, B.trainRoof?.y ?? 1.8),
+  }),
+  kitchen: definedOnly({
+    // The compressor sits low at the back of the fridge: under its top, a
+    // few meters off the tiles.
+    'fridge-hum': at(K.fridgeTop, 6),
+    // The extractor fan is in the hood, just under its top.
+    'range-hood-fan': at(K.hood, (K.hood?.y ?? 72) - 4),
+    // The faucet drips into the water standing in the basin: its surface is
+    // 6 m over the sink's floor.
+    'faucet-drip': at(K.basin, (K.basin?.y ?? 28) + 6),
   }),
 };
 

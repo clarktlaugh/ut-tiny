@@ -44,7 +44,7 @@ FACES = {
 
 
 def _extra(p):
-    p.add_argument("--center", default=None, help="capture point in game meters x,y,z (default: room centre)")
+    p.add_argument("--center", default=None, help="capture point in game meters x,y,z (default: common.ENVIRONMENT_CENTER for the map, else the room centre)")
     p.add_argument("--size", type=int, default=None, help="face edge in pixels (preset: 256)")
 
 
@@ -81,6 +81,8 @@ def main() -> None:
     samples = args.preset["env_samples"]
     if args.center:
         center_g = tuple(float(v) for v in args.center.split(","))
+    elif args.map_info.get("environment_center"):
+        center_g = tuple(float(v) for v in args.map_info["environment_center"])
     else:
         lo, hi = common.room_interior(mapdef)
         center_g = tuple((a + b) / 2 for a, b in zip(lo, hi))

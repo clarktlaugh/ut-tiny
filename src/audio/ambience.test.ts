@@ -3,6 +3,7 @@ import { createWorld } from '../sim/world';
 import { worldOptions } from '../sim/world/testing';
 import { TICK_RATE } from '../sim/types';
 import { KIDS_BEDROOM, KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
+import { KITCHEN, KITCHEN_LANDMARKS } from '../maps/kitchen';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../maps/laundry-room';
 import type { Vec3 } from '../sim/types';
 import { ambiencePlugin } from '../client/plugins';
@@ -227,6 +228,166 @@ describe("Kid's Bedroom (P106)", () => {
   });
 });
 
+describe('Kitchen (P115)', () => {
+  const P = AMBIENCE_POSITIONS['kitchen']!;
+  const K = KITCHEN_LANDMARKS;
+  const rate = 8000;
+  /** RMS over [from, to) seconds. */
+  const rms = (s: Float32Array, from: number, to: number) => {
+    let e = 0;
+    const a = Math.round(from * rate);
+    const b = Math.round(to * rate);
+    for (let i = a; i < b; i++) e += s[i]! * s[i]!;
+    return Math.sqrt(e / (b - a));
+  };
+
+  it('plays the fridge, the hood fan and the drip as loops, each placed', () => {
+    const layers = ambienceLayers(KITCHEN.ambience, KITCHEN.name);
+    expect(layers.map((l) => l.key)).toEqual(['fridge-hum', 'range-hood-fan', 'faucet-drip']);
+    expect(layers.map((l) => l.def.sound)).toEqual([
+      'ambFridgeHum',
+      'ambRangeHoodFan',
+      'ambFaucetDrip',
+    ]);
+    expect(layers.every((l) => l.def.mode === 'loop')).toBe(true);
+    for (const l of layers) {
+      expect(l.position, l.key).toEqual(P[l.key]);
+      expect(l.def.mover, l.key).toBeUndefined();
+    }
+  });
+
+  it('puts the hum low in the fridge, the fan in the hood, the drip at the water in the sink', () => {
+    const fridge = P['fridge-hum']!;
+    // The fridge cabinet spans x 52..80, z −70..−42, up to 72 m.
+    expect(fridge.x).toBeGreaterThan(52);
+    expect(fridge.x).toBeLessThan(80);
+    expect(fridge.z).toBeGreaterThan(-70);
+    expect(fridge.z).toBeLessThan(-42);
+    expect(fridge.y).toBeLessThan(12);
+    const fan = P['range-hood-fan']!;
+    // The hood box: y 60..72, over the stove, against the back wall.
+    expect(fan.y).toBeGreaterThan(60);
+    expect(fan.y).toBeLessThan(K.hood!.y);
+    expect(Math.hypot(fan.x - K.hood!.x, fan.z - K.hood!.z)).toBeLessThan(1e-9);
+    const drip = P['faucet-drip']!;
+    // The basin: x −42..−26, z −69..−47, its floor at 28 m, the water to 34 m.
+    expect(drip.x).toBeGreaterThan(-42);
+    expect(drip.x).toBeLessThan(-26);
+    expect(drip.z).toBeGreaterThan(-69);
+    expect(drip.z).toBeLessThan(-47);
+    expect(drip.y).toBeCloseTo(34);
+    for (const p of Object.values(P)) {
+      expect(p.y).toBeGreaterThan(0);
+      expect(p.y).toBeLessThan(104);
+      expect(Math.abs(p.x)).toBeLessThanOrEqual(80);
+      expect(Math.abs(p.z)).toBeLessThanOrEqual(70);
+    }
+  });
+
+  it('starts three positioned loops on the music bus under the tiled-room reverb', () => {
+    const audio = new FakeAudio();
+    audio.running = true;
+    const amb = new Ambience(audio, KITCHEN);
+    amb.start();
+    expect(audio.reverbs).toEqual(['tiled-room']);
+    expect(audio.loops.map((l) => l.cue.sound)).toEqual([
+      'ambFridgeHum',
+      'ambRangeHoodFan',
+      'ambFaucetDrip',
+    ]);
+    for (const l of audio.loops) {
+      expect(l.cue.bus).toBe('music');
+      expect(l.cue.position).toBeDefined();
+    }
+    expect(audio.shots).toHaveLength(0);
+    amb.stop();
+    expect(audio.live).toBe(0);
+  });
+
+  it('tiled-room is a real preset: longer, brighter and wetter than small-room, as early', () => {
+    const t = reverbPreset('tiled-room')!;
+    const s = reverbPreset('small-room')!;
+    expect(t).not.toBeNull();
+    expect(t.decay).toBeGreaterThan(s.decay);
+    expect(t.damping).toBeGreaterThan(s.damping);
+    expect(t.wet).toBeGreaterThan(s.wet);
+    expect(t.preDelay).toBeLessThanOrEqual(s.preDelay);
+  });
+
+  it('the hum is steady: no 0.5 s window strays from the mean level by a third', () => {
+    for (const id of ['ambFridgeHum', 'ambRangeHoodFan'] as const) {
+      const s = renderSound(SOUNDS[id], rate, 11);
+      const all = rms(s, 0, 4);
+      for (let t = 0; t + 0.5 <= 4; t += 0.5) {
+        const w = rms(s, t, t + 0.5);
+        expect(w / all, `${id} at ${t} s`).toBeGreaterThan(0.67);
+        expect(w / all, `${id} at ${t} s`).toBeLessThan(1.33);
+      }
+    }
+  });
+
+  it('the hum sits in the low end and the fan has more air in it', () => {
+    // Energy of a one-pole high-passed copy against the whole signal.
+    const highShare = (s: Float32Array, cutoff: number) => {
+      const a = Math.exp((-2 * Math.PI * cutoff) / rate);
+      let lp = 0;
+      let hi = 0;
+      let all = 0;
+      for (const x of s) {
+        lp = a * lp + (1 - a) * x;
+        hi += (x - lp) ** 2;
+        all += x * x;
+      }
+      return hi / all;
+    };
+    const hum = renderSound(SOUNDS.ambFridgeHum, rate, 11);
+    const fan = renderSound(SOUNDS.ambRangeHoodFan, rate, 11);
+    expect(highShare(hum, 500)).toBeLessThan(0.1);
+    expect(highShare(fan, 500)).toBeGreaterThan(highShare(hum, 500) * 3);
+  });
+
+  it('the tap drips three times a period, at 0.4, 1.6 and 2.8 s, silent between', () => {
+    const s = renderSound(SOUNDS.ambFaucetDrip, rate, 11);
+    expect(s.length).toBe(4 * rate);
+    const drops = [0.4, 1.6, 2.8].map((t) => rms(s, t - 0.03, t + 0.03));
+    const gaps = [
+      [0, 0.3],
+      [0.5, 1.5],
+      [1.7, 2.7],
+      [2.9, 4],
+    ].map(([a, b]) => rms(s, a!, b!));
+    const gap = Math.max(...gaps);
+    for (const d of drops) expect(d).toBeGreaterThan(50 * gap);
+  });
+
+  it('each drip rises in pitch as it rings (the chirp)', () => {
+    // Zero crossings in the drop's first and second half: more in the second.
+    const s = renderSound(SOUNDS.ambFaucetDrip, 48000, 11);
+    const crossings = (from: number, to: number) => {
+      let n = 0;
+      for (let i = Math.round(from * 48000) + 1; i < Math.round(to * 48000); i++)
+        if (s[i - 1]! < 0 !== s[i]! < 0) n++;
+      return n;
+    };
+    // The first drop (1300 Hz, chirp 0.6) peaks at 0.4 s: the 6 ms before its
+    // peak are at a lower pitch than the 6 ms at the peak.
+    expect(crossings(0.4 - 0.004, 0.4 + 0.002)).toBeGreaterThan(crossings(0.4 - 0.016, 0.4 - 0.01));
+  });
+
+  it('a chirp layer still renders silent between its pulses and loops cleanly', () => {
+    const s = renderLoop(
+      {
+        period: 1,
+        crossfade: 0.005,
+        layers: [{ wave: 'sine', freq: 997, chirp: 1, amRate: 1, amDepth: 1, amSharpness: 400 }],
+      },
+      8000,
+    );
+    expect(Math.abs(s[0]!)).toBeLessThan(1e-3);
+    expect(Math.abs(s[s.length - 1]!)).toBeLessThan(1e-3);
+  });
+});
+
 describe('Ambience', () => {
   it('sets the reverb at once and starts the loops on the music bus once the context runs', () => {
     const audio = new FakeAudio();
@@ -385,6 +546,9 @@ describe('seamless loops', () => {
     'ambTvThroughWall',
     'ambClockTick',
     'ambTrainClatter',
+    'ambFridgeHum',
+    'ambRangeHoodFan',
+    'ambFaucetDrip',
   ] as const) {
     it(`${id}: the last sample runs into the first like any other step`, () => {
       for (const rate of [8000, 44100, 48000]) {
@@ -426,6 +590,9 @@ describe('seamless loops', () => {
       'ambTvThroughWall',
       'ambClockTick',
       'ambTrainClatter',
+      'ambFridgeHum',
+      'ambRangeHoodFan',
+      'ambFaucetDrip',
     ] as const) {
       expect(SOUNDS[id].volume, id).toBeLessThanOrEqual(0.4);
       expect(SOUNDS[id].volume, id).toBeLessThan(SOUNDS.assaultFire.volume);
