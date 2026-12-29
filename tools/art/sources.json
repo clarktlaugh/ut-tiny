@@ -229,6 +229,16 @@
       "license": "CC0",
       "url": "https://ambientcg.com/view?id=Pizza002",
       "fetched": "2026-12-28"
+    },
+    {
+      "id": "Leather028",
+      "source": "ambientcg",
+      "families": ["leather"],
+      "tileMeters": 0.4,
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Leather028",
+      "fetched": "2026-12-29",
+      "size": 1024
     }
   ]
 }

@@ -120,6 +120,16 @@ const HIDES: Record<string, Record<string, string[]>> = {
     leaners: ['wood-spoon', 'paper-cookbook', 'wood-broom'],
   },
   theater: {
+    // P119, batch 1: the couch (the remote and the couch's throw with it) and the coffee table.
+    couch: ['leather-couch', 'leather-cushion', 'fabric-pillow', 'plastic-remote', 'fabric-throw'],
+    coffee_table: [
+      'wood-table',
+      'porcelain-bowl',
+      'food-popcorn',
+      'plastic-chipbag',
+      'glass-cup',
+      'food-soda',
+    ],
     // P120, batch 2: the screen wall. The sub cones pulse from `JumpPadState.active` (the
     // sidecar's `scheduled` table).
     screen: ['plastic-bezel', 'emissive-screen', 'plastic-cable'],
@@ -139,6 +149,8 @@ const HIDES: Record<string, Record<string, string[]>> = {
 const KEEP: Record<string, (b: Hidden) => boolean> = {
   /** `metal-bracket` is also the right-wall catch ledges (P51). */
   laundry: (b) => b.material === 'metal-bracket' && Math.abs(b.position.x) > 21,
+  /** `fabric-throw` is also the bench's fleece blanket (z < −30), which the couch does not model. */
+  theater: (b) => b.material === 'fabric-throw' && b.position.z < -30,
 };
 
 interface PropReport {
