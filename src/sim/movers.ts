@@ -10,7 +10,12 @@
  * - Path movers travel their waypoints at a constant `speed`. A `loop` cycle
  *   is the closed polygon (last waypoint back to the first); a `pingPong`
  *   cycle is there and back along the open polyline. The brush keeps its
- *   `brush.yaw`.
+ *   `brush.yaw`, unless the motion sets `faceTravel` (P162): then `brush.yaw`
+ *   is its heading along the first leg and the brush turns about +Y to keep
+ *   facing the way it travels, easing through each corner with a smoothstep
+ *   over `CORNER_EASE` of the shorter leg on each side of it (a loop turns at
+ *   its closing corner too; a vertical leg keeps the previous heading; a
+ *   ping-pong mover keeps the forward heading on the way back).
  * - Spin movers turn about `axis` through `pivot` at `rate` rad/s. The brush
  *   centre and orientation at angle θ are `brush.position` and `brush.yaw`
  *   rotated by θ about the axis.
@@ -40,6 +45,14 @@ export interface MoverKinematics extends MoverPose {
 
 const IDENTITY: Readonly<Quat> = Object.freeze({ x: 0, y: 0, z: 0, w: 1 });
 const ZERO: Readonly<Vec3> = Object.freeze({ x: 0, y: 0, z: 0 });
+
+/**
+ * How far a `faceTravel` path mover's turn reaches each side of a corner, as
+ * a fraction of the shorter of the two legs meeting there (P162). The whole
+ * turn therefore spans a fifth of that leg at most and is complete before the
+ * next corner's begins.
+ */
+export const CORNER_EASE = 0.1;
 
 // -- Quaternion helpers -------------------------------------------------------
 
@@ -79,7 +92,40 @@ function wrap(x: number, m: number): number {
   return r < 0 ? r + m : r;
 }
 
+/** `a` wrapped into [−π, π). */
+function wrapAngle(a: number): number {
+  return wrap(a + Math.PI, 2 * Math.PI) - Math.PI;
+}
+
+/** Hermite smoothstep of `f` clamped to [0, 1]. */
+function smoothstep(f: number): number {
+  const t = Math.min(1, Math.max(0, f));
+  return t * t * (3 - 2 * t);
+}
+
 // -- Per-mover motion ---------------------------------------------------------
+
+/** A corner of a `faceTravel` path: where it is, how far the heading turns there, and over what span. */
+interface PathCorner {
+  /** Distance along the polyline. */
+  at: number;
+  /** Signed yaw change, the short way round, radians. */
+  turn: number;
+  /** Half the easing span: the turn runs from `at − span` to `at + span`. */
+  span: number;
+}
+
+/** The heading of a `faceTravel` path mover along its polyline (P162). */
+interface PathHeading {
+  /** The brush's yaw on the first leg (`brush.yaw`). */
+  base: number;
+  /** Yaw of each segment relative to the first: the turns up to it summed. */
+  legYaw: number[];
+  /** Interior corners in travel order. */
+  corners: PathCorner[];
+  /** A loop's closing corner at the first waypoint (`at` is the polyline length); null otherwise. */
+  close: PathCorner | null;
+}
 
 interface PathTrack {
   kind: 'path';
@@ -93,7 +139,10 @@ interface PathTrack {
   cycle: number;
   pingPong: boolean;
   speed: number;
+  /** The brush rotation (`brush.yaw`); with `heading`, its rotation on the first leg. */
   rotation: Quat;
+  /** Set when the motion has `faceTravel` and the path turns anywhere. */
+  heading: PathHeading | null;
 }
 
 interface SpinTrack {
@@ -142,6 +191,9 @@ function buildTrack(def: Readonly<MoverDef>): { track: Track; phase: number } {
         pingPong,
         speed: m.speed,
         rotation,
+        heading: m.faceTravel
+          ? buildHeading(pts, cumulative, m.mode === 'loop', def.brush.yaw ?? 0)
+          : null,
       },
       phase,
     };
@@ -159,6 +211,93 @@ function buildTrack(def: Readonly<MoverDef>): { track: Track; phase: number } {
     },
     phase,
   };
+}
+
+/**
+ * The headings of a `faceTravel` path (P162). Each segment's heading is the
+ * yaw of its horizontal direction (yaw 0 faces −Z); a vertical segment takes
+ * the heading of the one before it (the first horizontal one, for leading
+ * vertical segments). Null when no segment turns, so the mover keeps its
+ * brush rotation at no cost.
+ */
+function buildHeading(
+  points: readonly Vec3[],
+  cumulative: readonly number[],
+  loop: boolean,
+  base: number,
+): PathHeading | null {
+  const n = points.length - 1;
+  const raw: (number | null)[] = [];
+  for (let i = 0; i < n; i++) {
+    const d = sub(points[i + 1]!, points[i]!);
+    raw.push(Math.hypot(d.x, d.z) > 1e-9 ? Math.atan2(-d.x, -d.z) : null);
+  }
+  const first = raw.find((h) => h !== null);
+  if (first === undefined) return null;
+  const headings: number[] = [];
+  let last = first;
+  for (const h of raw) {
+    if (h !== null) last = h;
+    headings.push(last);
+  }
+  const segLength = (i: number) => cumulative[i + 1]! - cumulative[i]!;
+  const corner = (i: number, j: number, at: number): PathCorner => ({
+    at,
+    turn: wrapAngle(headings[j]! - headings[i]!),
+    span: CORNER_EASE * Math.min(segLength(i), segLength(j)),
+  });
+  const legYaw = [0];
+  const corners: PathCorner[] = [];
+  for (let i = 1; i < n; i++) {
+    const c = corner(i - 1, i, cumulative[i]!);
+    legYaw.push(legYaw[i - 1]! + c.turn);
+    if (c.turn !== 0) corners.push(c);
+  }
+  let close: PathCorner | null = null;
+  if (loop && n > 1) {
+    const c = corner(n - 1, 0, cumulative[n]!);
+    if (c.turn !== 0) close = c;
+  }
+  if (corners.length === 0 && !close) return null;
+  return { base, legYaw, corners, close };
+}
+
+/** How far through a corner's turn the mover at distance `x` is, 0 before it, 1 past it. */
+function cornerProgress(c: PathCorner, x: number): number {
+  if (c.span <= 0) return x >= c.at ? 1 : 0;
+  return smoothstep((x - (c.at - c.span)) / (2 * c.span));
+}
+
+/**
+ * Yaw of a `faceTravel` mover at distance `s` along the polyline, relative
+ * to its first leg: the corners it has passed, plus the eased part of the one
+ * it is in. A loop's closing corner counts twice, once as approached at the
+ * end of the polyline and once as left at its start, less the whole turn, so
+ * the yaw is continuous across the first waypoint and back to 0 a span after it.
+ */
+function headingYaw(h: PathHeading, s: number, length: number): number {
+  let yaw = 0;
+  for (const c of h.corners) {
+    if (s <= c.at - c.span) break;
+    yaw += c.turn * cornerProgress(c, s);
+  }
+  if (h.close) {
+    yaw += h.close.turn * (cornerProgress(h.close, s) + cornerProgress(h.close, s + length) - 1);
+  }
+  return yaw;
+}
+
+/** Brush rotation of a path track at distance `s` along its polyline. */
+function pathRotation(track: PathTrack, s: number): Quat {
+  const h = track.heading;
+  if (!h) return { ...track.rotation };
+  return yawQuat(wrapAngle(h.base + headingYaw(h, s, track.length)));
+}
+
+/** Distance along the polyline (0 ≤ s ≤ length) of a path track at `tick`. */
+function pathDistance(track: PathTrack, phase: number, tick: Tick): number {
+  const s = wrap(track.speed * tick * TICK_DT + phase * track.cycle, track.cycle);
+  return track.pingPong && s > track.length ? track.cycle - s : s;
 }
 
 /** Point at distance `s` along a path track's polyline, 0 ≤ s ≤ length. */
@@ -180,9 +319,8 @@ function poseOf(track: Track, phase: number, tick: Tick): MoverPose {
     case 'static':
       return { position: { ...track.position }, rotation: { ...track.rotation } };
     case 'path': {
-      const s = wrap(track.speed * t + phase * track.cycle, track.cycle);
-      const along = track.pingPong && s > track.length ? track.cycle - s : s;
-      return { position: pointAlong(track, along), rotation: { ...track.rotation } };
+      const along = pathDistance(track, phase, tick);
+      return { position: pointAlong(track, along), rotation: pathRotation(track, along) };
     }
     case 'spin': {
       const turn = 2 * Math.PI;
@@ -233,14 +371,21 @@ export class MoverSystem {
     const now = this.poseAt(index, tick);
     const before = this.poseAt(index, tick - 1);
     const track = this.tracks[index];
-    const angularVelocity =
-      track?.kind === 'spin'
-        ? {
-            x: track.axis.x * track.rate,
-            y: track.axis.y * track.rate,
-            z: track.axis.z * track.rate,
-          }
-        : { ...ZERO };
+    let angularVelocity: Vec3 = { ...ZERO };
+    if (track?.kind === 'spin') {
+      angularVelocity = {
+        x: track.axis.x * track.rate,
+        y: track.axis.y * track.rate,
+        z: track.axis.z * track.rate,
+      };
+    } else if (track?.kind === 'path' && track.heading) {
+      // The yaw the heading turned through over the tick, about +Y (P162).
+      const phase = this.phases[index] ?? 0;
+      const h = track.heading;
+      const a = headingYaw(h, pathDistance(track, phase, tick - 1), track.length);
+      const b = headingYaw(h, pathDistance(track, phase, tick), track.length);
+      angularVelocity = { x: 0, y: wrapAngle(b - a) / TICK_DT, z: 0 };
+    }
     return {
       ...now,
       velocity: {
@@ -292,12 +437,15 @@ export class MoverSystem {
     const def = this.defs[index]!;
     const corners = brushCorners(def);
     const out: { min: Vec3; max: Vec3 }[] = [];
+    const h = track.heading;
     for (let i = 1; i < track.points.length; i++) {
       const min = { x: Infinity, y: Infinity, z: Infinity };
       const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+      // A facing mover lies along each leg (P162); the swing through a corner is boxed below.
+      const rotation = h ? yawQuat(h.base + h.legYaw[i - 1]!) : track.rotation;
       for (const p of [track.points[i - 1]!, track.points[i]!]) {
         for (const local of corners) {
-          const c = addV(p, rotateVec(track.rotation, local));
+          const c = addV(p, rotateVec(rotation, local));
           min.x = Math.min(min.x, c.x);
           min.y = Math.min(min.y, c.y);
           min.z = Math.min(min.z, c.z);
@@ -307,6 +455,28 @@ export class MoverSystem {
         }
       }
       out.push({ min, max });
+    }
+    if (h) {
+      // Through a corner the brush turns about its centre: a box round the
+      // circle it sweeps, from where the turn starts to where it ends.
+      const b = def.brush;
+      const hy = b.size.y / 2;
+      const r = Math.hypot(b.size.x / 2, (b.shape === 'cylinder' ? b.size.x : b.size.z) / 2);
+      for (const c of [...h.corners, ...(h.close ? [h.close] : [])]) {
+        const min = { x: Infinity, y: Infinity, z: Infinity };
+        const max = { x: -Infinity, y: -Infinity, z: -Infinity };
+        const from = pointAlong(track, c.at - c.span);
+        const to = pointAlong(track, wrap(c.at + c.span, track.length));
+        for (const p of [from, pointAlong(track, c.at), to]) {
+          min.x = Math.min(min.x, p.x - r);
+          min.y = Math.min(min.y, p.y - hy);
+          min.z = Math.min(min.z, p.z - r);
+          max.x = Math.max(max.x, p.x + r);
+          max.y = Math.max(max.y, p.y + hy);
+          max.z = Math.max(max.z, p.z + r);
+        }
+        out.push({ min, max });
+      }
     }
     return out;
   }
@@ -318,6 +488,16 @@ export class MoverSystem {
     const min = { x: Infinity, y: Infinity, z: Infinity };
     const max = { x: -Infinity, y: -Infinity, z: -Infinity };
     if (!def || !track) return { min: { ...ZERO }, max: { ...ZERO } };
+    if (track.kind === 'path' && track.heading) {
+      // The legs at their headings plus the swings at the corners (P162).
+      for (const box of this.sweptBoxes(index)) {
+        for (const k of ['x', 'y', 'z'] as const) {
+          min[k] = Math.min(min[k], box.min[k]);
+          max[k] = Math.max(max[k], box.max[k]);
+        }
+      }
+      return { min, max };
+    }
     const grow = (p: Readonly<Vec3>): void => {
       min.x = Math.min(min.x, p.x);
       min.y = Math.min(min.y, p.y);

@@ -13,8 +13,9 @@
  * - Section references (§n) point at docs/DESIGN.md.
  *
  * History: v1 by P2 (M0); `MapDef.art` by P62 (M5); movers, schedules and the
- * `push` and `slippery` volumes by P95 (M6). Every M6 addition is optional on
- * `MapDef`, so a map without them (the laundry room) is unchanged.
+ * `push` and `slippery` volumes by P95 (M6); `MoverPathMotion.faceTravel` by
+ * P162. Every M6 addition is optional on `MapDef`, so a map without them (the
+ * laundry room) is unchanged.
  */
 
 // ---------------------------------------------------------------------------
@@ -404,6 +405,19 @@ export interface MoverPathMotion {
   /** Speed along the path, m/s, > 0. */
   speed: number;
   mode: 'loop' | 'pingPong';
+  /**
+   * The brush turns to face its travel direction (M6, P162). `brush.yaw` is
+   * its heading along the first leg; on every other leg the brush is turned
+   * about +Y by the angle from the first leg's horizontal direction to that
+   * leg's, and it eases through each corner over a short arc centred on the
+   * corner (a fraction of the shorter leg meeting there, so one turn is done
+   * before the next starts; a loop also turns at its closing corner). A
+   * vertical leg keeps the heading of the leg before it. A `pingPong` mover
+   * keeps the forward tangent's heading on the way back (it reverses rather
+   * than turns round). Riders turn with it. Default false: the brush keeps
+   * `brush.yaw` all the way round.
+   */
+  faceTravel?: boolean;
 }
 
 /**
@@ -433,8 +447,10 @@ export type MoverMotion = MoverPathMotion | MoverSpinMotion;
  * static collision world.
  *
  * `brush.position` and `brush.yaw` are the pose at `phase` 0: a path mover's
- * `brush.position` equals its first waypoint; a spin mover's is its unrotated
- * centre, rotated about `pivot` from there.
+ * `brush.position` equals its first waypoint (and with `faceTravel`, P162,
+ * `brush.yaw` is its heading along the first leg; at a loop's first waypoint,
+ * a corner, the brush is half way through that corner's turn); a spin mover's
+ * is its unrotated centre, rotated about `pivot` from there.
  */
 export interface MoverDef {
   /** Shape, size, material and the phase-0 pose. */
@@ -708,11 +724,18 @@ export interface MoverState extends EntityBase {
   kind: 'mover';
   /** Index into `MapDef.movers`. */
   placementIndex: number;
-  /** World rotation of the brush (a path mover keeps its `brush.yaw`). */
+  /**
+   * World rotation of the brush: a spin mover's turn, a `faceTravel` path
+   * mover's heading (P162); any other path mover keeps its `brush.yaw`.
+   */
   rotation: Quat;
   /** Linear velocity of the brush centre, m/s. */
   velocity: Vec3;
-  /** Angular velocity, radians per second, as an axis scaled by the rate; zero for a path mover. */
+  /**
+   * Angular velocity, radians per second, as an axis scaled by the rate: the
+   * spin axis for a spin mover, +Y scaled by the yaw rate for a `faceTravel`
+   * path mover turning through a corner; zero for any other path mover.
+   */
   angularVelocity: Vec3;
 }
 

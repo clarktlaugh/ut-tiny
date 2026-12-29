@@ -18,6 +18,7 @@ import type {
   Brush,
   EntityState,
   MapDef,
+  MoverDef,
   PawnState,
   PickupState,
   SimEvent,
@@ -1120,6 +1121,42 @@ describe('movers (P97)', () => {
     // The group turns by the brush yaw; the part, modelled in world axes, ends up unturned.
     const q = part.getWorldQuaternion(new Quaternion());
     expect(Math.abs(q.w)).toBeCloseTo(1, 5);
+    view.dispose();
+  });
+
+  it('turns the art part with a facing mover round a corner (P162)', async () => {
+    const facing: MapDef = {
+      ...MOVER_MAP,
+      movers: [
+        {
+          ...MOVER_MAP.movers![0]!,
+          motion: { ...MOVER_MAP.movers![0]!.motion, faceTravel: true } as MoverDef['motion'],
+        },
+      ],
+    };
+    const view = new SceneView(facing);
+    await view.loadArt({
+      manifestUrl: '/maps/test/art.json',
+      source: moverArtSource(),
+      textureIndex: null,
+      warn: () => {},
+    });
+    // On the first leg the heading is the brush yaw (0); a quarter turn later the part has turned with it.
+    const a = state(1, [moverState(5, 0, { x: 10, y: 1, z: 0 }, 0)]);
+    const b = state(2, [moverState(5, 0, { x: 10, y: 1, z: 1 }, -Math.PI / 2)]);
+    view.sync(null, a, 1);
+    const part = view.objectFor(5)!.getObjectByName('mover-0')!;
+    part.updateWorldMatrix(true, false);
+    expect(Math.abs(part.getWorldQuaternion(new Quaternion()).w)).toBeCloseTo(1, 5);
+    view.sync(a, b, 1);
+    part.updateWorldMatrix(true, false);
+    const q = part.getWorldQuaternion(new Quaternion());
+    expect(2 * Math.atan2(q.y, q.w)).toBeCloseTo(-Math.PI / 2, 5);
+    // Half way between the ticks the part is half way through the turn.
+    view.sync(a, b, 0.5);
+    part.updateWorldMatrix(true, false);
+    const h = part.getWorldQuaternion(new Quaternion());
+    expect(2 * Math.atan2(h.y, h.w)).toBeCloseTo(-Math.PI / 4, 5);
     view.dispose();
   });
 });

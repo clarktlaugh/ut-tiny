@@ -507,7 +507,9 @@ export class SceneView {
   /**
    * Hang a mover's art part on its view group and hide the placeholder brush (P106). The
    * part is modelled in world axes at the rest pose; the group turns with the mover from
-   * the brush's own yaw, so the part takes that yaw back out. `entity` is null for a view
+   * the brush's own yaw, so the part takes that yaw back out. A `faceTravel` mover's
+   * heading (P162) is in `MoverState.rotation` like a spin, so the part follows the
+   * group round each corner with nothing more. `entity` is null for a view
    * that already exists, whose placement index is in its name (`mover:<id>:<index>`).
    */
   private hangMoverArt(object: Object3D, entity: Readonly<EntityState> | null): void {

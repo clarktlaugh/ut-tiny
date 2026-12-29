@@ -17,6 +17,8 @@ import {
   type SimEvent,
   type Vec3,
 } from '../sim/types';
+import { MoverSystem } from '../sim/movers';
+import { rotateVec } from '../sim/physics/shapes';
 import { createWorld, type SimWorld } from '../sim/world';
 import { worldOptions } from '../sim/world/testing';
 import { KIDS_BEDROOM, KIDS_BEDROOM_LANDMARKS as L } from './kids-bedroom';
@@ -95,6 +97,7 @@ describe("kid's bedroom brushes and placements", () => {
         expect(m.motion.mode).toBe('loop');
         expect(m.motion.waypoints).toHaveLength(4);
         expect(m.motion.speed).toBeGreaterThan(8.8);
+        expect(m.motion.faceTravel).toBe(true);
       }
       expect(m.knockback).toBeGreaterThan(0);
       expect(m.contactDamage).toBeGreaterThan(0);
@@ -117,6 +120,44 @@ describe("kid's bedroom brushes and placements", () => {
       expect(light.temperatureK).toBeGreaterThanOrEqual(2000);
       expect(light.temperatureK).toBeLessThanOrEqual(7000);
     }
+  });
+
+  it('the train cars point along the track on all four legs and swing round the corners (P162)', () => {
+    const movers = KIDS_BEDROOM.movers!;
+    const sys = new MoverSystem(movers);
+    const path = (movers[0]!.motion as { waypoints: Vec3[]; speed: number }).waypoints;
+    const speed = (movers[0]!.motion as { speed: number }).speed;
+    for (const [i, m] of movers.entries()) {
+      // Each car is long along +X: the first leg's direction at its rest pose.
+      expect(m.brush.size.x).toBeGreaterThan(m.brush.size.z);
+      expect(m.brush.yaw ?? 0).toBe(0);
+      for (let leg = 0; leg < 4; leg++) {
+        const a = path[leg]!;
+        const b = path[(leg + 1) % 4]!;
+        // Ticks until this car (its phase counted) is half way along the leg.
+        let along = 0;
+        for (let k = 0; k < leg; k++)
+          along += Math.hypot(path[(k + 1) % 4]!.x - path[k]!.x, path[(k + 1) % 4]!.z - path[k]!.z);
+        along += Math.hypot(b.x - a.x, b.z - a.z) / 2;
+        const loop = 2 * (36 + 68);
+        const tick = Math.round(
+          ((((along / loop - (m.phase ?? 0)) % 1) + 1) % 1) * (loop / speed) * TICK_RATE,
+        );
+        const pose = sys.poseAt(i, tick);
+        const dir = rotateVec(pose.rotation, v(1, 0, 0));
+        const legDir = { x: Math.sign(b.x - a.x), z: Math.sign(b.z - a.z) };
+        expect(dir.x, `car ${i} leg ${leg}`).toBeCloseTo(legDir.x, 5);
+        expect(dir.z, `car ${i} leg ${leg}`).toBeCloseTo(legDir.z, 5);
+        expect(
+          Math.abs(pose.position.x - (a.x + b.x) / 2) + Math.abs(pose.position.z - (a.z + b.z) / 2),
+        ).toBeLessThan(0.5);
+      }
+    }
+    // The engine at a corner is half way round it: its long axis at 45°.
+    const toCorner = ((36 / 208 - (movers[0]!.phase ?? 0) + 1) % 1) * (208 / speed) * TICK_RATE;
+    const corner = rotateVec(sys.poseAt(0, Math.round(toCorner)).rotation, v(1, 0, 0));
+    // Within half a tick (0.15 m of the 7.2 m arc, under 2°) of the diagonal.
+    expect(Math.abs(Math.atan2(corner.z, corner.x) - Math.PI / 4)).toBeLessThan(0.035);
   });
 
   it('places the §7.5 pickups: Redeemer on the top shelf, Super Shield under the bed, rockets in the chest, Sniper on the desk', () => {
