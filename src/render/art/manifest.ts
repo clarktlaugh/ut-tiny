@@ -215,6 +215,24 @@ export interface ArtBudgetReport {
   drawCalls: number;
 }
 
+/** One end of the window sky's vertical gradient (P165). */
+export interface ArtSkyStop {
+  /** Colour temperature in kelvin. */
+  kelvin: number;
+  /** Radiance in the bake's units (W/m²/sr; the output pass applies the exposure). */
+  radiance: number;
+}
+
+/**
+ * What the window glass shows (P165): a sky that runs from `horizon` (looking
+ * level) to `zenith` (looking up), written by the packer per map. Absent: the
+ * flat P88 sky card (`skyCardColor`), as the laundry has.
+ */
+export interface ArtSky {
+  horizon: ArtSkyStop;
+  zenith: ArtSkyStop;
+}
+
 /** A parsed, validated `art.json`. */
 export interface ArtManifest {
   version: typeof ART_MANIFEST_VERSION;
@@ -241,6 +259,8 @@ export interface ArtManifest {
   /** Hide the placeholder brush meshes once the bundle is up. Always true in M5. */
   hideBrushes: boolean;
   budget: ArtBudgetReport;
+  /** The window's sky (P165); absent for the flat sky card. */
+  sky?: ArtSky;
 }
 
 // ---------------------------------------------------------------------------
@@ -443,6 +463,22 @@ function materials(v: unknown, path: string): Record<MaterialId, ArtMaterialRef>
   return out;
 }
 
+function skyStop(v: unknown, path: string): ArtSkyStop {
+  const o = obj(v, path);
+  return {
+    kelvin: positive(o.kelvin, `${path}.kelvin`),
+    radiance: positive(o.radiance, `${path}.radiance`),
+  };
+}
+
+function sky(v: unknown, path: string): ArtSky {
+  const o = obj(v, path);
+  return {
+    horizon: skyStop(o.horizon, `${path}.horizon`),
+    zenith: skyStop(o.zenith, `${path}.zenith`),
+  };
+}
+
 function budget(v: unknown, path: string): ArtBudgetReport {
   const o = obj(v, path);
   const count = (key: keyof ArtBudgetReport): number =>
@@ -485,5 +521,6 @@ export function parseArtManifest(json: unknown): ArtManifest {
     materials: materials(o.materials, 'materials'),
     hideBrushes: bool(o.hideBrushes, 'hideBrushes'),
     budget: budget(o.budget, 'budget'),
+    ...(o.sky === undefined ? {} : { sky: sky(o.sky, 'sky') }),
   };
 }
