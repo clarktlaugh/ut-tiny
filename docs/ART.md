@@ -139,6 +139,8 @@ family resolves to the procedural fallback and the grey-box colour, and `tests/a
 and `src/render/materials/materials.test.ts` list the family as awaiting its set. `emissive` is
 unlit and self-illuminated: the renderer wires the glow from the albedo and may animate an
 `emissive-screen` slot (the theater's screen loop, §7.2); its row is the glass over the light.
+A screen slot (`SCREEN_SLOTS`, P166) is not a diffuser: it draws a generated picture
+(`screen-desktop`) as emission over black glass; see "Lit screens" in section 15.
 `mirror` is a perfect metal at roughness 0, so in M6 it reflects the environment map; a planar
 reflection (and the kitchen's wet floor) is an M7 high-preset option.
 
@@ -1737,6 +1739,45 @@ albedo as emissive (tint × map) at the radiance the stills draw for camera rays
 clock 0.5 W/m²/sr). The renderer's exposure is the map exposure, so the lamps clip to white as in the
 stills. A slot without a figure glows at `DEFAULT_PANEL_GLOW` (2, the placeholder strength of
 `lib/materials.py`), so the bedroom's laptop screen and night-light now glow as its stills show them.
+
+#### Lit screens (P166)
+
+At `DEFAULT_PANEL_GLOW` the bedroom's laptop screen was a white field: 2 W/m²/sr × exposure 32 clips
+every texel, so neither the `emissive-screen` tint nor the panel's smudges showed, and at 5 m it was
+the brightest thing in the room. Its light in the bake is only 40 lm next to the drum's 1100 lm.
+Screens now have their own path, written for every screen (the Home Theater's TV is on the same slot):
+
+- **The picture.** `pack.ts` generates `screen-desktop` (`SCREENS`, `desktopAlbedo`): a 1 k desktop
+  with a wallpaper, three windows with title bars, text-like glyph lines and colour blocks, icons and a
+  taskbar. It has no family, so `emissive` stays `emissive-panel`, and `MATERIAL_SETS` gives it to
+  `emissive-screen`. It is a 35 KB ETC1S albedo plus a flat 16 px normal and ORM. Shared textures
+  went from 10.29 to 10.32 MB of the 24 MB budget. `--procedural <id>` packs one generated set and
+  merges it into `index.json`, so no CC0 set has to be fetched and every other file stays
+  byte-identical. A new screen takes a seed, a wallpaper and an accent colour.
+- **The frame.** The bake's UV0 is a box projection in real meters, which crops and foreshortens a
+  picture on the laptop's 42° face. `fitScreenUv` (`lightmapped.ts`) rewrites each screen mesh's UV0
+  to span its face once, upright: up is world +Y projected onto the face, and `v` is 0 at the top.
+- **The glow.** `applyScreenHooks` reads the picture after `color_fragment`, so it does not depend
+  on when the textures arrive: they load after `applyArtScene`, and `applyPbrTextures` resets the
+  colour. The picture becomes the emission at `SCREEN_GLOW` (0.04). The window paper (sRGB 0.92) is
+  then 1.07 exposed at exposure 32, which ACES shows at 0.89, under the clip and under the bloom
+  threshold (2). The diffuse term is dropped (`SCREEN_GLASS_ALBEDO` 0), because the atlas lights the
+  screen face with the bake's own `LaptopScreen` light, which washed the picture to white as an
+  albedo. The room still shows in the glass through the environment reflection.
+- **The pixels.** One texel is one panel pixel (`SCREEN_PIXELS`, 1024 across 0.23 m, a 0.22 mm
+  pitch). The shader multiplies the emission by a procedural pixel mask: a black matrix taking 20 %
+  of each cell and of each subpixel stripe, and R, G, B stripes at half strength (`SCREEN_MASK`),
+  normalised to a mean of 1. The mask fades to 1 as a panel pixel drops under a screen pixel
+  (`fwidth`, 0.3 to 0.9), so Macro at 0.5 m shows the grid and the stripes, and from across the
+  room the screen keeps its brightness without moiré. This replaces the detail pair the issue
+  suggested: a detail normal and roughness cannot modulate emission, and the shader mask costs no
+  texture bytes.
+- **The bezel.** `plastic-laptop` is graphite (`0x303236`, albedo about 0.02) instead of silver, so
+  the lit screen has a dark frame at 5 m.
+
+The night-light (`emissive-nightlight`) and the receiver display keep `emissive-panel` and
+`applyPanelGlow`, unchanged. Before and after stills of the tour's `laptop-screen`, `desk`,
+`bookshelf` and `night-light` stops are in the P166 PR.
 
 #### Screenshots beside the stills
 
