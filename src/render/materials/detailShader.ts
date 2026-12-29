@@ -13,7 +13,16 @@
  *
  * UV convention: UV0 is in repeats of the macro set (docs/ART.md section 3);
  * the detail layer samples `vUv × utDetailRepeats`, where `utDetailRepeats`
- * is the macro tiling divided by the detail tiling, both in game meters.
+ * is the macro tiling divided by the detail tiling, both in game meters
+ * (`utDetailAspect` scales V for a decal, whose UV0 spans a non-square quad).
+ *
+ * P89: at 0.5 m the baked lightmap and the probe light the surface without
+ * reading the shading normal, so a detail normal alone only shows in the
+ * bulb's highlight and the reflections. Two things carry it further: the
+ * detail roughness map also darkens the albedo where it is rough
+ * (`utDetailAlbedo`: dust, cracks, fibres), and on a clearcoated material
+ * (enamel, porcelain) the detail normal perturbs the coat too, which is where
+ * orange peel and glaze crackle live.
  */
 import type { IUniform, Material, MeshStandardMaterial, Texture } from 'three';
 import { ShaderChunk, Vector2, Vector3 } from 'three';
@@ -28,6 +37,7 @@ export const DETAIL_HOOK_CHUNKS = [
   'roughnessmap_fragment',
   'metalnessmap_fragment',
   'normal_fragment_maps',
+  'clearcoat_normal_fragment_maps',
 ] as const;
 
 /** Uniforms shared between the material and its compiled program. */
@@ -40,6 +50,10 @@ export interface DetailUniforms {
   utDetailStrength: IUniform<number>;
   /** Roughness swing (± half of this) at full fade. */
   utDetailRoughness: IUniform<number>;
+  /** Albedo swing at full fade: rough texels darker by up to this fraction, smooth ones lighter. */
+  utDetailAlbedo: IUniform<number>;
+  /** V repeats per U repeat (1 except on decals). */
+  utDetailAspect: IUniform<number>;
   /** 1 on, 0 off (the demo's toggle). */
   utDetailOn: IUniform<number>;
   /** `(near, far)` of the fade. */
@@ -71,6 +85,10 @@ export interface DetailLayerInit {
   repeats: number;
   strength: number;
   roughness: number;
+  /** `MaterialDef.detailAlbedo` (default 0). */
+  albedo?: number;
+  /** V repeats per U repeat (default 1). */
+  aspect?: number;
   roughnessRange: readonly [number, number];
   metalnessRange: readonly [number, number];
   /** Linear RGB tint. */
@@ -100,7 +118,7 @@ export interface HookableShader {
 
 const USER_DATA_KEY = 'utDetailLayer';
 /** Bump when the GLSL changes so three.js does not reuse a stale program. */
-const CACHE_KEY = 'ut-detail-4';
+const CACHE_KEY = 'ut-detail-5';
 
 const PARS = /* glsl */ `
 // ut-tiny detail layer (P65)
@@ -109,6 +127,8 @@ uniform sampler2D utDetailRoughMap;
 uniform float utDetailRepeats;
 uniform float utDetailStrength;
 uniform float utDetailRoughness;
+uniform float utDetailAlbedo;
+uniform float utDetailAspect;
 uniform float utDetailOn;
 uniform vec2 utDetailFade;
 uniform vec2 utRoughnessRange;
@@ -118,6 +138,8 @@ uniform float utDetailNormalPacked;
 uniform vec3 utTint;
 uniform float utRecolor;
 uniform float utTintGain;
+// The weighted tangent-space detail normal, set by the normal hook for the clearcoat hook.
+vec3 utDetailN = vec3( 0.0, 0.0, 1.0 );
 
 // A normal map texel as a tangent-space vector. Packed maps (toktx --normal_mode,
 // every ETC1S or UASTC normal under /maps/shared/textures/) store X in RGB and Y in A
@@ -136,7 +158,7 @@ float utDetailFadeWeight() {
 }
 
 vec2 utDetailUv() {
-	return vUv * utDetailRepeats;
+	return vUv * vec2( utDetailRepeats, utDetailRepeats * utDetailAspect );
 }
 
 // Tangent frame from screen-space derivatives (same construction as three's
@@ -172,6 +194,7 @@ const ROUGHNESS_DETAIL = /* glsl */ `
 	float utFade = utDetailFadeWeight();
 	float utDr = texture2D( utDetailRoughMap, utDetailUv() ).r - 0.5;
 	roughnessFactor = clamp( roughnessFactor + utDr * utDetailRoughness * utFade, 0.02, 1.0 );
+	diffuseColor.rgb *= max( 0.0, 1.0 - 2.0 * utDr * utDetailAlbedo * utFade );
 }
 `;
 
@@ -181,6 +204,7 @@ const NORMAL_DETAIL = /* glsl */ `
 	vec2 utUv = utDetailUv();
 	vec3 utN = utUnpackNormal( texture2D( utDetailNormalMap, utUv ), utDetailNormalPacked );
 	utN.xy *= utW;
+	utDetailN = utN;
 	mat3 utTbn = utDetailFrame( - vViewPosition, normal, utUv );
 	#ifdef DOUBLE_SIDED
 		utTbn[0] *= faceDirection;
@@ -188,6 +212,19 @@ const NORMAL_DETAIL = /* glsl */ `
 	#endif
 	normal = normalize( utTbn * normalize( utN ) );
 }
+`;
+
+const CLEARCOAT_DETAIL = /* glsl */ `
+#ifdef USE_CLEARCOAT
+{
+	mat3 utTbnC = utDetailFrame( - vViewPosition, clearcoatNormal, utDetailUv() );
+	#ifdef DOUBLE_SIDED
+		utTbnC[0] *= faceDirection;
+		utTbnC[1] *= faceDirection;
+	#endif
+	clearcoatNormal = normalize( utTbnC * normalize( utDetailN ) );
+}
+#endif
 `;
 
 /** The line in `normal_fragment_maps` that reads the macro normal map; the test checks it. */
@@ -239,6 +276,11 @@ export function applyDetailHooks(shader: HookableShader, uniforms: DetailUniform
       'vec3 mapN = utUnpackNormal( texture2D( normalMap, vNormalMapUv ), utMacroNormalPacked );',
     ) + NORMAL_DETAIL,
   );
+  frag = replaceInclude(
+    frag,
+    'clearcoat_normal_fragment_maps',
+    chunk('clearcoat_normal_fragment_maps') + CLEARCOAT_DETAIL,
+  );
   shader.fragmentShader = frag;
   for (const [name, uniform] of Object.entries(uniforms)) shader.uniforms[name] = uniform;
 }
@@ -259,6 +301,8 @@ export function attachDetailLayer(
     utDetailRepeats: { value: init.repeats },
     utDetailStrength: { value: init.strength },
     utDetailRoughness: { value: init.roughness },
+    utDetailAlbedo: { value: init.albedo ?? 0 },
+    utDetailAspect: { value: init.aspect ?? 1 },
     utDetailOn: { value: 1 },
     utDetailFade: { value: new Vector2(DETAIL_FADE.near, DETAIL_FADE.far) },
     utRoughnessRange: { value: new Vector2(init.roughnessRange[0], init.roughnessRange[1]) },

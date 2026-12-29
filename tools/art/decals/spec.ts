@@ -34,6 +34,12 @@ export interface DecalSpec {
   pixels: [number, number];
   /** Roughness of the decal's surface, a hint for the stills and the renderer. */
   roughness: number;
+  /**
+   * What the print is on, when the renderer should show it (P89): `paper` gives
+   * the decal the paper detail layer under the print, so a label still shows
+   * fibre at 0.5 m. Wear and prints on enamel or plastic leave it out.
+   */
+  substrate?: 'paper';
   svg: (wMm: number, hMm: number, px: { w: number; h: number }) => string;
   placements: Placement[];
   /**

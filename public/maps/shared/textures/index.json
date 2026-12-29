@@ -525,10 +525,14 @@
       "normal": "detail/water-normal.ktx2",
       "rough": "detail/water-rough.ktx2"
     },
+    "glaze": {
+      "normal": "detail/glaze-normal.ktx2",
+      "rough": "detail/glaze-rough.ktx2"
+    },
     "emissive": {
       "normal": "detail/emissive-normal.ktx2",
       "rough": "detail/emissive-rough.ktx2"
     }
   },
-  "detailBytes": 2884280
+  "detailBytes": 2971701
 }

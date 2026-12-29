@@ -72,6 +72,8 @@ export {
 } from './artMaterialLibrary';
 export {
   DECAL_USER_DATA_KEY,
+  PAPER_DECAL_DETAIL,
+  decalHasDetail,
   applyDecalTexture,
   createDecalMaterial,
   isDecalMaterial,

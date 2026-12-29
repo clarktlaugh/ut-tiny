@@ -15,11 +15,12 @@
         "h": 0.186
       },
       "pixels": {
-        "w": 256,
-        "h": 512
+        "w": 1024,
+        "h": 2048
       },
       "roughness": 0.45,
-      "bytes": 15068,
+      "substrate": "paper",
+      "bytes": 64953,
       "placements": [
         {
           "target": "shelf:detergent",
@@ -42,11 +43,12 @@
         "h": 0.186
       },
       "pixels": {
-        "w": 256,
-        "h": 512
+        "w": 1024,
+        "h": 2048
       },
       "roughness": 0.45,
-      "bytes": 12055,
+      "substrate": "paper",
+      "bytes": 49868,
       "placements": [
         {
           "target": "shelf:bleach",
@@ -69,11 +71,12 @@
         "h": 0.13
       },
       "pixels": {
-        "w": 512,
-        "h": 256
+        "w": 1024,
+        "h": 512
       },
       "roughness": 0.75,
-      "bytes": 11116,
+      "substrate": "paper",
+      "bytes": 23933,
       "placements": [
         {
           "target": "shelf:sheets",
@@ -445,5 +448,5 @@
       ]
     }
   ],
-  "totalBytes": 161523
+  "totalBytes": 262038
 }
