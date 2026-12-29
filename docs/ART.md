@@ -72,20 +72,20 @@ side by side (the `materials` bench has its own cameras: `gallery`, `wall`, `mac
 
 ## 3. Units and conventions
 
-| Convention        | Rule                                                                                                                                                                                                                                                                                      |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modelling units   | Real meters. A top-loading washer is 0.60 × 0.60 × 0.85 m in Blender.                                                                                                                                                                                                                     |
-| Export scale      | `MapDef.scale` = 40, applied once at export, so 1 m real = 40 m in game. The player is a 1.8 m capsule in game meters, so about 4.5 cm tall against the real furniture (§3).                                                                                                              |
-| Origin            | The room's floor centre: the floor top is y = 0 and the room is centred on x and z, exactly as `src/maps/laundry-room.ts` lays out the brushes (120 × 100 × 96 m in game, walls at x ±60, z ±50, ceiling at 96).                                                                          |
-| Axes              | Blender is Z-up; the game is +Y up, right-handed, with yaw 0 facing −Z. Export through the glTF exporter with `+Y up` on (the default), which rotates the scene; do not rotate objects by hand. A prop's bounds sidecar is written in game space so tests compare it to brushes directly. |
-| Prop placement    | Props are modelled at the origin and placed by the scene assembly from the brush groups in the MapDef JSON, so one prop script serves every map.                                                                                                                                          |
-| UV0               | Texture coordinates by real-world tiling per material: a surface spans `real size / tile size` repeats, so a 0.6 m tile texture on a 3 m wall repeats five times, regardless of the mesh's size in game units.                                                                            |
-| UV1 (`Lightmap`)  | A second UV set named `Lightmap`, non-overlapping, packed per object with a margin for bleed; the bake packs objects into the atlas. Exported as `TEXCOORD_1`, read by three.js as `uv1`.                                                                                                 |
-| Material slots    | Named by `MaterialId` (§4). The GLB carries no textures: the material library resolves slot names to texture sets. `gltf-transform` runs with names kept.                                                                                                                                 |
-| Normals           | Shade smooth with auto-smooth (30°) or weighted normals; apply all modifiers on export (`export_apply`). No n-gons left to the exporter.                                                                                                                                                  |
-| Compression       | GLB with meshopt (`gltf-transform meshopt`), dedup, prune and weld first. Draco is not used (the decoder costs more than it saves at these sizes).                                                                                                                                        |
-| Lighting units    | Fixtures in `MapDef.lights` give kelvin and a game intensity; the bake rig converts kelvin to RGB (the `kelvinToRgb` fit in `src/render/scene/materials.ts`) and lumens to Blender watts. Bake in Standard view transform, linear; the game applies ACES with the manifest `exposure`.    |
-| Colour management | Albedo textures are sRGB; everything else (normal, ORM, detail, lightmaps, probes, environment) is linear.                                                                                                                                                                                |
+| Convention        | Rule                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modelling units   | Real meters. A top-loading washer is 0.60 × 0.60 × 0.85 m in Blender.                                                                                                                                                                                                                                                                                           |
+| Export scale      | `MapDef.scale` = 40, applied once at export, so 1 m real = 40 m in game. The player is a 1.8 m capsule in game meters, so about 4.5 cm tall against the real furniture (§3).                                                                                                                                                                                    |
+| Origin            | The room's floor centre: the floor top is y = 0 and the room is centred on x and z, exactly as `src/maps/laundry-room.ts` lays out the brushes (120 × 100 × 96 m in game, walls at x ±60, z ±50, ceiling at 96).                                                                                                                                                |
+| Axes              | Blender is Z-up; the game is +Y up, right-handed, with yaw 0 facing −Z. Export through the glTF exporter with `+Y up` on (the default), which rotates the scene; do not rotate objects by hand. A prop's bounds sidecar is written in game space so tests compare it to brushes directly.                                                                       |
+| Prop placement    | Props are modelled at the origin and placed by the scene assembly from the brush groups in the MapDef JSON, so one prop script serves every map.                                                                                                                                                                                                                |
+| UV0               | One unit per real meter (P169): the export box-projects in real meters, so a 3 m wall spans 3 units, regardless of the mesh's size in game units. The renderer repeats each material's macro set `scale / tiling` times a unit (five times on that wall for a 0.6 m set). A shell tile grid or a fitted screen declares its own density (`uvTile`, §12 rule 1). |
+| UV1 (`Lightmap`)  | A second UV set named `Lightmap`, non-overlapping, packed per object with a margin for bleed; the bake packs objects into the atlas. Exported as `TEXCOORD_1`, read by three.js as `uv1`.                                                                                                                                                                       |
+| Material slots    | Named by `MaterialId` (§4). The GLB carries no textures: the material library resolves slot names to texture sets. `gltf-transform` runs with names kept.                                                                                                                                                                                                       |
+| Normals           | Shade smooth with auto-smooth (30°) or weighted normals; apply all modifiers on export (`export_apply`). No n-gons left to the exporter.                                                                                                                                                                                                                        |
+| Compression       | GLB with meshopt (`gltf-transform meshopt`), dedup, prune and weld first. Draco is not used (the decoder costs more than it saves at these sizes).                                                                                                                                                                                                              |
+| Lighting units    | Fixtures in `MapDef.lights` give kelvin and a game intensity; the bake rig converts kelvin to RGB (the `kelvinToRgb` fit in `src/render/scene/materials.ts`) and lumens to Blender watts. Bake in Standard view transform, linear; the game applies ACES with the manifest `exposure`.                                                                          |
+| Colour management | Albedo textures are sRGB; everything else (normal, ORM, detail, lightmaps, probes, environment) is linear.                                                                                                                                                                                                                                                      |
 
 ## 4. Material ids
 
@@ -399,7 +399,15 @@ blinds** real-time (hard bars that drift, §7.5) and bakes its paper-shade fixtu
 and laptop whole, because a drum shade's light is soft and bakes well while a shadow map would
 harden it (section 13, "The Kid's Bedroom"). The Kitchen does the same: **the daylight through
 the window over the sink** is its real-time shadow light, and the dome fixture, the under-cabinet
-strips and the fridge lamp bake whole (section 13, "The Kitchen").
+strips and the fridge lamp bake whole (section 13, "The Kitchen"). The Home Theater has no window:
+**the screen** is its real-time shadow light, the one source whose colour the design shifts over
+time (§7.2), and the sconces, the receiver's display and the tealight bake whole. The bake cannot
+carry a colour that moves, so the split follows the term, not the fixture: the screen's **direct**
+term is the real-time light, tinted each frame with the shader loop's colour, and its **indirect**
+term (the bounce off the couch and the carpet) bakes at the loop's **mean colour**, the MapDef's
+6500 K. The direct term is what the couch and the trenches see change; the bounce lands on the
+dark walls behind, where a tint a few hundred kelvin off the mean is not read (section 13, "The
+Home Theater").
 
 **The rule (P160).** The real-time light is the **first `castShadow: true` entry of
 `MapDef.lights`, of any kind** (else the first point light). The renderer
@@ -408,7 +416,8 @@ strips and the fridge lamp bake whole (section 13, "The Kitchen").
 the laundry's bulb comes first and casts; the bedroom's fixture has `castShadow: false` and its
 sun casts; the kitchen's sun comes first. The bake finds the Cycles light by place, not by name
 (a point light within 1 cm of the MapDef position, a sun within 0.8° of the MapDef direction),
-so every room script's naming works, and both the atlas and the probes leave that light's
+so every room script's naming works (a Cycles **spot** at the position counts as a point: the
+theater's screen is one, section 13), and both the atlas and the probes leave that light's
 direct term out (pass A without it, direct + indirect; pass B with it alone, indirect only).
 `bake.json` and `probes.json` record the split (`lighting.directExcluded`, `directBaked`).
 
@@ -510,6 +519,12 @@ keeps the P88 card, byte for byte.
 | 2026-12-28 | The environment cubemap is captured at game (−10, 48, −20), not the room centre (P113)                                   | The steel and the backsplash are on the back and west L; the capture sits where their reflections are seen from                                                 |
 | 2026-12-29 | Flat detail pairs get an extra high-gain pair (`detail/pine`, `detail/melamine`), not a stronger `detailStrength` (P163) | ETC1S had already dropped a high pass of a few levels; the shader can only amplify its block noise. An extra pair keeps the laundry's family pair byte for byte |
 | 2026-12-29 | Carpet012 is contrast-compressed at pack time (`albedoContrast` 0.6), not tinted darker (P163)                           | `recolor` keeps the scan's 38:1 gap-to-tip ratio and the gain barely clipped; compressing it lifts the mean albedo and softens the tips in the sun bars         |
+| 2026-12-29 | The `ceiling` family is PaintedPlaster017 (the walls' roller-painted drywall); OfficeCeiling001 is dropped (P167)        | The drop-ceiling scan put a T-bar grid every 15 cm on every map's ceiling; a house ceiling is painted drywall. Plaster007 is weathered and stained              |
+| 2026-12-29 | Tape seams are feathered into the slab's own face (`feather_bands`), never boxes proud of it (P167)                      | Each box was its own lightmap island, so the bake drew every band as a panel of its own brightness with a dark outline; one chart bakes continuous              |
+| 2026-12-29 | The theater's screen is the real-time shadow light; its direct term is tinted live, its bounce bakes at 6500 K (P121)    | The bake cannot carry a colour that shifts. The direct term is what the couch sees change; the bounce lands on the walls behind, where the tint is not read     |
+| 2026-12-29 | The screen's Cycles light is a 180° spot at the MapDef point (`panel_light`), not an area light on the glass (P121)      | The by-place rule matches a point or spot, never an area, and an omni point threw half its light back at the panel. Cycles 4.5's spot mask has no cosine        |
+| 2026-12-29 | The theater's exposure is the middle-grey metering opened down 1.5 stops; its sconces are 60 lm (P121)                   | The design asks for a dim room lit by its screen; the rule alone prints a beige room lit evenly. At −1.5 the dark side's p5 still sits over 0.01 exposed        |
+| 2026-12-29 | The theater has no window and no ceiling fixture; its sconces are bare-globe cubes centred on the MapDef lights (P121)   | §7.2 lists neither; the MapDef has no `glass-window` brush and no sun, and its sconce lights sit 2.5 cm in front of their brushes, not inside a shade           |
 
 ## 11. The prop pattern (P66)
 
@@ -566,7 +581,7 @@ writes the sidecar.
 | `lib/units`     | `SCALE`, Blender ⇄ game axis conversion (`(x, y, z)` real → `(40x, 40z, −40y)` game), `game_bounds`.                                                                                                                                                                        |
 | `lib/brushes`   | `load_mapdef`, `by_material`, `group_bounds`, `placement`, `camera`; `greybox` builds the brushes as Blender meshes for a "before" still or a visual fit check.                                                                                                             |
 | `lib/mesh`      | `box` (optionally rounded), `cylinder`, `rounded_rect`, `plate`/`polygon`, `loft` (closed or open profiles), `tube` (hoses and cords from a curve), `bevel`, `boolean`, `solidify`, `array`, `inset`, `shade_smooth` (sharp edges by angle), `join` (slots kept), `bounds`. |
-| `lib/uv`        | `box_project` (UV0 in real meters per material tile), `lightmap_unwrap` (UV1 `Lightmap`, packed, checked inside 0..1), `ensure` (both, idempotent; `export_prop` calls it).                                                                                                 |
+| `lib/uv`        | `box_project` (UV0 in real meters; a `tiles` map divides a slot by its cell, the shells' tile grids), `lightmap_unwrap` (UV1 `Lightmap`, packed, checked inside 0..1), `ensure` (both, idempotent; `export_prop` calls it without `tiles`).                                 |
 | `lib/materials` | `get`/`assign`/`assign_where` by `MaterialId`; the family is checked against section 4 and gets the grey-box placeholder color for stills. The GLB carries no textures.                                                                                                     |
 | `lib/export`    | `export_prop`: the GLB + sidecar step above.                                                                                                                                                                                                                                |
 | `lib/render`    | `studio` (neutral lights and a floor) and `still` from a `MapDef` camera or the `prop` three-quarter view, 75° vertical FOV like the game.                                                                                                                                  |
@@ -639,7 +654,8 @@ no-art fallback. The bench is the `materials` hub demo (`/demos/materials.html`)
 ```
 MaterialId ─▶ resolveMaterialDef(id, { index, ref, scale }) ─▶ MaterialDef
                  exact id (MATERIAL_OVERRIDES) ▸ family (FAMILY_PHYSICS) ▸ placeholder
-                 texture set: manifest ref ▸ MATERIAL_SETS[id] ▸ index.families[family]; tiling: ref ▸ tileMeters × 40
+                 texture set: manifest ref ▸ MATERIAL_SETS[id] ▸ index.families[family]
+                 tiling: uvTile × 40 ▸ ref ▸ tileMeters × 40; UV0 is per real meter (rule 1)
 MaterialDef + textures ─▶ createPbrMaterial ─▶ MeshStandardMaterial | MeshPhysicalMaterial
                  + attachDetailLayer (onBeforeCompile: detail normal/roughness, range remap)
 ArtMaterialLibrary.get(id)  sync: placeholder look now, KTX2 patched in when loaded
@@ -658,10 +674,28 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
 
 **Rules the pattern keeps**
 
-1. **UV0 is in repeats of the macro set** (section 3). A surface spans `size / tiling` repeats,
-   with `tiling = tileMeters × MapDef.scale` (a 0.6 m tile is 24 m). Geometry builders scale
-   UVs; textures keep `repeat = 1`. The detail layer samples `UV0 × tiling / detailTiling`, so
-   detail tiling is a plain number of game meters per repeat (2.5 m = 6 cm of real surface).
+1. **UV0 is one unit per real meter** (section 3, P169), `MapDef.scale` game meters: what
+   the Blender export writes, so the bundles need no re-bake. The vertex hook multiplies the
+   macro maps' UVs (albedo, normal, ORM; never the lightmap's UV1) by `macroRepeats` =
+   `scale / tiling`, with `tiling = tileMeters × MapDef.scale` (a 0.6 m set is 24 m, 1.67
+   repeats a unit). The detail layer samples `UV0 × detailRepeats` = `UV0 × scale /
+detailTiling`, so both tilings are true game meters of surface (a 4 m detail repeat is
+   10 cm real). Textures keep `repeat = 1`; a bench or geometry builder scales its UVs to
+   `size / uvGameMeters(def)`. A slot whose geometry writes UV0 in macro repeats says so with
+   `uvTile` (real meters a unit, which is also its repeat): the laundry's 12-inch vinyl
+   (0.3048) and the kitchen's 0.5 m tiles, whose shells line the set's grout up with the
+   modelled seams, and `emissive-screen`, whose UV0 `fitScreenUv` spans once per face.
+   `tests/art/uv-density.test.ts` measures every slot of the committed `scene.glb` files
+   (area-weighted median of `sqrt(world area / UV area)`): 40 to 52.6 for a box projection,
+   the declared density for the tile grids and the duvet (2.5 m a unit, `bed.py`
+   `PRINT_TILE`, a print 2.5× the sheet's), and a short list of curves, cords and blobs that
+   keep their own unwrap.
+   **Before P169** the shader read UV0 as macro repeats, so every set repeated once per
+   real meter whatever its `tileMeters` (Wood099 stretched 1.67×, Fabric087 3.3×), and a
+   detail repeat was `detailTiling / tileMeters` game meters. P169 made the export's
+   convention official instead of re-exporting, and restated every `detailTiling` (rows and
+   manifests) as that old on-screen size, so only the macro scale moved: wood grain, fabric
+   checks and carpet pile are now at their scan's real size.
 2. **Ranges, not factors.** The ORM green channel maps into `[roughness.min, roughness.max]`
    and blue into the metalness range, so one photo set serves a dull bracket and a polished
    iron sole with two rows of numbers. Without textures the material sits at the middle of
@@ -727,12 +761,8 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    tiling and wins over the rows, so re-derive its `materials` refs (the P75 packer's
    `materialsFor`) after changing a row; `materials.test.ts` checks the laundry and bedroom
    manifests against the rows.
-   **UV0 is per real meter.** The Blender export calls `uv.box_project` without a `tiles`
-   map, so every prop's UV0 is one unit per real meter (40 game m), not per macro repeat
-   (section 3): a macro set repeats every real meter whatever its `tileMeters`, and a detail
-   repeat is `detailTiling × 40 / tiling` game meters (wood: `2 × 40 / 24` = 3.3 m, 8 cm
-   real; fabric: `1.2 × 40 / 12` = 4 m). Size a detail feature with that factor until the
-   export or the renderer is fixed (filed from P163).
+   P163 sized these pairs with the pre-P169 factor (`detailTiling × 40 / tiling`); since
+   P169 the rows carry the result directly (pine 3.33 m, 8 cm real; bedding 2 m).
    **A pile scan with near-black gaps** (Carpet012: p5 0.004, p95 0.15 linear luminance)
    reads as blotches whatever the gain, because `recolor` keeps the luminance ratio and the
    clamp only cuts the top. `albedoContrast` in `sources.json` compresses the luminance
@@ -905,7 +935,10 @@ npx vitest run tests/art/bedroom-room.test.ts
 `wood-door`, `metal-register`): one carpet slab with the register's opening cut out, the
 galvanised duct boot below it down to the kill volume's floor, the three-bar grille flush with
 the carpet (the slots between the bars are the trap), four walls with seams, pops and a toy-car
-scuff, the baseboard stopped at the door casing, the ceiling with a semi-flush paper-drum
+scuff (P167: the tape seams, on the walls and the ceiling, are `lib/shell.py`'s `feather_bands`, a
+0.5 mm tent raised out of the slab's own face and feathered over the band's 25 cm, so the
+unwrap keeps wall and seams one lightmap chart; separate proud boxes baked as panels with
+dark outlines), the baseboard stopped at the door casing, the ceiling with a semi-flush paper-drum
 fixture (canopy, stem, socket, a 35 cm paper drum closed by a paper diffuser, the A19 globe
 centred on the MapDef light) and a smoke detector, the window (vinyl frame, single-hung sashes
 with a meeting rail, 3 mm glass in the wall's middle, stool and apron) with inside-mount 2-inch
@@ -1106,6 +1139,108 @@ Decisions the Kitchen made, for the next room author:
 - The under-cabinet points are strips sized from the brushes, so a layout change moves them.
 - The exposure is metered without `floor`: a camera lying on the tiles sees mostly the darkest
   surface in the room and would push every counter past white.
+
+### The Home Theater (P121)
+
+The fourth room, built on the pattern above with the `lib/shell.py` builders. It is the design's
+dark room (§7.2): dim, lit by its screen, whose colour shifts over time.
+
+```
+npm run art:room -- theater            # public/maps/theater/room/shell.glb + shell.bounds.json (6 206 triangles)
+npm run art:scene -- theater           # .cache/theater-scene.blend, nine stills in docs/art/theater/
+npm run art:scene -- theater --no-stills
+npm run art:scene -- theater --cameras couch,trench --samples 24 --size 480x270 --stills .cache/preview
+npx vitest run tests/art/theater-room.test.ts
+```
+
+**The shell** (`theater_shell.py`) stands for the slab brushes (`carpet-floor`, `ceiling-drywall`,
+`wall-paint` ×4) and the fixtures on them (`wood-door`, `metal-sconce` ×2): one carpet slab with
+nothing cut into it, four walls with feathered seams, pops and a vacuum scuff behind the couch,
+the baseboard stopped at the door casing, the ceiling with its joints feathered in and a smoke
+detector, **no ceiling fixture** (`MapDef.lights` has none), **no window** (§7.2 lists none, the
+MapDef has no `glass-window` brush and no sun, and the test asserts the absence), the door on the
+right wall behind the couch (a 35 mm two-panel slab in a blind pocket, casing, lever, hinges on
+the front-wall side) with the switch inside it, two duplex outlets (the gear's, low on the screen
+wall past the right sub; one behind the couch), and the two sconces: each `metal-sconce` brush is
+a 10 × 10 × 5 cm box 1.65 m up a side wall and its MapDef light sits 2.5 cm **in front of** the
+brush, 2.5 cm under its top, so the sconce is a brushed **cube with an exposed 4 cm frosted globe**
+(`glass-bulb`) centred on the light over a candelabra socket, not a shaded uplight: the globe is
+what the room sees, the body fills the brush. New ids: `metal-fixture`, `plastic-detector`,
+`metal-hardware`, `plastic-outlet`, `wood-trim`, `glass-bulb`. `tests/art/theater-room.test.ts`
+holds the slabs to their brushes within 0.2 m, each sconce body to its brush and each globe to its
+light, the door to its brush, the screen light clear of the glass by the rig's emitter radius, and
+nothing of the shell but the slabs and the baseboard on a prop brush (the screen wall and the
+furniture are P119's and P120's).
+
+**The assembly** (`theater_scene.py`) is the kitchen's with the theater's `PROPS`: the five P119
+and P120 props (`couch`, `coffee_table`, `screen`, `speakers`, `console`) with the brush selections
+their scripts make (the couch's `fabric-throw` is the one at z > −30), a `COMBINED` entry for
+P171's `soft_floor` (loaded when it lands, never a stand-in itself) and three **pseudo-props** for
+its pieces (`bench_blanket`, `bean_bag`, `floor_cushions`), brush stand-ins until `soft_floor.glb`
+or a GLB of their own exists (`FOLDED_INTO`). The jump pads need no boxes: the remote's buttons and
+the subs' tops are prop parts. `EXTRA_LOOKS` adds three documented views (`trench`, `sconce`,
+`door`); `--look` adds one more. There is no detail hook yet; P122 adds it.
+
+**The rig** (`lights()`, `dress_for_cycles()`), a home theater at movie time:
+
+| Source           | Cycles                                                                                                                                                                                         | Why                                                                                                                                                                                                                                              |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| The screen       | `Screen`, a **180° spot** (`lighting.panel_light`) at the MapDef point, facing the room, 6500 K (the MapDef's), 1200 lm, emitter radius 0.2 m                                                  | An 88-inch panel at a night setting (about 250 cd/m² over 1.5 m² of glass). The by-place rule of section 8 matches a point or spot, never an area light on the glass; an omni point threw half its light back at the panel and the wall round it |
+| The spot's lobe  | `spot_size` 180°, `spot_blend` 1: the mask is `smoothstep(cos θ)`, 0.79 at 45°, 0.5 at 60°; power 4 × a point's watts                                                                          | Measured here: Cycles 4.5's spot mask has no cosine of its own (blend 0 is a point inside the cone). `smoothstep(cos θ)` integrates to π sr, a point to 4π, so 4 × puts the 1200 lm into the room with a near-Lambertian falloff                 |
+| The screen glass | `emissive-screen` rewired in place: camera rays see the loop's **mean colour** at **48 cd/m²** (SMPTE dark-room reference white), 45 % of it centre-weighted; every other ray sees black glass | The picture reads with tone at the dim exposure instead of clipping to a card; the `Screen` light carries the light it throws (P113's rule: emissive slots draw, the Cycles lights light)                                                        |
+| Sconces          | `SconceLeft`/`Right`, 2700 K, **60 lm**, radius 0.02 m (the globe) at the MapDef points                                                                                                        | A 40 W-equivalent candelabra dimmed to a seventh: the design says the screen is the main light, and at 150 lm the side walls printed as bright as the couch                                                                                      |
+| Receiver display | `ReceiverDisplay`, 5000 K, 6 lm, radius 0.01 m at the MapDef point; `emissive-display` glows for the camera                                                                                    | A VFD strip; it marks the receiver on the dark bench and lights nothing else                                                                                                                                                                     |
+| Tealight         | `Tealight`, 1850 K, 12 lm, radius 4 mm at the console sidecar's `flame` part (else over the `glass-candle` brush); `emissive-flame` glows                                                      | Not in `MapDef.lights` (the kill volume is); a real flame. Static, so the bake carries it whole, like the laundry's drum lamp                                                                                                                    |
+| No sun, no sky   | nothing                                                                                                                                                                                        | The room has no window                                                                                                                                                                                                                           |
+
+**Exposure.** Metered on `overview`, `screen`, `couch`, `table` and `sub` (`bezel` is a close view
+of the ledge at the ceiling) by the middle-grey rule: **+6.00 stops**, then **opened down 1.5
+stops** (`DIM_STOPS`, `--dim-stops`): **22.6274** (+4.50 stops), the row `theater` of `EXPOSURE` in
+`bake/common.py` (P123 adds it). The rule alone prints a beige room lit evenly, which the dim
+room of the design is not; at −1.5 the median sits near 6 % grey, the 48 cd/m² screen lands at
+the top of the tone curve instead of past it, and the dark side still reads: the record and the
+README carry each still's exposed luminance percentiles (`luminance_percentiles`), and the `door`
+view from the bench back to the door keeps its 5th percentile over 0.03 exposed (sRGB 0.17), the
+`couch` view over 0.01. The trench at pawn height (`trench`) is bounce-lit only and sits near 0.015
+at its median: a trench. Headless here: assembly 0.6 s, the six camera stills 7.1 min (425 s) and
+the three extras 3.2 min more on four cores at 128 samples (618 s in all).
+
+**Which light stays real-time.** The rule of section 8 holds: **the screen is the real-time shadow
+light** (the first `castShadow` entry; a pawn on the couch casts the screen's shadow back into the
+trenches), and the sconces, the display and the tealight bake whole. The screen is also the source
+whose colour the design shifts, and a bake cannot carry a colour that moves, so the split follows
+the term: the screen's **direct** light is the renderer's real-time light, tinted each frame with
+the shader loop's colour; its **indirect** light, the bounce off the couch, the carpet and the
+table, bakes at the loop's **mean**, the MapDef's 6500 K (`Screen` in Cycles, pass A without it,
+pass B with it alone, indirect only). What the couch and the trenches see change is the direct
+term; the baked bounce lands on the walls and the ceiling behind, dark and far, where a tint a few
+hundred kelvin off the mean is not read. **For P123 (the renderer and the bake):** the MapDef light
+is a point, and a `PointLight` 22 cm in front of the glass burns the panel's border and the wall
+round it with the half of its light a panel never throws; the real-time light should be a
+`SpotLight` facing +z with a 180° cone and the lobe above (or a point whose shadow camera and
+cone face the room), at the MapDef's intensity, its colour the loop's mean at tick 0 and the
+loop's colour each frame; `EXPOSURE["theater"]` is 22.6274; `SHELL_PREFIXES` already covers
+`carpet-floor`; the tealight is a Cycles light the bake carries whole.
+
+**Where the environment cubemap is captured.** The one specular surface the room is seen through
+is the screen glass and the bezel, so the capture should stand where they are looked at from: the
+room centre (game (0, 40, 0), the default) is right, and no `ENVIRONMENT_CENTER` row is needed.
+
+Decisions the Home Theater made, for the next room author:
+
+- There is no window and no ceiling fixture: the MapDef and §7.2 have neither. The test asserts
+  the absence, so a window is a deliberate layout change, not a shell omission.
+- The sconce is a bare-globe cube because the MapDef light stands 2.5 cm in front of its brush; a
+  shade round that globe would be 4 game metres proud of a walkable top. A room that wants shaded
+  sconces moves the light inside the brush.
+- A lit panel's light is a 180° spot with full blend, four times a point's watts
+  (`lighting.panel_light`): the by-place rule finds it, the lobe is a panel's.
+- The screen's glass glows at SMPTE 48 cd/m² for the camera, not at the lumens' own radiance (a
+  250 cd/m² panel clips to white at any room exposure); its light is the spot's.
+- The exposure is the rule opened down 1.5 stops, recorded as `meteredStops` and `dimStops` in
+  the record so the next dim room (the Master Bedroom at dawn, §7.6) can compare.
+- `COMBINED` props never stand in: P171's `soft_floor` covers three brush groups that each have a
+  pseudo-prop, so without it only the pieces draw boxes, and no brush is drawn twice.
 
 ## 14. The bake pattern (P70)
 

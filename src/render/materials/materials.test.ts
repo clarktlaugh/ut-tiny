@@ -24,6 +24,8 @@ import {
   DETAIL_FADE,
   DETAIL_HOOK_CHUNKS,
   MACRO_NORMAL_SAMPLE,
+  MACRO_UV_CHUNKS,
+  MACRO_UV_LINES,
   PACKED_NORMAL_FLAG,
   applyDetailHooks,
   detailLayerOf,
@@ -41,9 +43,12 @@ import {
   MATERIAL_OVERRIDES,
   MATERIAL_SETS,
   detailRepeats,
+  knownFamily,
+  macroRepeats,
   needsPhysical,
   resolveMaterialDef,
   tilingFor,
+  uvGameMeters,
 } from './materialDef';
 import { neutralRoughness, noiseDetailNormal } from './procedural';
 import { parseTextureIndex, sharedTextureUrl, type TextureIndex } from './textureIndex';
@@ -157,9 +162,35 @@ describe('material definitions', () => {
     const floor = resolveMaterialDef('floor-concrete', { index: INDEX });
     expect(INDEX.sets[floor.set!]!.tileMeters).toBe(0.6);
     expect(floor.tiling).toBe(24);
-    expect(detailRepeats(floor)).toBeCloseTo(24 / FAMILY_PHYSICS.floor!.detailTiling);
+    // UV0 is one unit per real meter (P169): 40 / 24 macro repeats, 40 / detailTiling detail.
+    expect(uvGameMeters(floor)).toBe(40);
+    expect(macroRepeats(floor)).toBeCloseTo(40 / 24);
+    expect(detailRepeats(floor)).toBeCloseTo(40 / FAMILY_PHYSICS.floor!.detailTiling);
     const sixty = resolveMaterialDef('floor-concrete', { index: INDEX, scale: 60 });
     expect(sixty.tiling).toBe(36);
+    expect(macroRepeats(sixty)).toBeCloseTo(60 / 36);
+  });
+
+  it('keeps a shell tile grid at one set repeat per cell, whatever the set or manifest say', () => {
+    // The laundry's 12-inch vinyl (`laundry_shell.py` TILES) and the kitchen's 0.5 m tiles.
+    for (const [id, cell] of [
+      ['floor-vinyl', 0.3048],
+      ['floor-grout', 0.3048],
+      ['tile-floor', 0.5],
+      ['tile-grout', 0.5],
+    ] as const) {
+      const def = resolveMaterialDef(id, {
+        index: INDEX,
+        ref: { set: INDEX.families[knownFamily(id)!]!, tiling: 24 },
+      });
+      expect(def.tiling, id).toBeCloseTo(cell * 40);
+      expect(uvGameMeters(def), id).toBeCloseTo(cell * 40);
+      expect(macroRepeats(def), id).toBeCloseTo(1);
+    }
+    // The kitchen's backsplash is box-projected like any prop: per real meter.
+    expect(macroRepeats(resolveMaterialDef('tile-backsplash', { index: INDEX }))).toBeCloseTo(
+      40 / 12,
+    );
   });
 
   it('gives the towel its loop-pile set and detail; the other fabrics keep the weave (P90)', () => {
@@ -169,7 +200,7 @@ describe('material definitions', () => {
     expect(towel.detailSet).toBe('detail/towel');
     expect(INDEX.detail.towel).toBeDefined();
     expect(towel.tiling).toBeCloseTo(INDEX.sets['fabric-020']!.tileMeters * 40);
-    expect(towel.detailTiling).toBe(1.4);
+    expect(towel.detailTiling).toBe(9.33);
     // Loops about 1.5 mm across real: the set holds about 100 loop columns per repeat.
     expect(towel.tiling / 100).toBeLessThan(0.1);
     for (const id of ['fabric-shirt', 'fabric-sock', 'fabric-clothes']) {
@@ -216,7 +247,8 @@ describe('material definitions', () => {
     const duvet = resolveMaterialDef('fabric-duvet', { index: INDEX });
     const sheet = resolveMaterialDef('fabric-mattress', { index: INDEX });
     expect(duvet.sheen).toBeLessThanOrEqual(0.15);
-    // The print tile is 2.5x the sheet's (`bed.py` PRINT_TILE), the weave cell the same.
+    // The print tile is 2.5x the sheet's (`bed.py` PRINT_TILE: UV0 at 2.5 m a unit), the
+    // weave cell the same.
     expect(duvet.detailTiling * 2.5).toBeCloseTo(sheet.detailTiling);
     const cover = resolveMaterialDef('fabric-dustcover', { index: INDEX });
     expect(cover.roughness).toEqual([1, 1]);
@@ -322,11 +354,11 @@ describe("Kid's Bedroom detail at 0.5 m (P163)", () => {
     readFileSync(`${ROOT}public/maps/laundry/art.json`, 'utf8'),
   ) as typeof bedroomManifest;
   // UV0 of every exported prop is one unit per real meter (40 game m), so a detail
-  // repeat is `detailTiling × 40 / tiling` game meters and its 512 texels cover that.
-  const repeatGameMeters = (id: string): number => {
-    const def = resolveMaterialDef(id, { index: INDEX });
-    return (def.detailTiling * 40) / def.tiling;
-  };
+  // repeat is `detailTiling` game meters (P169) and its 512 texels cover that. The duvet's
+  // UV0 runs at 2.5 real meters a unit (`bed.py` PRINT_TILE).
+  const uvMeters: Record<string, number> = { 'fabric-duvet': 2.5 };
+  const repeatGameMeters = (id: string): number =>
+    resolveMaterialDef(id, { index: INDEX }).detailTiling * (uvMeters[id] ?? 1);
 
   it('gives the bedroom pine, laminate and bedding a detail pair packed for 0.5 m', () => {
     for (const id of ['wood-headboard', 'wood-chest', 'wood-block', 'wood-bedframe']) {
@@ -338,7 +370,7 @@ describe("Kid's Bedroom detail at 0.5 m (P163)", () => {
     expect(INDEX.detail.pine).toBeDefined();
     expect(INDEX.detail.melamine).toBeDefined();
     // A visible feature per 2 mm real (0.08 game m): pine grain and the print sit 1 to 10
-    // texels apart, the weave has 32 cells a repeat (1.6 mm at the bedding's 0.6).
+    // texels apart, the weave has 32 cells a repeat (1.6 mm at the bedding's 2 m).
     for (const id of ['wood-headboard', 'laminate-shelf']) {
       expect((repeatGameMeters(id) / 512) * 10, id).toBeLessThan(0.08);
     }
@@ -466,6 +498,11 @@ describe('detail shader hooks', () => {
     expect(ShaderChunk.roughnessmap_fragment).toContain('roughnessFactor *= texelRoughness.g;');
     expect(ShaderChunk.metalnessmap_fragment).toContain('metalnessFactor *= texelMetalness.b;');
     expect(ShaderChunk.normal_fragment_maps).toContain(MACRO_NORMAL_SAMPLE);
+    for (const name of MACRO_UV_CHUNKS) {
+      expect(ShaderLib.physical.vertexShader).toContain(`#include <${name}>`);
+      expect(ShaderLib.standard.vertexShader).toContain(`#include <${name}>`);
+    }
+    for (const line of MACRO_UV_LINES) expect(ShaderChunk.uv_vertex).toContain(line);
   });
 
   it('writes the detail layer into the physical fragment shader', () => {
@@ -503,9 +540,23 @@ describe('detail shader hooks', () => {
     expect(layer.uniforms.utDetailFade.value.y).toBe(DETAIL_FADE.far);
     // P90: the towel draws its own loop-pile set (`MATERIAL_SETS`), not the family's weave.
     expect(layer.uniforms.utDetailRepeats.value).toBeCloseTo(
-      (INDEX.sets['fabric-020']!.tileMeters * 40) /
-        MATERIAL_OVERRIDES['fabric-towel']!.detailTiling!,
+      40 / MATERIAL_OVERRIDES['fabric-towel']!.detailTiling!,
     );
+    // UV0 per real meter: the 0.15 m loop set repeats 40 / 6 times a unit.
+    expect(layer.uniforms.utMacroRepeats.value).toBeCloseTo(
+      40 / (INDEX.sets['fabric-020']!.tileMeters * 40),
+    );
+    const vert = shader.vertexShader;
+    for (const name of MACRO_UV_CHUNKS) expect(vert).not.toContain(`#include <${name}>`);
+    expect(vert).toContain('uniform float utMacroRepeats;');
+    for (const v of ['vMapUv', 'vAoMapUv', 'vNormalMapUv', 'vRoughnessMapUv', 'vMetalnessMapUv']) {
+      expect(vert, v).toMatch(
+        new RegExp(`${v} = \\( \\w+ \\* vec3\\( \\w+_UV \\* utMacroRepeats, 1 \\)`),
+      );
+    }
+    // The lightmap reads UV1 unscaled, and the detail layer's vUv stays raw UV0.
+    expect(vert).toContain('vLightMapUv = ( lightMapTransform * vec3( LIGHTMAP_UV, 1 ) ).xy;');
+    expect(vert).toContain('vUv = vec3( uv, 1 ).xy;');
     expect(material.defines).toMatchObject({ USE_UV: '' });
     expect(material.customProgramCacheKey()).toMatch(/^ut-detail-/);
   });

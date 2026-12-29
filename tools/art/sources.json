@@ -33,7 +33,7 @@
     {
       "id": "PaintedPlaster017",
       "source": "ambientcg",
-      "families": ["wall"],
+      "families": ["wall", "ceiling"],
       "tileMeters": 1,
       "license": "CC0",
       "url": "https://ambientcg.com/view?id=PaintedPlaster017",
@@ -47,15 +47,6 @@
       "tileMeters": 1,
       "license": "CC0",
       "url": "https://ambientcg.com/view?id=Plaster007",
-      "fetched": "2026-12-21"
-    },
-    {
-      "id": "OfficeCeiling001",
-      "source": "ambientcg",
-      "families": ["ceiling"],
-      "tileMeters": 0.6,
-      "license": "CC0",
-      "url": "https://ambientcg.com/view?id=OfficeCeiling001",
       "fetched": "2026-12-21"
     },
     {

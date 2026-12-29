@@ -55,7 +55,7 @@
       "tiling": 16,
       "detail": {
         "set": "detail/cardboard",
-        "tiling": 2
+        "tiling": 5
       }
     },
     "cardboard-cereal": {
@@ -63,12 +63,12 @@
       "tiling": 16,
       "detail": {
         "set": "detail/cardboard",
-        "tiling": 2
+        "tiling": 5
       }
     },
     "ceiling-drywall": {
-      "set": "office-ceiling-001",
-      "tiling": 24,
+      "set": "painted-plaster-017",
+      "tiling": 40,
       "detail": {
         "set": "detail/ceiling",
         "tiling": 3
@@ -79,7 +79,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/chrome",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "chrome-handle": {
@@ -87,7 +87,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/chrome",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "chrome-toaster": {
@@ -95,7 +95,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/chrome",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "emissive-clock": {
@@ -103,7 +103,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/emissive",
-        "tiling": 4
+        "tiling": 8
       }
     },
     "emissive-dome": {
@@ -111,7 +111,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/emissive",
-        "tiling": 4
+        "tiling": 8
       }
     },
     "emissive-fridgelamp": {
@@ -119,7 +119,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/emissive",
-        "tiling": 4
+        "tiling": 8
       }
     },
     "emissive-hoodlight": {
@@ -127,7 +127,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/emissive",
-        "tiling": 4
+        "tiling": 8
       }
     },
     "emissive-led": {
@@ -135,7 +135,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/emissive",
-        "tiling": 4
+        "tiling": 8
       }
     },
     "enamel-cooktop": {
@@ -143,7 +143,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/enamel",
-        "tiling": 2.5
+        "tiling": 5
       }
     },
     "enamel-stove": {
@@ -151,7 +151,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/enamel",
-        "tiling": 2.5
+        "tiling": 5
       }
     },
     "fabric-binding": {
@@ -159,7 +159,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 4
       }
     },
     "fabric-cushion": {
@@ -167,7 +167,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 4
       }
     },
     "fabric-placemat": {
@@ -175,7 +175,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 4
       }
     },
     "fabric-ribbon": {
@@ -183,7 +183,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 4
       }
     },
     "fabric-rush": {
@@ -191,7 +191,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 4
       }
     },
     "fabric-scourpad": {
@@ -199,7 +199,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 4
       }
     },
     "fabric-strap": {
@@ -207,7 +207,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 1.2
+        "tiling": 4
       }
     },
     "fabric-towel": {
@@ -215,7 +215,7 @@
       "tiling": 6,
       "detail": {
         "set": "detail/towel",
-        "tiling": 1.4
+        "tiling": 9.33
       }
     },
     "foam-sponge": {
@@ -223,7 +223,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/foam",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-apple": {
@@ -231,7 +231,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-carrot": {
@@ -239,7 +239,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-crumb": {
@@ -247,7 +247,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/foam",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-crust": {
@@ -255,7 +255,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-egg": {
@@ -263,7 +263,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-flour": {
@@ -271,7 +271,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-juice": {
@@ -279,7 +279,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-kibble": {
@@ -287,7 +287,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-lettuce": {
@@ -295,7 +295,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-orange": {
@@ -303,7 +303,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-orangestem": {
@@ -311,7 +311,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "food-toast": {
@@ -319,7 +319,7 @@
       "tiling": 8,
       "detail": {
         "set": "detail/food",
-        "tiling": 1.5
+        "tiling": 7.5
       }
     },
     "glass-bulb": {
@@ -383,7 +383,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 4
       }
     },
     "metal-fixture": {
@@ -391,7 +391,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 4
       }
     },
     "metal-handle": {
@@ -399,7 +399,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 4
       }
     },
     "metal-hardware": {
@@ -407,7 +407,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 4
       }
     },
     "metal-ledchannel": {
@@ -415,7 +415,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/metal",
-        "tiling": 2
+        "tiling": 4
       }
     },
     "paper-binding": {
@@ -423,7 +423,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-cereallabel": {
@@ -431,7 +431,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-cookbook": {
@@ -439,7 +439,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-cookbooklabel": {
@@ -447,7 +447,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-drawing": {
@@ -455,7 +455,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-flourbag": {
@@ -463,7 +463,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-kibblebag": {
@@ -471,7 +471,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-kibblebagseal": {
@@ -479,7 +479,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-kibblelabel": {
@@ -487,7 +487,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-label": {
@@ -495,7 +495,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-notepad": {
@@ -503,7 +503,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-pages": {
@@ -511,7 +511,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "paper-towel": {
@@ -519,7 +519,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/paper",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "plastic-booster": {
@@ -527,7 +527,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-bottle": {
@@ -535,7 +535,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-bristles": {
@@ -543,7 +543,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-broomcap": {
@@ -551,7 +551,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-broomhead": {
@@ -559,7 +559,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-buckle": {
@@ -567,7 +567,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-button": {
@@ -575,7 +575,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-cap": {
@@ -583,7 +583,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-crisper": {
@@ -591,7 +591,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-detector": {
@@ -599,7 +599,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-dishwasher": {
@@ -607,7 +607,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-doorbin": {
@@ -615,7 +615,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-doorliner": {
@@ -623,7 +623,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-draintray": {
@@ -631,7 +631,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-eggtray": {
@@ -639,7 +639,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-fridgeliner": {
@@ -647,7 +647,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-grille": {
@@ -655,7 +655,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-jug": {
@@ -663,7 +663,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-ketchup": {
@@ -671,7 +671,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-kick": {
@@ -679,7 +679,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-knob": {
@@ -687,7 +687,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-lever": {
@@ -695,7 +695,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-lidknob": {
@@ -703,7 +703,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-magnet": {
@@ -711,7 +711,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-magnet-blue": {
@@ -719,7 +719,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-magnet-red": {
@@ -727,7 +727,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-magnet-yellow": {
@@ -735,7 +735,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-mustard": {
@@ -743,7 +743,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-outlet": {
@@ -751,7 +751,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-toaster": {
@@ -759,7 +759,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-toastertrim": {
@@ -767,7 +767,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-trim": {
@@ -775,7 +775,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "plastic-window": {
@@ -783,7 +783,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/plastic",
-        "tiling": 2
+        "tiling": 6.67
       }
     },
     "porcelain-bowl": {
@@ -791,7 +791,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 3
+        "tiling": 6
       }
     },
     "rubber-disposal": {
@@ -799,7 +799,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/rubber",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "rubber-dogbowl": {
@@ -807,7 +807,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/rubber",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "rubber-feet": {
@@ -815,7 +815,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/rubber",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "rubber-foot": {
@@ -823,7 +823,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/rubber",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "rubber-gasket": {
@@ -831,7 +831,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/rubber",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "rubber-sprayface": {
@@ -839,7 +839,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/rubber",
-        "tiling": 1.5
+        "tiling": 5
       }
     },
     "steel-burner": {
@@ -847,7 +847,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-dishwasher": {
@@ -855,7 +855,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-disposal": {
@@ -863,7 +863,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-dogbowl": {
@@ -871,7 +871,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-faucet": {
@@ -879,7 +879,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-fridge": {
@@ -887,7 +887,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-fridgedoor": {
@@ -895,7 +895,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-handle": {
@@ -903,7 +903,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-hood": {
@@ -911,7 +911,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-knife": {
@@ -919,7 +919,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-lid": {
@@ -927,7 +927,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-pot": {
@@ -935,7 +935,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-rack": {
@@ -943,7 +943,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-rivet": {
@@ -951,7 +951,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "steel-sink": {
@@ -959,7 +959,7 @@
       "tiling": 20,
       "detail": {
         "set": "detail/steel",
-        "tiling": 1.5
+        "tiling": 3
       }
     },
     "stone-counter": {
@@ -967,7 +967,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/stone",
-        "tiling": 3
+        "tiling": 5
       }
     },
     "stone-sill": {
@@ -975,7 +975,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/stone",
-        "tiling": 3
+        "tiling": 5
       }
     },
     "tile-backsplash": {
@@ -983,23 +983,23 @@
       "tiling": 12,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 2.5
+        "tiling": 8.33
       }
     },
     "tile-floor": {
       "set": "tiles-141",
-      "tiling": 12,
+      "tiling": 20,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 2.5
+        "tiling": 4.17
       }
     },
     "tile-grout": {
       "set": "tiles-141",
-      "tiling": 12,
+      "tiling": 20,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 2.5
+        "tiling": 4.17
       }
     },
     "tile-liner": {
@@ -1007,7 +1007,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/porcelain",
-        "tiling": 2.5
+        "tiling": 8.33
       }
     },
     "wall-paint": {
@@ -1031,7 +1031,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-broom": {
@@ -1039,7 +1039,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-cabinet": {
@@ -1047,7 +1047,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-chair": {
@@ -1055,7 +1055,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-door": {
@@ -1063,7 +1063,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-knifehandle": {
@@ -1071,7 +1071,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-spoon": {
@@ -1079,7 +1079,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-table": {
@@ -1087,7 +1087,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-toekick": {
@@ -1095,7 +1095,7 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     },
     "wood-trim": {
@@ -1103,13 +1103,13 @@
       "tiling": 24,
       "detail": {
         "set": "detail/wood",
-        "tiling": 2
+        "tiling": 3.33
       }
     }
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 7456658,
+    "bytes": 7456716,
     "triangles": 91703,
     "drawCalls": 152
   },

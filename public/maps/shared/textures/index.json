@@ -53,7 +53,7 @@
       "url": "https://ambientcg.com/view?id=PaintedPlaster017",
       "tileMeters": 1,
       "size": 1024,
-      "families": ["wall"],
+      "families": ["wall", "ceiling"],
       "files": {
         "albedo": "painted-plaster-017/albedo.ktx2",
         "normal": "painted-plaster-017/normal.ktx2",
@@ -75,21 +75,6 @@
         "orm": "plaster-007/orm.ktx2"
       },
       "bytes": 169844
-    },
-    "office-ceiling-001": {
-      "source": "ambientcg",
-      "sourceId": "OfficeCeiling001",
-      "license": "CC0",
-      "url": "https://ambientcg.com/view?id=OfficeCeiling001",
-      "tileMeters": 0.6,
-      "size": 512,
-      "families": ["ceiling"],
-      "files": {
-        "albedo": "office-ceiling-001/albedo.ktx2",
-        "normal": "office-ceiling-001/normal.ktx2",
-        "orm": "office-ceiling-001/orm.ktx2"
-      },
-      "bytes": 132536
     },
     "painted-metal-004": {
       "source": "ambientcg",
@@ -423,8 +408,8 @@
     "tile": "tiles-141",
     "concrete": "concrete-034",
     "wall": "painted-plaster-017",
+    "ceiling": "painted-plaster-017",
     "drywall": "plaster-007",
-    "ceiling": "office-ceiling-001",
     "enamel": "painted-metal-004",
     "metal": "metal-027",
     "chrome": "metal-055-a",
@@ -463,13 +448,13 @@
       "normal": "detail/wall-normal.ktx2",
       "rough": "detail/wall-rough.ktx2"
     },
-    "drywall": {
-      "normal": "detail/drywall-normal.ktx2",
-      "rough": "detail/drywall-rough.ktx2"
-    },
     "ceiling": {
       "normal": "detail/ceiling-normal.ktx2",
       "rough": "detail/ceiling-rough.ktx2"
+    },
+    "drywall": {
+      "normal": "detail/drywall-normal.ktx2",
+      "rough": "detail/drywall-rough.ktx2"
     },
     "enamel": {
       "normal": "detail/enamel-normal.ktx2",
@@ -564,5 +549,5 @@
       "rough": "detail/emissive-rough.ktx2"
     }
   },
-  "detailBytes": 3015691
+  "detailBytes": 3018404
 }

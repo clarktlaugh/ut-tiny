@@ -8,8 +8,9 @@ at x +-1.75 and y +-1.5, ceiling at 2.4, everything 25 mm (1 m game) thick. On a
   galvanised duct boot below (``metal-duct``, its floor the MapDef's kill-volume floor) and the
   three-bar register grille flush with the carpet (``metal-register``: the slots between the
   bars are the trap the sim defines);
-- painted drywall on four walls (one id, ``wall-paint``) with tape seams, a few nail pops and a
-  toy-car scuff groove above the baseboard; the baseboard (``wood-trim``) stopped at the door;
+- painted drywall on four walls (one id, ``wall-paint``) with tape seams feathered into the
+  face (P167: never separate boxes, which bake as panels), a few nail pops and a toy-car scuff
+  groove above the baseboard; the baseboard (``wood-trim``) stopped at the door;
 - the ceiling (``ceiling-drywall``) with a semi-flush fixture: a metal canopy and stem, a
   paper drum shade (``paper-shade``) closed by a paper diffuser, the A19 bulb whose globe centre
   is the ``MapDef`` point light (game (0, 90, 0)), and a smoke detector by the door;
@@ -42,8 +43,8 @@ from mathutils import Vector  # noqa: E402
 
 from lib import brushes, materials, mesh, prop  # noqa: E402
 from lib.shell import (  # noqa: E402
-    DRYWALL, Room, baseboard, nail_pops, plate, plate_pocket, rotated, scuff, span, sphere, tape_seams,
-    wall_slab,
+    DRYWALL, Room, baseboard, feather_bands, nail_pops, plate, plate_pocket, rotated, scuff, span, sphere,
+    tape_seams, wall_slab,
 )
 
 #: The brushes the shell stands for: the slabs plus the openings and fixtures cut into them.
@@ -142,10 +143,10 @@ def walls(R, col):
     back = wall_slab(R, "back", col)
     w_lo, w_hi = R.window
     mesh.boolean(back, span("win_cut", (w_lo[0], HY - 0.01, w_lo[2]), (w_hi[0], HY + T + 0.01, w_hi[2]), col))
-    seams = tape_seams("seams", col, (-HX, HY, 0), (1, 0, 0), (0, H), (0, -1, 0), 2 * HX, extra_vertical=(1.2,))
+    tape_seams(back, (-HX, HY, 0), (1, 0, 0), (0, H), (0, -1, 0), 2 * HX, extra_vertical=(1.2,))
     pops = nail_pops("pops", col, (-HX, HY, 0), (1, 0, 0), (0, -1, 0),
                      [(DRYWALL["stud"] * 2, 1.05), (DRYWALL["stud"] * 7, 1.6), (DRYWALL["stud"] * 8, 0.7)])
-    back = mesh.join([back, seams, pops], "wallBack")
+    back = mesh.join([back, pops], "wallBack")
     materials.assign(back, "wall-paint")
     parts.append(back)
 
@@ -156,10 +157,10 @@ def walls(R, col):
     pocket_back = -HY - (d["thick"] - (d_hi[1] - (-HY))) - 0.001  # the slab's back face, in the wall
     mesh.boolean(front, span("door_cut", (d_lo[0] - 0.002, pocket_back, -0.01), (d_hi[0] + 0.002, -HY + 0.001, d_hi[2] + 0.002), col))
     plate_pocket(front, (SWITCH["x"], -HY, SWITCH["z"]), (0, 1, 0), col)
-    seams = tape_seams("seams", col, (-HX, -HY, 0), (1, 0, 0), (0, H), (0, 1, 0), 2 * HX)
     pops = nail_pops("pops", col, (-HX, -HY, 0), (1, 0, 0), (0, 1, 0), [(DRYWALL["stud"] * 3, 1.5), (DRYWALL["stud"] * 5, 0.5)])
     scuff(front, (-HX - 0.001, -HY - 0.001, SCUFF["z"]), (-0.6, -HY + SCUFF["depth"], SCUFF["z"] + SCUFF["height"]), col)
-    front = mesh.join([front, seams, pops], "wallFront")
+    tape_seams(front, (-HX, -HY, 0), (1, 0, 0), (0, H), (0, 1, 0), 2 * HX)
+    front = mesh.join([front, pops], "wallFront")
     materials.assign(front, "wall-paint")
     parts.append(front)
 
@@ -167,18 +168,18 @@ def walls(R, col):
     left = wall_slab(R, "left", col)
     plate_pocket(left, (-HX, OUTLETS["bed"]["along"], OUTLETS["bed"]["z"]), (1, 0, 0), col)
     scuff(left, (-HX - SCUFF["depth"], -HY - 0.001, SCUFF["z"]), (-HX + 0.001, -0.3, SCUFF["z"] + SCUFF["height"]), col)
-    seams = tape_seams("seams", col, (-HX, -HY, 0), (0, 1, 0), (0, H), (1, 0, 0), 2 * HY)
+    tape_seams(left, (-HX, -HY, 0), (0, 1, 0), (0, H), (1, 0, 0), 2 * HY)
     pops = nail_pops("pops", col, (-HX, -HY, 0), (0, 1, 0), (1, 0, 0), [(DRYWALL["stud"] * 2, 1.9), (DRYWALL["stud"] * 5, 0.85)])
-    left = mesh.join([left, seams, pops], "wallLeft")
+    left = mesh.join([left, pops], "wallLeft")
     materials.assign(left, "wall-paint")
     parts.append(left)
 
     # --- right wall (+X): the desk outlet -----------------------------------------------------
     right = wall_slab(R, "right", col)
     plate_pocket(right, (HX, OUTLETS["desk"]["along"], OUTLETS["desk"]["z"]), (-1, 0, 0), col)
-    seams = tape_seams("seams", col, (HX, -HY, 0), (0, 1, 0), (0, H), (-1, 0, 0), 2 * HY)
+    tape_seams(right, (HX, -HY, 0), (0, 1, 0), (0, H), (-1, 0, 0), 2 * HY)
     pops = nail_pops("pops", col, (HX, -HY, 0), (0, 1, 0), (-1, 0, 0), [(DRYWALL["stud"] * 1, 1.35), (DRYWALL["stud"] * 6, 2.0)])
-    right = mesh.join([right, seams, pops], "wallRight")
+    right = mesh.join([right, pops], "wallRight")
     materials.assign(right, "wall-paint")
     parts.append(right)
     for p in parts:
@@ -193,11 +194,12 @@ def walls(R, col):
 
 def ceiling(R, col):
     ox, oy, H, T = R.outer[0], R.outer[1], R.h, R.t
-    slab = span("ceiling", (-ox, -oy, H), (ox, oy, H + T), col)
-    band = span("tape", (-R.hx, -DRYWALL["tape_w"] / 2, H - DRYWALL["tape_h"]), (R.hx, DRYWALL["tape_w"] / 2, H), col)
-    band2 = span("tape", (DRYWALL["sheet"] - DRYWALL["tape_w"] / 2, -R.hy, H - DRYWALL["tape_h"]), (DRYWALL["sheet"] + DRYWALL["tape_w"] / 2, R.hy, H), col)
-    out = mesh.join([slab, band, band2], "ceiling")
+    out = span("ceiling", (-ox, -oy, H), (ox, oy, H + T), col)
+    # The sheet joints: one along x at y 0, one across at x = one sheet, feathered into the face.
+    feather_bands(out, (0.0, 0.0, H), (1, 0, 0), (0, 1, 0), (0, 0, -1),
+                  [("v", 0.0, -R.hx, R.hx), ("u", DRYWALL["sheet"], -R.hy, R.hy)])
     materials.assign(out, "ceiling-drywall")
+    mesh.shade_smooth(out, 40)
     return out
 
 

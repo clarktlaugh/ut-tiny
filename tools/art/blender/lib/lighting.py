@@ -133,6 +133,34 @@ def point_light(name: str, location, kelvin: float, lumens: float, radius: float
     return obj
 
 
+def panel_light(name: str, location, direction, kelvin: float, lumens: float, radius: float, col=None,
+                cast_shadow: bool = True):
+    """A Cycles spot standing for a lit panel (a screen) at a point: a 180° cone facing
+    ``direction`` with full blend, so the mask is ``smoothstep(cos θ)``, a near-Lambertian
+    forward lobe (P121 measured Cycles 4.5: a 180° spot at blend 0 is a point light, at blend 1
+    the mask is 0.79 at 45° and 0.5 at 60°; no cosine of its own). That mask integrates to π sr,
+    a point's to 4π, so the power is four times ``point_watts`` for ``lumens`` to leave the panel.
+    A spot is matched by place like a point by the bake's real-time-light rule (docs/ART.md
+    section 8), which an area light on the glass would not be."""
+    import bpy
+    from mathutils import Vector
+
+    data = bpy.data.lights.new(name, "SPOT")
+    data.color = kelvin_rgb(kelvin)
+    data.energy = 4.0 * point_watts(lumens)
+    data.spot_size = math.pi
+    data.spot_blend = 1.0
+    data.shadow_soft_size = float(radius)
+    data.use_shadow = cast_shadow
+    obj = bpy.data.objects.new(name, data)
+    (col or bpy.context.scene.collection).objects.link(obj)
+    obj.location = location
+    obj.rotation_euler = Vector(direction).normalized().to_track_quat("-Z", "Y").to_euler()
+    obj["kelvin"] = float(kelvin)
+    obj["lumens"] = float(lumens)
+    return obj
+
+
 def sun_light(name: str, direction, kelvin: float, lux: float, angle_deg: float = 0.53, col=None):
     """A Cycles sun travelling along ``direction`` (Blender axes) with the real solar disc."""
     import bpy
@@ -333,3 +361,68 @@ def write_jpeg(srgb, out_path, quality: int = 86) -> Path:
 def tonemapped_still(exr_path, jpg_path, exposure: float, quality: int = 86) -> Path:
     """The game's view of a linear EXR: ACES filmic at ``exposure``, written as JPEG."""
     return write_jpeg(aces_tonemap(load_linear(exr_path), exposure), jpg_path, quality)
+
+
+def camera_glow_nodes(mat, rgb, radiance: float, diffuse_rgb, shadow_transmission=None,
+                      vignette: float = 0.0) -> None:
+    """Rewire ``mat`` in place as a camera-only emitter (P113's dressing, shared since P121):
+    camera rays see an emitter of ``radiance`` W/m²/sr (plus the diffuse surface), every other
+    ray sees plain diffuse ``diffuse_rgb`` so the slot lights nothing (the Cycles lights carry
+    the light); with ``shadow_transmission`` shadow rays pass through it that much (a diffuser
+    over a lamp). ``vignette`` > 0 lets that fraction of the radiance fall off from the object's
+    centre to its edges (a screen's picture, brighter in the middle, read from the object's
+    generated coordinates), the rest is flat. The material keeps its ``MaterialId`` name."""
+    mat.use_nodes = True
+    nt = mat.node_tree
+    for n in list(nt.nodes):
+        nt.nodes.remove(n)
+    out = nt.nodes.new("ShaderNodeOutputMaterial")
+    diffuse = nt.nodes.new("ShaderNodeBsdfDiffuse")
+    diffuse.inputs["Color"].default_value = (*diffuse_rgb, 1.0)
+    diffuse.inputs["Roughness"].default_value = 0.6
+    emit = nt.nodes.new("ShaderNodeEmission")
+    emit.inputs["Color"].default_value = (*rgb, 1.0)
+    emit.inputs["Strength"].default_value = float(radiance)
+    if vignette > 0.0:
+        coords = nt.nodes.new("ShaderNodeTexCoord")
+        mapping = nt.nodes.new("ShaderNodeMapping")
+        mapping.inputs["Location"].default_value = (-1.0, -1.0, -1.0)
+        mapping.inputs["Scale"].default_value = (2.0, 2.0, 2.0)
+        nt.links.new(coords.outputs["Generated"], mapping.inputs["Vector"])
+        falloff = nt.nodes.new("ShaderNodeTexGradient")
+        falloff.gradient_type = "SPHERICAL"
+        nt.links.new(mapping.outputs["Vector"], falloff.inputs["Vector"])
+        scale = nt.nodes.new("ShaderNodeMath")
+        scale.operation = "MULTIPLY_ADD"
+        scale.inputs[1].default_value = float(radiance) * float(vignette)
+        scale.inputs[2].default_value = float(radiance) * (1.0 - float(vignette))
+        nt.links.new(falloff.outputs["Fac"], scale.inputs[0])
+        nt.links.new(scale.outputs["Value"], emit.inputs["Strength"])
+    lit = nt.nodes.new("ShaderNodeAddShader")
+    nt.links.new(diffuse.outputs["BSDF"], lit.inputs[0])
+    nt.links.new(emit.outputs["Emission"], lit.inputs[1])
+    light_path = nt.nodes.new("ShaderNodeLightPath")
+    by_camera = nt.nodes.new("ShaderNodeMixShader")
+    nt.links.new(light_path.outputs["Is Camera Ray"], by_camera.inputs["Fac"])
+    nt.links.new(diffuse.outputs["BSDF"], by_camera.inputs[1])
+    nt.links.new(lit.outputs["Shader"], by_camera.inputs[2])
+    last = by_camera
+    if shadow_transmission is not None:
+        transparent = nt.nodes.new("ShaderNodeBsdfTransparent")
+        transparent.inputs["Color"].default_value = (*shadow_transmission, 1.0)
+        by_shadow = nt.nodes.new("ShaderNodeMixShader")
+        nt.links.new(light_path.outputs["Is Shadow Ray"], by_shadow.inputs["Fac"])
+        nt.links.new(by_camera.outputs["Shader"], by_shadow.inputs[1])
+        nt.links.new(transparent.outputs["BSDF"], by_shadow.inputs[2])
+        last = by_shadow
+    nt.links.new(last.outputs["Shader"], out.inputs["Surface"])
+
+
+def luminance_percentiles(rgb, exposure: float, percentiles=(5.0, 50.0, 95.0)) -> dict:
+    """Exposed (pre-tonemap) luminance percentiles of a linear frame at ``exposure``: what a
+    room author reads to say whether the dark side of a dim room still reads (P121)."""
+    import numpy as np
+
+    luma = (rgb[..., 0] * _LUMA[0] + rgb[..., 1] * _LUMA[1] + rgb[..., 2] * _LUMA[2]).ravel() * float(exposure)
+    luma = luma[np.isfinite(luma)]
+    return {f"p{int(p)}": round(float(np.percentile(luma, p)), 4) for p in percentiles}

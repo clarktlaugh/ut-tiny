@@ -1,9 +1,12 @@
 """UV sets (docs/ART.md section 3).
 
-``UV0`` (``UVMap``) tiles by real-world size: a box projection in real meters
-divided by the material's tile size, so the same texture repeats at the same
-physical pitch on every prop regardless of its game size. ``UV1`` (``Lightmap``)
-is a non-overlapping smart unwrap packed per object, exported as ``TEXCOORD_1``.
+``UV0`` (``UVMap``) is one unit per real meter (P169): a box projection in real
+meters, so the same texture repeats at the same physical pitch on every prop
+regardless of its game size; the renderer repeats each material's set
+``scale / tiling`` times a unit. ``export_prop`` passes no ``tiles``. A ``tiles``
+map (the shells' tile grids) divides a slot by its cell instead, one set repeat
+per cell, which the material declares as ``uvTile``. ``UV1`` (``Lightmap``) is a
+non-overlapping smart unwrap packed per object, exported as ``TEXCOORD_1``.
 """
 
 from __future__ import annotations
