@@ -76,6 +76,24 @@ export const DEMOS: readonly DemoEntry[] = [
     ],
   },
   {
+    slug: 'theater-layout',
+    title: 'Home Theater layout',
+    map: 'home-theater',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P117',
+    updated: '2026-12-29',
+    whatToCheck:
+      'The grey-box Home Theater: the room read at 4.5 cm tall, every route from the Go-to sheet, the subwoofer beat pads, the remote’s buttons, the cable loops to the Redeemer, the hazards, and bots roaming the layout.',
+    checklist: [
+      'Scale: the room reads as a home theater seen by someone 4.5 cm tall, lit mostly by the screen: the couch amphitheater with its cushions, trenches and the remote, the coffee table with the popcorn bowl, the media bench with the subs, the speaker towers, the wall-size screen.',
+      'Routes from the Go-to sheet (G) by touch: the two blankets up to the couch and the bench, the remote’s three buttons, the slid cushion to the sniper lane, the kernels into the popcorn bowl and the kernel out, the sub beat onto a tower, the four double jumps up the cable loops to the Redeemer, and the loops back down.',
+      'Timing: each sub thumps for 0.6 s of every 1.5 (the two trade beats) and only then throws you; the tealight kills; the receiver vents burn 10/s; the soda slides; a plain drop off a tower or the back lane is lethal, every ledge has a safe way down.',
+      'Bots (B): one to three bots roam, take pickups on every level, ride the subs and the buttons, climb the loops, and fight; markers by kind show the pads, volumes and links.',
+      'Frame rate on the phone with the Perf overlay; Tuning (T) changes the movement numbers and Copy feedback includes them.',
+    ],
+  },
+  {
     slug: 'bedroom-layout',
     title: "Kid's Bedroom layout",
     map: 'kids-bedroom',
