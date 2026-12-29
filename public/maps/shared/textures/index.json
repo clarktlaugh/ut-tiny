@@ -402,6 +402,20 @@
         "orm": "emissive-panel/orm.ktx2"
       },
       "bytes": 6616
+    },
+    "screen-desktop": {
+      "source": "procedural",
+      "license": "CC0",
+      "url": "tools/art/textures/pack.ts",
+      "tileMeters": 0.5,
+      "size": 1024,
+      "families": [],
+      "files": {
+        "albedo": "screen-desktop/albedo.ktx2",
+        "normal": "screen-desktop/normal.ktx2",
+        "orm": "screen-desktop/orm.ktx2"
+      },
+      "bytes": 36497
     }
   },
   "families": {

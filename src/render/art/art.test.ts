@@ -3,8 +3,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   BoxGeometry,
+  BufferGeometry,
   Color,
   DataTexture,
+  Float32BufferAttribute,
   Group,
   InstancedMesh,
   Matrix4,
@@ -15,6 +17,7 @@ import {
   ShaderChunk,
   ShaderLib,
   SphericalHarmonics3,
+  Vector2,
   Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
@@ -1042,5 +1045,170 @@ describe('window sky (P165)', () => {
     lit.get(WINDOW_SLOT)!.onBeforeCompile(shader as never, undefined as never);
     expect(shader.fragmentShader).toContain('utLightmapRange');
     expect(shader.fragmentShader).toContain('ut-tiny: window sky (P165)');
+  });
+});
+
+describe('lit screens (P166)', () => {
+  const bedroom = (): ReturnType<typeof parseArtManifest> =>
+    parseArtManifest(JSON.parse(readFileSync(`${ROOT}public/maps/bedroom/art.json`, 'utf8')));
+  const srgb = (c: number): number => (c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055);
+  const linear = (c: number): number => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+
+  it('tonemaps the brightest texel to about 0.9 at the bedroom exposure, under the bloom', async () => {
+    const { acesFilmic, SCREEN_GLOW, SCREEN_PAPER, DEFAULT_PANEL_GLOW } =
+      await import('./lightmapped');
+    const exposure = bedroom().exposure;
+    expect(exposure).toBe(32);
+    const exposed = linear(SCREEN_PAPER) * SCREEN_GLOW * exposure;
+    const shown = acesFilmic(new Color(exposed, exposed, exposed));
+    expect(srgb(shown.r)).toBeGreaterThan(0.86);
+    expect(srgb(shown.r)).toBeLessThan(0.93);
+    // The bloom threshold is 2 exposed (`postChain.ts`).
+    expect(exposed).toBeLessThan(2);
+    // The old glow clipped every texel.
+    const old = acesFilmic(new Color().setScalar(linear(0.87) * DEFAULT_PANEL_GLOW * exposure));
+    expect(srgb(old.r)).toBeGreaterThan(0.99);
+  });
+
+  it('keeps the pixel mask at a mean of 1, with dark gaps and tinted stripes', async () => {
+    const { screenMaskAt } = await import('./lightmapped');
+    const n = 300;
+    const sum = [0, 0, 0];
+    for (let y = 0; y < n; y++)
+      for (let x = 0; x < n; x++) {
+        const m = screenMaskAt((x + 0.5) / n, (y + 0.5) / n);
+        for (let c = 0; c < 3; c++) sum[c]! += m[c]!;
+      }
+    for (const s of sum) expect(s / (n * n)).toBeCloseTo(1, 1);
+    expect(screenMaskAt(0.5, 0.02)).toEqual([0, 0, 0]);
+    const red = screenMaskAt(1 / 6, 0.5);
+    expect(red[0]).toBeGreaterThan(red[1] * 3);
+  });
+
+  it('hooks the mask after emissivemap_fragment and fails loudly without it', async () => {
+    const { applyScreenHooks } = await import('./lightmapped');
+    const shader = stockShader();
+    const uniforms = {
+      utScreenPixels: { value: new Vector2(1024, 1024) },
+      utScreenMask: { value: 1 },
+      utScreenGlow: { value: 0.04 },
+      utScreenGlass: { value: 0 },
+    };
+    applyScreenHooks(shader, uniforms);
+    // The picture is read after the colour, before the lights use the diffuse colour.
+    const picture = shader.fragmentShader.indexOf('vec3 utPicture = diffuseColor.rgb;');
+    expect(picture).toBeGreaterThan(shader.fragmentShader.indexOf('#include <color_fragment>'));
+    expect(picture).toBeLessThan(shader.fragmentShader.indexOf('#include <emissivemap_fragment>'));
+    const at = shader.fragmentShader.indexOf('vMapUv * utScreenPixels');
+    expect(at).toBeGreaterThan(shader.fragmentShader.indexOf('#include <emissivemap_fragment>'));
+    expect(at).toBeLessThan(shader.fragmentShader.indexOf('#include <lights_fragment_begin>'));
+    expect(shader.fragmentShader).toContain('uniform vec2 utScreenPixels;');
+    expect(shader.uniforms.utScreenMask).toBe(uniforms.utScreenMask);
+    expect(() =>
+      applyScreenHooks(
+        { vertexShader: '', fragmentShader: 'void main() {}', uniforms: {} },
+        uniforms,
+      ),
+    ).toThrow(/color_fragment/);
+  });
+
+  it('fits UV0 to the laptop screen: upright, once across, top at v = 0', async () => {
+    const { fitScreenUv } = await import('./lightmapped');
+    // The laptop's 42° ramp: rising toward −X... any direction; here it rises along +X.
+    const a = (42 * Math.PI) / 180;
+    const len = 9.1;
+    const pts = [
+      [0, 0, 0],
+      [0, 0, -len],
+      [len * Math.cos(a), len * Math.sin(a), -len],
+      [len * Math.cos(a), len * Math.sin(a), 0],
+    ];
+    const geometry = new BufferGeometry();
+    geometry.setAttribute('position', new Float32BufferAttribute(pts.flat(), 3));
+    geometry.setIndex([0, 1, 2, 0, 2, 3]);
+    // A box-projected UV0 like the bake's, foreshortened and offset.
+    geometry.setAttribute('uv', new Float32BufferAttribute([3, 4, 3, 4.4, 3.3, 4.4, 3.3, 4], 2));
+    const mesh = new Mesh(geometry);
+    mesh.position.set(55, 30.4, -41);
+    expect(fitScreenUv(mesh)).toBe(true);
+    const uv = geometry.getAttribute('uv');
+    const at = (i: number): [number, number] => [uv.getX(i), uv.getY(i)];
+    // The low (hinge) edge is the bottom, v = 1; the high edge the top, v = 0.
+    expect(at(0)[1]).toBeCloseTo(1, 5);
+    expect(at(1)[1]).toBeCloseTo(1, 5);
+    expect(at(2)[1]).toBeCloseTo(0, 5);
+    expect(at(3)[1]).toBeCloseTo(0, 5);
+    // Seen from above the slope, u runs 0..1 across the width.
+    expect([at(0)[0], at(1)[0]].sort()).toEqual([0, 1].map((v) => expect.closeTo(v, 5)));
+    expect(at(0)[0]).toBeCloseTo(at(3)[0], 5);
+    // A face-up screen still gets a frame.
+    const flat = new BufferGeometry();
+    flat.setAttribute(
+      'position',
+      new Float32BufferAttribute([0, 0, 0, 2, 0, 0, 2, 0, -1, 0, 0, -1], 3),
+    );
+    flat.setIndex([0, 1, 2, 0, 2, 3]);
+    const flatMesh = new Mesh(flat);
+    expect(fitScreenUv(flatMesh)).toBe(true);
+    const fuv = flat.getAttribute('uv');
+    expect(fuv.getX(1)).toBeCloseTo(1, 5);
+    expect(fuv.getY(2)).toBeCloseTo(0, 5);
+  });
+
+  it('lights the screen as a picture and leaves the night-light a panel', async () => {
+    const {
+      applyArtScene,
+      screenUniformsOf,
+      SCREEN_GLOW,
+      SCREEN_GLASS_ALBEDO,
+      DEFAULT_PANEL_GLOW,
+    } = await import('./lightmapped');
+    const root = new Group();
+    for (const slot of ['emissive-screen', 'emissive-nightlight']) {
+      root.add(new Mesh(new BoxGeometry(), new MeshStandardMaterial({ name: slot })));
+    }
+    const map = new DataTexture(new Uint8Array(4), 1, 1);
+    const library = new Map<string, MeshStandardMaterial>();
+    applyArtScene(root, {
+      materialFor: (slot) => {
+        let m = library.get(slot);
+        if (!m) {
+          m = new MeshStandardMaterial({ name: slot, map, color: 0xffd48a });
+          library.set(slot, m);
+        }
+        return m;
+      },
+      lighting: {},
+      exposure: 32,
+      chunks: ShaderChunk,
+    });
+    const screen = library.get('emissive-screen')!;
+    // The emission is the picture in the shader, not the material's emissive slots, so it
+    // holds whenever the textures arrive.
+    expect(screenUniformsOf(screen)?.utScreenGlow.value).toBe(SCREEN_GLOW);
+    expect(screenUniformsOf(screen)?.utScreenGlass.value).toBe(SCREEN_GLASS_ALBEDO);
+    expect(screen.customProgramCacheKey()).toContain('ut-screen-2');
+    const shader = stockShader();
+    screen.onBeforeCompile(shader as never, undefined as never);
+    expect(shader.fragmentShader).toContain('utLightmapRange');
+    expect(shader.fragmentShader).toContain('utScreenPixels');
+    expect(shader.fragmentShader).toContain('ut-tiny: lit screen (P166)');
+    // The screen mesh's UV0 now spans its face once.
+    const screenMesh = root.children.find((c) => (c as Mesh).material === screen) as Mesh;
+    const uv = screenMesh.geometry.getAttribute('uv');
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let i = 0; i < uv.count; i++) {
+      lo = Math.min(lo, uv.getX(i), uv.getY(i));
+      hi = Math.max(hi, uv.getX(i), uv.getY(i));
+    }
+    expect(lo).toBeCloseTo(0, 5);
+    expect(hi).toBeCloseTo(1, 5);
+    // The night-light: unchanged, the panel glow of P115 at its tint.
+    const night = library.get('emissive-nightlight')!;
+    expect(night.emissiveIntensity).toBe(DEFAULT_PANEL_GLOW);
+    expect(night.emissive.getHex()).toBe(0xffd48a);
+    expect(screenUniformsOf(night)).toBeUndefined();
+    expect(night.customProgramCacheKey()).not.toContain('ut-screen');
   });
 });

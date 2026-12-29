@@ -110,7 +110,7 @@
       }
     },
     "emissive-screen": {
-      "set": "emissive-panel",
+      "set": "screen-desktop",
       "tiling": 20,
       "detail": {
         "set": "detail/emissive",
