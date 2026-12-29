@@ -36,3 +36,22 @@ An entry may carry `grid: [across, up]`, the projection grid `decals.py` builds 
 default 6 cells per 10 cm (the spine strips use 240 and 300 cells across, so the quads follow
 each rounded spine). Decals on a mover (the train cars, which are modelled at their rest pose)
 are recorded in `detail.json` with the mover's index, for the renderer to carry them along.
+
+## The Kitchen (P114)
+
+`kitchen.ts`: grout stains on the grout bed in front of the sink, the stove, the fridge and the
+dog bowl (projected onto `shell:floor`, 7.5 mm under the tile tops, so they show only in the
+grout lines), dried water marks on the granite round the sink and on the sill, the dried juice
+round the spill (its halo follows the puddle outline of `floor_props.py`, whose seeded harmonics
+are copied into the spec), scorch rings round the two scheduled back burners, greasy
+fingerprints on the open fridge door and the freezer door, the cereal box's front panel, the
+flour bag's label and the prints of the three novelty magnets.
+
+```
+npm run art:decals -- kitchen                              # public/maps/kitchen/decals/*.ktx2 + index.json
+npm run art:scene -- kitchen --no-stills                   # places them and detail/kitchen_scatter.py
+npx vitest run tests/art/kitchen-detail.test.ts
+```
+
+An entry may carry `minHitShare` (default 0.5), the share of its projection rays that must land
+on the target: the scorch rings ask for 0.3, because the cooktop is cut out under each drip pan.

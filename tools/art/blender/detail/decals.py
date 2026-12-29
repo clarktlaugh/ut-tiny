@@ -18,7 +18,8 @@ Placement hints are game meters (see ``spec.ts``): ``target`` is the imported
 object ``<prop>:<part>``, ``face`` the outward normal (``+x -x +y +z -z``), ``at``
 a point near the centre, ``rotate`` degrees about the normal, ``scale`` a size
 multiplier. An entry may carry ``grid`` (cells across and up, P105), which replaces
-the ``CELLS_PER_DM`` density for a decal over a fine relief, such as a row of book spines.
+the ``CELLS_PER_DM`` density for a decal over a fine relief, such as a row of book spines, and
+``minHitShare`` (P114), the share of rays that must hit (default 0.5), for one round a hole.
 
 Other maps (P105): ``place(index_path=..., png_dir=...)`` reads
 ``public/maps/<dir>/decals/index.json`` and the PNGs in ``.cache/decals/<dir>/``;
@@ -169,7 +170,7 @@ def build_one(entry: dict, placement: dict, index: int, col,
             p = centre + right * ((u - 0.5) * 2 * hw) + up * ((v - 0.5) * 2 * hh)
             points.append(_cast(target, p + n * REACH, -n, 2 * REACH))
     hits = [p for p in points if p is not None]
-    if len(hits) < 0.5 * len(points):
+    if len(hits) < float(entry.get("minHitShare", 0.5)) * len(points):
         raise RuntimeError(f"decal {entry['name']}#{index}: only {len(hits)}/{len(points)} rays hit "
                            f"{target.name}; check its `at` and `face`")
     # A vertex that missed (off an edge) takes the depth of the nearest hit in its column, else
