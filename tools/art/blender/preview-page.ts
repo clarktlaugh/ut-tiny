@@ -116,6 +116,8 @@ const HIDES: Record<string, Record<string, string[]>> = {
     // P112, batch 3: the table and its chairs, and the floor props by it.
     table: ['wood-table', 'wood-chair', 'fabric-cushion', 'plastic-booster'],
     floor_props: ['paper-kibblebag', 'steel-dogbowl', 'food-kibble', 'food-juice'],
+    // P163, batch 4: the spoon on the toaster, the cookbook on the stub, the broom on the west run.
+    leaners: ['wood-spoon', 'paper-cookbook', 'wood-broom'],
   },
 };
 

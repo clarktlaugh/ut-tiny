@@ -1,0 +1,135 @@
+{
+  "prop": "leaners",
+  "map": "kitchen",
+  "scale": 40.0,
+  "placement": {
+    "x": 48.0,
+    "y": 36.0,
+    "z": -54.05754994068323
+  },
+  "bounds": {
+    "min": {
+      "x": -56.0,
+      "y": 0.0,
+      "z": -58.5
+    },
+    "max": {
+      "x": 52.0,
+      "y": 44.0,
+      "z": -28.3747
+    }
+  },
+  "parts": {
+    "spoon": {
+      "min": {
+        "x": 46.5001,
+        "y": 36.0,
+        "z": -58.5
+      },
+      "max": {
+        "x": 49.4999,
+        "y": 44.0,
+        "z": -49.63
+      }
+    },
+    "cookbook": {
+      "min": {
+        "x": 44.0,
+        "y": 36.0,
+        "z": -47.0
+      },
+      "max": {
+        "x": 52.0,
+        "y": 38.0,
+        "z": -40.0
+      }
+    },
+    "cookbookPages": {
+      "min": {
+        "x": 44.25,
+        "y": 36.3,
+        "z": -46.75
+      },
+      "max": {
+        "x": 51.75,
+        "y": 37.7,
+        "z": -40.6
+      }
+    },
+    "cookbookRibbon": {
+      "min": {
+        "x": 43.84,
+        "y": 30.6,
+        "z": -41.875
+      },
+      "max": {
+        "x": 44.6,
+        "y": 37.1,
+        "z": -40.625
+      }
+    },
+    "broom": {
+      "min": {
+        "x": -55.5026,
+        "y": 8.439,
+        "z": -31.4
+      },
+      "max": {
+        "x": -26.7935,
+        "y": 34.5279,
+        "z": -28.6
+      }
+    },
+    "broomCap": {
+      "min": {
+        "x": -56.0,
+        "y": 33.2646,
+        "z": -31.4
+      },
+      "max": {
+        "x": -54.3651,
+        "y": 36.0,
+        "z": -28.6
+      }
+    },
+    "broomHead": {
+      "min": {
+        "x": -29.8822,
+        "y": 3.8299,
+        "z": -31.5
+      },
+      "max": {
+        "x": -22.8066,
+        "y": 10.5946,
+        "z": -28.5
+      }
+    },
+    "broomBristles": {
+      "min": {
+        "x": -34.399,
+        "y": 0.0,
+        "z": -31.6252
+      },
+      "max": {
+        "x": -16.018,
+        "y": 8.2759,
+        "z": -28.3747
+      }
+    }
+  },
+  "materials": [
+    "fabric-binding",
+    "fabric-ribbon",
+    "paper-cookbook",
+    "paper-cookbooklabel",
+    "paper-pages",
+    "plastic-bristles",
+    "plastic-broomcap",
+    "plastic-broomhead",
+    "wood-broom",
+    "wood-spoon"
+  ],
+  "triangles": 8124,
+  "glbBytes": 135784,
+  "generator": "leaners.py"
+}
