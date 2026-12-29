@@ -396,9 +396,37 @@ blinds** real-time (hard bars that drift, §7.5) and bakes its paper-shade fixtu
 and laptop whole, because a drum shade's light is soft and bakes well while a shadow map would
 harden it (section 13, "The Kid's Bedroom"). The Kitchen does the same: **the daylight through
 the window over the sink** is its real-time shadow light, and the dome fixture, the under-cabinet
-strips and the fridge lamp bake whole (section 13, "The Kitchen"). The renderer and the bake
-choose by name today (`Bulb`); P160 (#284) makes them follow the map's first `castShadow` light
-of any kind, which in both maps is the directional.
+strips and the fridge lamp bake whole (section 13, "The Kitchen").
+
+**The rule (P160).** The real-time light is the **first `castShadow: true` entry of
+`MapDef.lights`, of any kind** (else the first point light). The renderer
+(`MapView.realtimeLight`) and the bake (`bake/common.py` `realtime_light_def`,
+`realtime_lights`) both apply it, so a room says which light stays live by its MapDef alone:
+the laundry's bulb comes first and casts; the bedroom's fixture has `castShadow: false` and its
+sun casts; the kitchen's sun comes first. The bake finds the Cycles light by place, not by name
+(a point light within 1 cm of the MapDef position, a sun within 0.8° of the MapDef direction),
+so every room script's naming works, and both the atlas and the probes leave that light's
+direct term out (pass A without it, direct + indirect; pass B with it alone, indirect only).
+`bake.json` and `probes.json` record the split (`lighting.directExcluded`, `directBaked`).
+
+**A sun as the real-time light** (`src/render/art/sunlight.ts`, `sunAperture.ts`). With the art
+on, a `directional` real-time light drives the `DirectionalLight` in the bake's units
+(irradiance `lux / 683` over the colour's luminance, `DEFAULT_SUN_LUX` 700 like the bedroom's
+`SUN_LUX`), with a 2048 shadow map (the quality preset may resize it) and an orthographic
+shadow camera fitted to the **sun footprint**: the window opening (`findSunWindow`, the
+`glass-*` brush the sun crosses toward the room) and its four corner rays traced to where they
+leave the room, plus a 2 m margin. A camera that tight leaves the rest of the room outside the
+shadow frustum, which three.js lights, and the walls are lightmapped statics that cast
+nothing, so every art shader (statics, decals and scatter, probe-lit pawns and pickups)
+multiplies the directional term by the **window aperture**: the fragment is traced back along
+the sun to the window plane and keeps the light only if it leaves through the opening (a
+0.6 m soft edge for the frame). On the low preset, which has no shadow maps, the aperture alone
+keeps the patch where the window puts it (no bars). The art statics cast the sun's shadow
+except glass and the room's slabs (`sunCasterSlot`): the blinds print the bars and the bed
+keeps the crawl space dark; decals and scatter only receive, and so do pawns, pickups and
+projectiles. The direction drifts ±1° of arc about the MapDef's with a 4 minute period on
+simulation time (`driftedSunDirection`), the shadow camera and aperture refitted each frame;
+the baked bounce stays put, which at that amplitude nobody sees.
 
 **Highlights and bloom (P88).** The room runs at exposure 19, so anything a light source puts
 in the HDR buffer is about 19 times brighter on screen than its buffer value: the sky card
@@ -865,20 +893,25 @@ bare leading minus as a flag).
 | ---------------------- | ------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Ceiling fixture        | `Bulb`, 2700 K, 1100 lm, radius 0.10 m inside the paper drum                                                              | A 75 W-equivalent; the drum eats about a stop, so the room sits where a bare 60 W would put it. The drum is the emitter the room sees, so the light's radius is nearly the drum's: soft shadows |
 | Paper shade            | `paper-shade` rewired in place: diffuse + translucent for camera and bounce rays, 60 % transparent (warm) for shadow rays | The lampshade cheat: a path-traced translucent drum needs thousands of samples; the slot name is unchanged so the bake exports the same material                                                |
-| Sun through the blinds | `Daylight`, 5500 K (the MapDef's), 700 lx along the MapDef direction (37.7° up)                                           | About two stops over the fixture's floor light, so the bars print bright and the room still reads at one exposure; a real sun would be seven stops over                                         |
+| Sun through the blinds | `Daylight`, 5500 K (the MapDef's), 700 lx along the MapDef direction (33.8° up since P160)                                | About two stops over the fixture's floor light, so the bars print bright and the room still reads at one exposure; a real sun would be seven stops over                                         |
 | Dusk sky               | `SkyFill` area light in the opening, 8000 K, 120 lx; `SkyCard` 1.2 W/m²/sr camera-only                                    | The window is seen between slats; a brighter card clips to a white stripe pattern                                                                                                               |
 | Night-light            | `NightLight`, 2200 K, 20 lm, radius 12 mm at the MapDef position                                                          | A 1.5 W plug-in LED; 10 lm would not pool in a room lit by the fixture                                                                                                                          |
 | Laptop screen          | `LaptopScreen`, 6500 K, 40 lm, radius 30 mm at the MapDef position                                                        | A 13-inch screen at full brightness; the `emissive-screen` slot glows on top                                                                                                                    |
 
-The blinds are 50 mm slats at a 43 mm pitch tilted 18° with the outer edge up: with the sun
+The blinds are 50 mm slats at a 43 mm pitch tilted 18° with the outer edge up: with P104's sun
 37.7° up, a slat shadows `50 · sin(37.7° − 18°) / (43 · cos 37.7°)` of each pitch, about one
 half, so the carpet gets bars of light and shade of about equal width (2 game m each). The
-scene record and the README carry the **sun footprint**: with the MapDef direction
-(−0.2, −0.6, 0.75) the window's corner rays reach the floor at game (x, z) (−26, −15),
-(−39, 35), (14, −15), (0.7, 35), between the toy chest and the rug and up the bed's side, and
-only one corner ray lands on the bed plateau (−32, 22, 7.5): the bed stands 0.4 m real left of
-the window and the sun travels mostly straight in. The design wants the bars on the duvet, which
-is a direction change in the layout; P160 (#284) makes it.
+scene record and the README carry the **sun footprint**. P104's direction (−0.2, −0.6, 0.75)
+put the bars between the toy chest and the rug with one corner ray on the bed plateau. **P160
+swung it to (−0.5, −0.55, 0.65)**, 33.8° up: the corner rays now land on the carpet at game
+(x, z) (−46.7, −17.5), (−6.7, −17.5), (−43.1, 29.8) and on the left wall at (−70, 13.3, 14.1),
+the top-left one crosses the bed plateau at (−63.1, 22, 3.8), and 35 % of a 24 × 24 grid of rays
+through the opening lands on the plateau, so the bars rake the duvet and then the carpet past the
+bed's foot. At 33.8° a slat shadows `50 · sin(15.8°) / (43 · cos 33.8°)`, about 0.38 of each
+pitch: the light bars are a little wider than the dark. The duvet ramp gets no direct sun: it
+falls away from the window at 35° and the plateau's foot shades it. The routes are untouched
+(the direction is render-only), and `tests/art/bedroom-room.test.ts` still holds
+`direction.z > 0` (in through the back wall).
 
 **Exposure.** Metered on `overview`, `bed`, `chest`, `bookshelf` and `desk` (`train` is a
 floor-level close view): **32.0** (+5.00 stops), the row `bedroom` of `EXPOSURE` in
@@ -893,10 +926,11 @@ hard, directional, high-contrast, exactly what a shadow map does well, and the d
 to move (§7.5). The bake therefore carries the sun's indirect term (bounce off the carpet and
 the bed) and the sky fill, and every other light's direct and indirect terms; the direct sun is
 the real-time `DirectionalLight`, its shadow camera fitted to the footprint above, drifting ±1°
-about the MapDef direction with a 4 minute period (about ±2.6 game m on the carpet; the static
-bounce is invisible at that amplitude). The renderer and the bake pick the real-time light by
-name today (`Bulb`); P160 (#284) makes both follow the map (the first `castShadow` light of any
-kind) before P106 bakes.
+about the MapDef direction with a 4 minute period (about ±2.4 game m at the far end of the
+patch; the static bounce is invisible at that amplitude). Since P160 the MapDef says so: the
+fixture has `castShadow: false`, the sun `castShadow: true`, and the renderer and the bake both
+follow the first `castShadow` light (section 8). The fixture keeps its Cycles shadows: the flag
+picks the real-time light, not whether a light occludes in the bake.
 
 Decisions the Kid's Bedroom made, for the next room author:
 
@@ -1062,12 +1096,14 @@ and every statistic below are recorded in `.cache/bake/laundry/bake.json`, `prob
 
 ### Lightmaps: what is in the atlas
 
-- **Mixed lighting, as §8 asks.** Pass A hides every light named `Bulb*` and bakes
-  `DIFFUSE` direct + indirect from the window sun, the sky fill and the drum lamp. Pass B
-  hides those, sets the world to black and bakes `DIFFUSE` indirect from the bulb alone. The
-  atlas is A + B: the bulb's direct term and its shadow are never baked, so the renderer's
-  real-time `PointLight` adds them without double counting. `bake.json` `lighting` names
-  which lights went where.
+- **Mixed lighting, as §8 asks.** Pass A hides the map's real-time light (the first
+  `castShadow` MapDef light, matched by place, P160: the laundry's bulb, the bedroom's sun)
+  and bakes `DIFFUSE` direct + indirect from every other light (the laundry's window sun, sky
+  fill and drum lamp). Pass B hides those, sets the world to black and bakes `DIFFUSE`
+  indirect from the real-time light alone. The atlas is A + B: the real-time light's direct
+  term and its shadow are never baked, so the renderer adds them without double counting. The
+  probes split the same way. `bake.json` `lighting` names which lights went where
+  (`directExcluded`, `directBaked`, `realtimeRule`).
 - **The atlas stores irradiance E**, in the scene's linear units (W/m² at Blender's
   nominal scale), with `lightMapIntensity` 1: Cycles' diffuse pass without `COLOR` is E/π,
   and the bake multiplies by π (`IRRADIANCE_SCALE`) because three.js' `RE_IndirectDiffuse`
@@ -1378,9 +1414,34 @@ grain left in the atlas. A machine that can run 4 h re-bakes at 512 with
 | pack        | `scene.glb` 1.61 MB, atlas 2.82 MB (12 mips), `env.ktx2` 2.23 MB, `probes.bin` 36 KB, `movers.glb` 57 KB        | 33 s     |
 | total       | `art.json` `budget.bytes` 7 660 721 (with `decals/`, 0.90 MB)                                                   | 34.5 min |
 
-The bake keeps P104's rule for the real-time light (the first `Bulb*`, the ceiling
-fixture; the sun's direct term is baked). P160 (#284) moves the real-time shadow to the sun
-and re-bakes this bundle when it lands.
+P106 baked with P104's rule for the real-time light (the first `Bulb*`, the ceiling
+fixture; the sun's direct term baked). P160 (#284) moved the real-time shadow to the sun and
+re-baked this bundle with the new rule: see "The sun re-bake (P160)" below.
+
+#### The sun re-bake (P160)
+
+`npm run art:bake -- bedroom --quality production --samples 128 --force-scene` on the same
+4-core container (2026-12-28), after the rule change of section 8: the sun (`Daylight`) is the
+real-time light, so pass A bakes the fixture (`Bulb`), the night-light, the laptop and the sky
+fill whole and pass B the sun's bounce alone; the probes split the same way. `bake.json` and
+`probes.json` record `directExcluded: ["Daylight"]` and `directBaked: ["Bulb", "LaptopScreen",
+"NightLight", "SkyFill"]`. A preview run first (`--quality preview`, 64 spp) recorded the same
+split in 8 min.
+
+| Step        | Result                                                                                               | Time     |
+| ----------- | ---------------------------------------------------------------------------------------------------- | -------- |
+| lightmaps   | 2048² atlas, 174.3 texels/m, coverage 0.69, 128 spp × 2; pass A median 0.0051, pass B median 0.0008  | 29 min   |
+| probes      | 8 × 6 × 7 grid, 318 of 336 valid, 256 spp, two passes                                                | 4.6 min  |
+| environment | six 256² faces at 384 spp (every light on: reflections)                                              | 3.3 min  |
+| pack        | `scene.glb` unchanged (same geometry), new atlas, `probes.bin`, `env.ktx2`; `budget.bytes` 7 641 321 | 33 s     |
+| total       |                                                                                                      | 37.6 min |
+
+Whole frame with the sun on (production build, SwiftShader, art tour frozen at a stop, as
+P92): high overview 288 calls / 224 k triangles (P107: 268 / 186 k), blind bars 162 / 174 k,
+bed 144 / 170 k; low overview 171 / 122 k (unchanged: no shadow maps on low), blind bars
+74 / 88 k. The statics that cast into the sun's single shadow pass cost more than the
+fixture's six cube faces of dynamic casters did; the high overview stays inside §12's 300 with
+12 to spare.
 
 #### Budgets
 

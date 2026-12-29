@@ -39,6 +39,7 @@ import type { MaterialId } from '../../sim/types';
 import type { HookableShader } from '../materials/detailShader';
 import { DIRECT_LIGHT_EDITS, LIGHTMAP_EDITS, editChunk } from './lightmapped';
 import { PROBE_FLOATS } from './manifest';
+import { SUN_PARS, bindSunUniforms } from './sunAperture';
 import {
   PROBE_IRRADIANCE_LINE,
   PROBE_PARS,
@@ -63,7 +64,7 @@ export const DETAIL_HOOK_CHUNKS = ['lights_fragment_begin', 'lights_fragment_map
 /** `Material.userData` key marking a detail-lit material. */
 const USER_DATA_KEY = 'utDetailLit';
 /** Bump when the GLSL changes so three.js does not reuse a stale program. */
-const CACHE_KEY = 'ut-detail-lit-1';
+const CACHE_KEY = 'ut-detail-lit-2';
 
 /** The static edits that still apply when the scene probe block is ours. */
 export const DETAIL_DIRECT_LIGHT_EDITS = DIRECT_LIGHT_EDITS.filter(
@@ -130,6 +131,7 @@ export function applyDetailLightingHooks(
   if (!begin || !maps) throw new Error('detail: three.js is missing a lights chunk');
   shader.uniforms.utSh = uniforms.utSh;
   shader.uniforms.utShOn = uniforms.utShOn;
+  bindSunUniforms(shader.uniforms);
   let vert = shader.vertexShader;
   vert = replaceOnce(vert, '#include <common>', `#include <common>${VERTEX_PARS}`, 'vertex');
   vert = replaceOnce(
@@ -143,7 +145,7 @@ export function applyDetailLightingHooks(
   frag = replaceOnce(
     frag,
     '#include <lights_pars_begin>',
-    `#include <lights_pars_begin>${PROBE_PARS}${FRAGMENT_PARS}`,
+    `#include <lights_pars_begin>${PROBE_PARS}${FRAGMENT_PARS}${SUN_PARS}`,
     'fragment',
   );
   frag = replaceOnce(

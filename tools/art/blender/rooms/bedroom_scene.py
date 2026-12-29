@@ -148,7 +148,7 @@ ROOM_CAMERAS = ("overview", "bed", "chest", "bookshelf", "desk")
 EXTRA_LOOKS = {
     "nightlight": "-56,26,54:-70,11,30",  # the warm pool at the socket, over the duvet ramp
     "underbed": "-24,5,24:-64,2,-50",  # the crawl space toward the Super Shield corner
-    "bars": "-10,30,50:-14,0,8",  # the blind bars on the carpet between the chest and the rug
+    "bars": "-12,28,36:-40,10,-8",  # the blind bars raking the duvet and the carpet by the bed (P160)
 }
 
 
@@ -404,8 +404,11 @@ def lights(mapdef) -> list[dict]:
                 "nightlight": ("NightLight", NIGHT_LIGHT_LUMENS, NIGHT_LIGHT_RADIUS),
                 "laptop": ("LaptopScreen", LAPTOP_LUMENS, LAPTOP_RADIUS),
             }[role]
-            obj = lighting.point_light(name, pos, k, lumens, radius, col, cast_shadow=bool(ld.get("castShadow", True)))
+            # Cycles shadows stay on for every practical: ``castShadow`` in the MapDef picks the
+            # renderer's one real-time shadow light (the sun, P160), not whether a light occludes.
+            obj = lighting.point_light(name, pos, k, lumens, radius, col, cast_shadow=True)
             out.append({"name": obj.name, "kind": "point", "role": role, "kelvin": k, "lumens": lumens,
+                        "realtime": bool(ld.get("castShadow")),
                         "watts": round(obj.data.energy, 4), "radius": radius,
                         "position": [round(c, 4) for c in pos]})
         elif ld["kind"] == "directional":
@@ -413,6 +416,7 @@ def lights(mapdef) -> list[dict]:
             dirb = Vector((d["x"], -d["z"], d["y"]))
             obj = lighting.sun_light("Daylight", dirb, k, SUN_LUX, col=col)
             out.append({"name": obj.name, "kind": "sun", "kelvin": k, "lux": SUN_LUX,
+                        "realtime": bool(ld.get("castShadow")),
                         "strength": round(obj.data.energy, 4), "direction": [round(c, 4) for c in dirb],
                         "elevationDeg": round(math.degrees(math.asin(-dirb.normalized().z)), 1)})
         else:
@@ -432,33 +436,101 @@ def lights(mapdef) -> list[dict]:
 
 
 def sun_footprint(mapdef) -> dict:
-    """Where the window's sun lands (game meters): the opening's corners projected along the
-    MapDef direction onto the floor, and the part of the bed plateau (22 m) the rays reach. The
-    README records it: the layout decides whether the bars rake the duvet."""
+    """Where the window's sun lands (game meters): each corner of the opening traced along the
+    MapDef direction to the first room surface it meets (the carpet or a wall), the corner rays
+    that land on the bed plateau, and the share of a 24 × 24 grid of rays through the opening
+    that reaches the plateau and the duvet ramp first (nothing but the bed and the room box is
+    traced). The README records it: the layout decides whether the bars rake the duvet, and the
+    renderer fits the sun's shadow camera to this patch (P160)."""
     ld = next((l for l in mapdef.get("lights", []) if l["kind"] == "directional"), None)
     if not ld:
         return {}
     d = Vector((ld["direction"]["x"], ld["direction"]["y"], ld["direction"]["z"])).normalized()
     w = WINDOW
     s = units.SCALE
-    corners = [(x * s, z * s, -1.5 * s) for x in (w["x0"], w["x1"]) for z in (w["z0"], w["z1"])]  # game x, y, z
+    wz = -1.5 * s  # the window's room face, game z
+    floor_lo, floor_hi = brushes.group_bounds(brushes.by_material(mapdef, "carpet-floor"))
+    room = {"x0": floor_lo[0], "x1": floor_hi[0], "z0": floor_lo[2], "z1": floor_hi[2], "y": floor_hi[1]}
+    for b in brushes.by_material(mapdef, "wall-paint"):  # the carpet runs under the walls: use their room faces
+        lo, hi = b.bounds()
+        if hi[0] - lo[0] < hi[2] - lo[2]:  # a side wall, thin in x
+            if hi[0] <= 0:
+                room["x0"] = max(room["x0"], hi[0])
+            else:
+                room["x1"] = min(room["x1"], lo[0])
+        elif hi[2] <= 0:
+            room["z0"] = max(room["z0"], hi[2])
+        else:
+            room["z1"] = min(room["z1"], lo[2])
+    bed = brushes.by_material(mapdef, "fabric-mattress")
+    bed_lo, bed_hi = brushes.group_bounds(bed) if bed else (None, None)
+    ramp = next((b for b in brushes.by_material(mapdef, "fabric-duvet") if b.bounds()[0][1] <= 0.5), None)
 
-    def hit(c, plane_y):
-        t = (plane_y - c[1]) / d.y
-        return (round(c[0] + d.x * t, 1), plane_y, round(c[2] + d.z * t, 1))
+    def first_hit(o):
+        """The first of floor, side walls, front wall along the ray from ``o``: (point, surface)."""
+        best = None
+        for name, axis, value in (("floor", 1, room["y"]), ("left wall", 0, room["x0"]),
+                                  ("right wall", 0, room["x1"]), ("front wall", 2, room["z1"])):
+            if abs(d[axis]) < 1e-9:
+                continue
+            t = (value - o[axis]) / d[axis]
+            if t <= 0:
+                continue
+            p = [o[i] + d[i] * t for i in range(3)]
+            inside = (room["x0"] - 0.01 <= p[0] <= room["x1"] + 0.01 and room["z0"] - 0.01 <= p[2] <= room["z1"] + 0.01
+                      and p[1] >= room["y"] - 0.01)
+            if inside and (best is None or t < best[0]):
+                best = (t, p, name)
+        return best
 
-    on_floor = [hit(c, 0.0) for c in corners]
-    bed = [b for b in brushes.by_material(mapdef, "fabric-mattress")]
-    on_bed = []
-    if bed:
-        lo, hi = brushes.group_bounds(bed)
-        for x in (w["x0"] * s, w["x1"] * s):
-            for z in (w["z0"] * s, w["z1"] * s):
-                p = hit((x, z, -1.5 * s), hi[1])
-                if lo[0] <= p[0] <= hi[0] and lo[2] <= p[2] <= hi[2]:
-                    on_bed.append(p)
-    return {"floorCorners": on_floor, "bedPlateauHits": on_bed,
-            "note": "corner rays only; the bed gets sun where a hit lies on the plateau"}
+    def on_plateau(o):
+        if bed_lo is None:
+            return None
+        t = (bed_hi[1] - o[1]) / d.y
+        p = [o[i] + d[i] * t for i in range(3)]
+        return p if bed_lo[0] <= p[0] <= bed_hi[0] and bed_lo[2] <= p[2] <= bed_hi[2] else None
+
+    def on_ramp(o):
+        """The duvet ramp as the plane from the plateau edge (bed foot, 22 m) to the carpet."""
+        if ramp is None or bed_lo is None:
+            return None
+        lo, hi = ramp.bounds()
+        z_top, z_foot, top = bed_hi[2], hi[2], bed_hi[1]
+        # y = top * (z_foot - z) / (z_foot - z_top)  ->  a·p = c
+        k = top / (z_foot - z_top)
+        denom = d.y + k * d.z
+        if abs(denom) < 1e-9:
+            return None
+        t = (top + k * (z_top - o[2]) - o[1]) / denom
+        p = [o[i] + d[i] * t for i in range(3)]
+        return p if t > 0 and lo[0] <= p[0] <= hi[0] and z_top <= p[2] <= z_foot else None
+
+    r1 = lambda v: round(v, 1)  # noqa: E731
+    corners = [(x * s, z * s, wz) for x in (w["x0"], w["x1"]) for z in (w["z0"], w["z1"])]  # game x, y, z
+    hits, plateau = [], []
+    for c in corners:
+        h = first_hit(c)
+        if h:
+            hits.append({"x": r1(h[1][0]), "y": r1(h[1][1]), "z": r1(h[1][2]), "surface": h[2]})
+        p = on_plateau(c)
+        if p:
+            plateau.append((r1(p[0]), r1(p[1]), r1(p[2])))
+    n, on_bed, on_duvet = 24, 0, 0
+    for i in range(n):
+        for j in range(n):
+            o = (((w["x0"] + (w["x1"] - w["x0"]) * (i + 0.5) / n) * s), ((w["z0"] + (w["z1"] - w["z0"]) * (j + 0.5) / n) * s), wz)
+            hp, hr = on_plateau(o), on_ramp(o)
+            if hp and (not hr or hp[1] >= hr[1]):
+                on_bed += 1
+            elif hr:
+                on_duvet += 1
+    return {"direction": [round(c, 4) for c in d], "elevationDeg": round(math.degrees(math.asin(-d.y)), 1),
+            "cornerHits": hits,
+            "floorCorners": [(h["x"], h["y"], h["z"]) for h in hits if h["surface"] == "floor"],
+            "bedPlateauHits": plateau,
+            "bedPlateauShare": round(on_bed / (n * n), 3), "duvetRampShare": round(on_duvet / (n * n), 3),
+            "note": "first room surface along each corner ray; the shares are of a 24 x 24 grid of rays "
+                    "through the opening, the bed and the room box alone traced"}
 
 
 # ---------------------------------------------------------------------------
@@ -490,7 +562,7 @@ def add_detail(args, mapdef) -> dict | None:
 def readme(stills_dir: Path, record: dict) -> None:
     """A Prettier-shaped index of the stills for the reviewer and the renderer packet."""
     lines = [
-        "# Kid's Bedroom reference stills (P104)",
+        "# Kid's Bedroom reference stills (P104, P160)",
         "",
         "Cycles, CPU, denoised, rendered by `npm run art:scene -- bedroom` from the six",
         "`KIDS_BEDROOM.cameras` poses at 960 × 540, tonemapped through three.js' ACES filmic at the",
@@ -519,10 +591,15 @@ def readme(stills_dir: Path, record: dict) -> None:
             lines.append(f"- `{ld['kind']}` {ld['kelvin']:.0f} K: {ld['note']}")
     fp = record.get("sunFootprint") or {}
     if fp:
-        floor = ", ".join(f"({x}, {z})" for x, _, z in fp["floorCorners"])
+        corners = "; ".join(f"({h['x']}, {h['y']}, {h['z']}) on the {h['surface']}" for h in fp["cornerHits"])
         bed = ", ".join(f"({x}, {z})" for x, _, z in fp["bedPlateauHits"]) or "none"
-        lines += ["", f"Sun footprint (game meters): the window's corner rays reach the floor at (x, z) {floor};",
-                  f"on the bed plateau: {bed}."]
+        lines += ["", f"Sun footprint (game meters, direction {tuple(fp['direction'])}, {fp['elevationDeg']}° up): the",
+                  f"window's corner rays land at (x, y, z) {corners}. Corner rays on the bed plateau",
+                  f"(x, z): {bed}. Of a 24 × 24 grid of rays through the opening,",
+                  f"{fp['bedPlateauShare'] * 100:.0f} % land on the bed plateau and {fp['duvetRampShare'] * 100:.0f} % on the duvet ramp"
+                  + (" (it falls away from the window and the plateau's foot shades it)." if not fp["duvetRampShare"] else "."),
+                  "The sun is the map's real-time shadow light (P160): the bake leaves its direct term to the",
+                  "renderer's `DirectionalLight`, whose shadow camera is fitted to this patch."]
     a = record["assembly"]
     loaded = ", ".join(f"`{p['prop']}`" for p in a["loaded"]) or "none"
     standins = ", ".join(f"`{p['prop']}`" for p in a["standins"]) or "none"

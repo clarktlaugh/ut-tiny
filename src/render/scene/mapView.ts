@@ -41,6 +41,17 @@ import {
   snapshotBulb,
   type BulbSnapshot,
 } from '../art/lightmapped';
+import { clearSunAperture } from '../art/sunAperture';
+import {
+  DEFAULT_SUN_LUX,
+  configureArtSun,
+  findSunWindow,
+  restoreSun,
+  snapshotSun,
+  updateArtSun,
+  type ArtSun,
+  type SunSnapshot,
+} from '../art/sunlight';
 import { brushGeometry } from './brushGeometry';
 import { MaterialLibrary, kelvinToColor } from './materials';
 
@@ -99,6 +110,23 @@ export interface ArtVisibilityOptions {
   hideBrushes?: boolean;
   /** Luminous flux of the map's bulb for its real-time light (default `DEFAULT_BULB_LUMENS`). */
   bulbLumens?: number;
+  /** Illuminance of the map's sun when it is the real-time light (default `DEFAULT_SUN_LUX`). */
+  sunLux?: number;
+}
+
+/** `MapDef.lights` kinds that can be the real-time shadow light (P160). */
+export const REALTIME_LIGHT_KINDS: readonly LightDef['kind'][] = ['point', 'spot', 'directional'];
+
+/** A light that can stay real-time with the art on. */
+export type RealtimeLight = PointLight | SpotLight | DirectionalLight;
+
+/**
+ * Art slots that never cast the sun's shadow: glass lets it through, and the
+ * room's slabs (carpet, walls, ceiling) only receive it; the window aperture
+ * (`sunAperture.ts`) stands for the wall round the opening.
+ */
+export function sunCasterSlot(slot: string): boolean {
+  return !/^(glass-|floor-|carpet-floor|ceiling-|wall-|sky-)/.test(slot);
 }
 
 /** Counts of what was built, for tests and the debug overlay. */
@@ -157,6 +185,12 @@ export class MapView {
   private readonly scheduledPads = new Map<number, { mat: MeshBasicMaterial; opacity: number }>();
   /** The bulb's placeholder settings while art drives it. */
   private bulbSnapshot: BulbSnapshot | null = null;
+  /** The sun's placeholder settings while art drives it (P160). */
+  private sunSnapshot: SunSnapshot | null = null;
+  /** The art path's sun while it is the real-time light. */
+  private sun: ArtSun | null = null;
+  /** Simulation seconds the sun's drift was last set for. */
+  private sunTime = 0;
   private artOn = false;
 
   constructor(
@@ -252,21 +286,49 @@ export class MapView {
   }
 
   /**
-   * The map's bulb: its first shadow-casting point light, else its first
-   * point light (docs/ART.md section 8: the one light that stays real-time
-   * when the art is on). Null for a map without one.
+   * The map's real-time light (docs/ART.md section 8, P160): the one light
+   * that stays live when the art is on, the first `castShadow` entry of
+   * `MapDef.lights` of any kind (the laundry's bulb, the bedroom's sun
+   * through the blinds), else the first point light. The bake leaves exactly
+   * this light's direct term out. Null for a map without one.
    */
+  get realtimeLight(): RealtimeLight | null {
+    return this.realtimeEntry()?.light ?? null;
+  }
+
+  /** The real-time light when it is a point light (the laundry's bulb), else null. */
   get bulb(): PointLight | null {
-    let shadowed: PointLight | null = null;
-    let any: PointLight | null = null;
-    for (const light of this.lights.children) {
-      if (!(light instanceof PointLight)) continue;
-      any ??= light;
-      if (light.castShadow) {
-        shadowed ??= light;
-      }
+    const light = this.realtimeLight;
+    return light instanceof PointLight ? light : null;
+  }
+
+  /** The real-time light when it is the sun and the art drives it, else null. */
+  get artSun(): DirectionalLight | null {
+    return this.sun?.light ?? null;
+  }
+
+  /** The child of `lights` holding the real-time light, the light and its `LightDef`. */
+  private realtimeEntry(): { object: Object3D; light: RealtimeLight; def: LightDef } | null {
+    let fallback: { object: Object3D; light: RealtimeLight; def: LightDef } | null = null;
+    for (const object of this.lights.children) {
+      const def = this.lightDef(object);
+      if (!def || !REALTIME_LIGHT_KINDS.includes(def.kind)) continue;
+      const light = realtimeLightOf(object);
+      if (!light) continue;
+      if (def.castShadow) return { object, light, def };
+      if (def.kind === 'point') fallback ??= { object, light, def };
     }
-    return shadowed ?? any;
+    return fallback;
+  }
+
+  /**
+   * Walk the sun's drift to `time` (simulation seconds): the bars creep
+   * across the carpet over `SUN_DRIFT_PERIOD`. A no-op unless the art drives
+   * a sun.
+   */
+  updateSun(time: number): void {
+    this.sunTime = time;
+    if (this.sun) updateArtSun(this.sun, time);
   }
 
   /** The `LightDef` a light object was built from. */
@@ -283,10 +345,13 @@ export class MapView {
    * Show the art layer (once the bundle is ready) or go back to the grey box.
    * On: the brushes and prop boxes hide (unless the manifest keeps them),
    * markers are left alone, and the real-time light list shrinks to the
-   * bulb, driven in the bake's physical units (inverse-square falloff, the
-   * bulb's lumens); every other light, the ambient and the fill included, is
-   * hidden because the lightmap and the probes already hold it. Off restores
-   * all of it.
+   * map's real-time light (`realtimeLight`), driven in the bake's physical
+   * units: a bulb with inverse-square falloff and its lumens, or a sun at the
+   * bake's illuminance with its shadow camera fitted to the window's
+   * footprint, the window aperture on, and the art's statics (not glass, not
+   * the room's slabs) casting its shadow. Every other light, the ambient and
+   * the fill included, is hidden because the lightmap and the probes already
+   * hold it. Off restores all of it.
    */
   setArtVisible(visible: boolean, options: ArtVisibilityOptions = {}): void {
     const hideBrushes = options.hideBrushes ?? true;
@@ -294,8 +359,15 @@ export class MapView {
     this.art.visible = visible;
     this.brushes.visible = !(visible && hideBrushes);
     this.props.visible = this.brushes.visible;
-    const bulb = this.bulb;
-    for (const light of this.lights.children) light.visible = !visible || light === bulb;
+    const entry = this.realtimeEntry();
+    for (const light of this.lights.children) light.visible = !visible || light === entry?.object;
+    if (entry?.light instanceof DirectionalLight) {
+      this.setArtSun(visible, entry.light, entry.def, options);
+      return;
+    }
+    // No sun on this map: the art shaders' directional term goes unmasked.
+    if (visible) clearSunAperture();
+    const bulb = entry?.light instanceof PointLight ? entry.light : null;
     if (!bulb) return;
     if (visible) {
       this.bulbSnapshot ??= snapshotBulb(bulb);
@@ -312,7 +384,41 @@ export class MapView {
     }
   }
 
+  /** Drive (or release) the sun as the real-time light. */
+  private setArtSun(
+    visible: boolean,
+    light: DirectionalLight,
+    def: LightDef,
+    options: ArtVisibilityOptions,
+  ): void {
+    if (visible) {
+      this.sunSnapshot ??= snapshotSun(light);
+      this.sun = {
+        light,
+        def,
+        window: findSunWindow(this.map, def.direction ?? { x: -0.4, y: -1, z: -0.3 }),
+        room: this.bounds.clone(),
+      };
+      light.castShadow = true;
+      configureArtSun(this.sun, options.sunLux ?? DEFAULT_SUN_LUX, this.sunTime);
+      // The lightmapped statics in the beam occlude it (the blinds print the bars, the bed keeps
+      // the crawl space dark); decals and scatter lie on surfaces and only receive.
+      this.art.traverse((o) => {
+        const art = (o.userData as { art?: { slot?: string; detail?: boolean } }).art;
+        if (o instanceof Mesh && art?.slot !== undefined && !art.detail) {
+          o.castShadow = sunCasterSlot(art.slot);
+        }
+      });
+    } else {
+      if (this.sunSnapshot) restoreSun(light, this.sunSnapshot);
+      this.sunSnapshot = null;
+      this.sun = null;
+      clearSunAperture();
+    }
+  }
+
   dispose(): void {
+    if (this.sun) clearSunAperture();
     this.root.traverse((obj) => {
       if (obj instanceof Mesh || obj instanceof Line) (obj.geometry as BufferGeometry).dispose();
       if (obj instanceof ArrowHelper) obj.dispose();
@@ -542,4 +648,19 @@ export class MapView {
       });
     }
   }
+}
+
+/** The real-time-capable light in a `lights` child (a directional sits in a group with its target). */
+function realtimeLightOf(object: Object3D): RealtimeLight | null {
+  if (
+    object instanceof PointLight ||
+    object instanceof SpotLight ||
+    object instanceof DirectionalLight
+  ) {
+    return object;
+  }
+  for (const child of object.children) {
+    if (child instanceof DirectionalLight || child instanceof SpotLight) return child;
+  }
+  return null;
 }

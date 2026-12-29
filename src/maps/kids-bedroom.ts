@@ -982,12 +982,15 @@ export const KIDS_BEDROOM: MapDef = {
   volumes,
   movers,
   lights: [
-    // Ceiling fixture with a paper shade: warm, soft.
-    { kind: 'point', position: v(0, 90, 0), temperatureK: 2700, intensity: 1.2, castShadow: true },
-    // Daylight through the window blinds (bar shadows are art).
+    // Ceiling fixture with a paper shade: warm, soft. No real-time shadow: its direct term
+    // bakes (the shade makes it soft anyway; docs/ART.md §8, P160).
+    { kind: 'point', position: v(0, 90, 0), temperatureK: 2700, intensity: 1.2, castShadow: false },
+    // Daylight through the window blinds: the map's one real-time shadow light (the first
+    // `castShadow` light, P160). Swung toward −x so the bars rake the duvet and the carpet
+    // (§7.5); it travels toward +z, in through the back wall.
     {
       kind: 'directional',
-      direction: v(-0.2, -0.6, 0.75),
+      direction: v(-0.5, -0.55, 0.65),
       temperatureK: 5500,
       intensity: 1.1,
       castShadow: true,

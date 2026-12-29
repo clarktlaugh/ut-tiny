@@ -23,7 +23,7 @@ import {
   Color,
   Fog,
   InstancedMesh,
-  type Mesh,
+  Mesh,
   type Object3D,
   PerspectiveCamera,
   Quaternion,
@@ -94,6 +94,8 @@ export interface SceneViewArtOptions {
   warn?: (message: string) => void;
   /** Luminous flux of the map's bulb for its real-time light. */
   bulbLumens?: number;
+  /** Illuminance of the map's sun when it is the real-time light (P160). */
+  sunLux?: number;
 }
 
 /** Outcome of `loadArt`. */
@@ -383,6 +385,7 @@ export class SceneView {
         // normal pass leaves them out (P106; docs/DESIGN.md §12, the whole-frame budget).
         if (entity.kind === 'pickup') flagNoAO(view.object);
         probes?.attach(view.object);
+        this.receiveSun(view.object);
       }
       const from = this.snap.has(entity.id) ? undefined : this.prevById.get(entity.id);
       placeEntityView(view, from, entity, t);
@@ -391,6 +394,8 @@ export class SceneView {
     for (const id of [...this.views.keys()]) if (!this.seen.has(id)) this.removeView(id);
     this.snap.clear();
     this.mapView.syncMarkerStates(curr.entities);
+    // The blind bars drift on simulation time (P160): a paused or frozen frame holds them still.
+    this.mapView.updateSun(curr.time);
   }
 
   /** Release every GPU resource this view created. The view is unusable afterwards. */
@@ -486,6 +491,7 @@ export class SceneView {
     this.mapView.setArtVisible(true, {
       hideBrushes: manifest.hideBrushes,
       ...(options.bulbLumens !== undefined ? { bulbLumens: options.bulbLumens } : {}),
+      ...(options.sunLux !== undefined ? { sunLux: options.sunLux } : {}),
     });
     this.scene.add(probes.probe);
     this.artState = { bundle, materials, probes, exposure: manifest.exposure, movers };
@@ -493,6 +499,7 @@ export class SceneView {
       if (view.kind === 'mover') this.hangMoverArt(view.object, null);
       probes.attach(view.object);
       probes.update(view.object);
+      this.receiveSun(view.object);
     }
     this.setArtLook(manifest.exposure);
   }
@@ -525,6 +532,17 @@ export class SceneView {
     object.add(part);
     const brush = object.getObjectByName('brush');
     if (brush) brush.visible = false;
+  }
+
+  /**
+   * Pawns, pickups and projectiles receive the sun's shadow when it is the
+   * real-time light (P160): the bars fall across a pawn standing in them.
+   */
+  private receiveSun(object: Object3D): void {
+    if (!this.mapView.artSun) return;
+    object.traverse((o) => {
+      if (o instanceof Mesh) o.receiveShadow = true;
+    });
   }
 
   /**

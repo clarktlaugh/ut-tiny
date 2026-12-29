@@ -58,9 +58,12 @@ QUALITY = {
     "production": {"atlas": 2048, "samples": 512, "probe_samples": 256, "env_samples": 384, "env_size": 256},
 }
 
-#: MapDef point lights the game keeps real-time (``lib/lighting.py`` names them ``Bulb``,
-#: ``Bulb1`` ...): their direct term is never baked (the mixed-lighting rule).
-REALTIME_LIGHT_PREFIX = "Bulb"
+#: ``MapDef.lights`` kinds that can be a map's real-time shadow light (P160).
+REALTIME_KINDS = ("point", "spot", "directional")
+#: How close a Cycles light must sit to its MapDef light to be it: 1 cm for a point light,
+#: and a direction within about 0.8 degrees for the sun.
+LIGHT_MATCH_DISTANCE = 0.01
+LIGHT_MATCH_COS = 0.9999
 #: Camera-only emitters the assembly adds (``laundry_scene.dress_for_cycles``): never exported.
 CAMERA_ONLY_MATERIALS = ("sky-card",)
 #: P74's signature detail lives in these collections and ships in its own GLBs
@@ -265,9 +268,59 @@ def scene_lights() -> dict[str, bpy.types.Object]:
     return {o.name: o for o in bpy.data.objects if o.type == "LIGHT"}
 
 
-def realtime_lights() -> list[bpy.types.Object]:
-    """The bulb(s): MapDef point lights the renderer keeps live."""
-    return [o for n, o in scene_lights().items() if n.startswith(REALTIME_LIGHT_PREFIX)]
+def realtime_light_def(mapdef: dict) -> tuple[int, dict] | None:
+    """The map's one real-time shadow light (docs/ART.md section 8, P160): the first
+    ``castShadow`` entry of ``MapDef.lights`` of any kind, else the first point light (the
+    renderer's fallback, ``MapView.realtimeLight``). Its index and ``LightDef``; None for a map
+    without one."""
+    lights = mapdef.get("lights", [])
+    for i, ld in enumerate(lights):
+        if ld.get("castShadow") and ld.get("kind") in REALTIME_KINDS:
+            return i, ld
+    for i, ld in enumerate(lights):
+        if ld.get("kind") == "point":
+            return i, ld
+    return None
+
+
+def _light_direction(obj) -> Vector:
+    """Where a Cycles sun (or spot) shines, Blender axes: its local -Z."""
+    return (obj.matrix_world.to_quaternion() @ Vector((0.0, 0.0, -1.0))).normalized()
+
+
+def realtime_lights(mapdef: dict) -> list[bpy.types.Object]:
+    """The Cycles light(s) standing for the map's real-time light, whose direct term the bake
+    leaves to the renderer: the light at its MapDef position (a point or spot light, the
+    laundry's ``Bulb``) or the sun along its MapDef direction (the bedroom's ``Daylight``).
+    Matched by place, not by name, so every room script's naming works."""
+    found = realtime_light_def(mapdef)
+    if not found:
+        return []
+    _, ld = found
+    out = []
+    for obj in scene_lights().values():
+        kind = obj.data.type
+        if ld["kind"] == "directional":
+            d = ld.get("direction") or {"x": 0.0, "y": -1.0, "z": 0.0}
+            want = Vector((d["x"], -d["z"], d["y"])).normalized()
+            if kind == "SUN" and _light_direction(obj).dot(want) >= LIGHT_MATCH_COS:
+                out.append(obj)
+        elif ld.get("position") and kind in ("POINT", "SPOT"):
+            want = Vector(units.blender_from_game(ld["position"]))
+            if (obj.matrix_world.translation - want).length <= LIGHT_MATCH_DISTANCE:
+                out.append(obj)
+    return sorted(out, key=lambda o: o.name)
+
+
+def realtime_record(mapdef: dict, realtime: list) -> dict:
+    """What a bake step records about the real-time light: the MapDef entry the rule picked
+    and the Cycles light(s) it matched."""
+    found = realtime_light_def(mapdef)
+    if not found:
+        return {"rule": "first castShadow MapDef light", "index": None, "lights": []}
+    i, ld = found
+    return {"rule": "first castShadow MapDef light", "index": i, "kind": ld["kind"],
+            "castShadow": bool(ld.get("castShadow")), "lights": [o.name for o in realtime]}
 
 
 #: Material-id prefixes of the brushes that make a room's shell: the laundry's
