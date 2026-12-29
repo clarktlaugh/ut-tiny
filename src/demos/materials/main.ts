@@ -41,6 +41,7 @@ import {
   Ktx2TextureSource,
   fetchTextureIndex,
   type PbrMaterial,
+  uvGameMeters,
 } from '../../render/materials';
 import { DebugCameraControls, applyPoseToCamera } from '../../render/scene/debugCamera';
 import { kelvinToColor } from '../../render/scene/materials';
@@ -153,7 +154,11 @@ let macro: Swatch = pickMacro(swatches, params.get('material'));
 late.library = library;
 late.macro = macro;
 
-/** Scale a geometry's UV0 so a `size`-meter extent spans `size / tiling` repeats. */
+/**
+ * Scale a geometry's UV0 to the art convention (P169, docs/ART.md section 3): one unit
+ * per real meter, `uvGameMeters` game meters (a tile grid's cell for its floors); the
+ * material repeats its macro and detail maps from there.
+ */
 function scaleUv(geometry: BufferGeometry, uScale: number, vScale: number): void {
   const uv = geometry.getAttribute('uv');
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * uScale, uv.getY(i) * vScale);
@@ -164,20 +169,20 @@ const swatchMeshes = new Map<Mesh, Swatch>();
 const materials: PbrMaterial[] = [];
 for (const swatch of swatches) {
   const material = library.get(swatch.id);
-  const tiling = library.resolve(swatch.id).tiling;
+  const uvMeters = uvGameMeters(library.resolve(swatch.id));
   materials.push(material);
   // The sphere's UV wraps its circumference (π·d) in u and half of it in v.
   const sphereGeo = new SphereGeometry(SWATCH / 2, 48, 32);
   scaleUv(
     sphereGeo,
-    uvRepeats(Math.PI * SWATCH, tiling),
-    uvRepeats((Math.PI * SWATCH) / 2, tiling),
+    uvRepeats(Math.PI * SWATCH, uvMeters),
+    uvRepeats((Math.PI * SWATCH) / 2, uvMeters),
   );
   const sphere = new Mesh(sphereGeo, material);
   sphere.position.set(swatch.sphere.x, swatch.sphere.y, swatch.sphere.z);
   sphere.castShadow = sphere.receiveShadow = true;
   const planeGeo = new PlaneGeometry(SWATCH, SWATCH);
-  scaleUv(planeGeo, uvRepeats(SWATCH, tiling), uvRepeats(SWATCH, tiling));
+  scaleUv(planeGeo, uvRepeats(SWATCH, uvMeters), uvRepeats(SWATCH, uvMeters));
   const plane = new Mesh(planeGeo, material);
   plane.position.set(swatch.plane.x, swatch.plane.y, swatch.plane.z);
   plane.receiveShadow = true;
@@ -189,24 +194,24 @@ for (const swatch of swatches) {
 // Backdrop at true tiling: a floor and a back wall.
 {
   const floorMat = library.get(BACKDROP.floorMaterial);
-  const floorTiling = library.resolve(BACKDROP.floorMaterial).tiling;
+  const floorUvMeters = uvGameMeters(library.resolve(BACKDROP.floorMaterial));
   const floorGeo = new PlaneGeometry(BACKDROP.width, BACKDROP.floorDepth);
   scaleUv(
     floorGeo,
-    uvRepeats(BACKDROP.width, floorTiling),
-    uvRepeats(BACKDROP.floorDepth, floorTiling),
+    uvRepeats(BACKDROP.width, floorUvMeters),
+    uvRepeats(BACKDROP.floorDepth, floorUvMeters),
   );
   const floor = new Mesh(floorGeo, floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.set(0, 0, BACKDROP.floorZ);
   floor.receiveShadow = true;
   const wallMat = library.get(BACKDROP.wallMaterial);
-  const wallTiling = library.resolve(BACKDROP.wallMaterial).tiling;
+  const wallUvMeters = uvGameMeters(library.resolve(BACKDROP.wallMaterial));
   const wallGeo = new PlaneGeometry(BACKDROP.width, BACKDROP.wallHeight);
   scaleUv(
     wallGeo,
-    uvRepeats(BACKDROP.width, wallTiling),
-    uvRepeats(BACKDROP.wallHeight, wallTiling),
+    uvRepeats(BACKDROP.width, wallUvMeters),
+    uvRepeats(BACKDROP.wallHeight, wallUvMeters),
   );
   const wall = new Mesh(wallGeo, wallMat);
   wall.position.set(0, BACKDROP.wallHeight / 2, BACKDROP.wallZ);

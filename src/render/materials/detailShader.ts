@@ -11,9 +11,12 @@
  * hooks survive three.js updates to the rest of `meshphysical_frag`; the test
  * checks that each chunk still exists and that the hooked source compiles.
  *
- * UV convention: UV0 is in repeats of the macro set (docs/ART.md section 3);
- * the detail layer samples `vUv × utDetailRepeats`, where `utDetailRepeats`
- * is the macro tiling divided by the detail tiling, both in game meters.
+ * UV convention (P169, docs/ART.md section 3): UV0 is one unit per real meter
+ * (`MapDef.scale` game meters), the way the Blender export box-projects it. The
+ * vertex hook scales the macro maps' UVs (albedo, normal, ORM) by
+ * `utMacroRepeats` (`scale / tiling`), and the detail layer samples
+ * `vUv × utDetailRepeats` (`scale / detailTiling`), so both tilings are true
+ * game meters of surface. The lightmap's UV1 is left alone.
  */
 import type { IUniform, Material, MeshStandardMaterial, Texture } from 'three';
 import { ShaderChunk, Vector2, Vector3 } from 'three';
@@ -21,7 +24,22 @@ import { ShaderChunk, Vector2, Vector3 } from 'three';
 /** Distance fade of the detail layer, game meters. */
 export const DETAIL_FADE = { near: 5, far: 60 } as const;
 
-/** Chunks the extension replaces; a missing one means three.js renamed it. */
+/** Vertex chunks the extension replaces (the macro UV scale). */
+export const MACRO_UV_CHUNKS = ['uv_pars_vertex', 'uv_vertex'] as const;
+
+/**
+ * The lines of `uv_vertex` that set the macro maps' UVs, each scaled by
+ * `utMacroRepeats`; the test checks they still exist. The lightmap (UV1) is not here.
+ */
+export const MACRO_UV_LINES = ['map', 'aoMap', 'normalMap', 'roughnessMap', 'metalnessMap'].map(
+  (slot) => {
+    const define = `${slot.toUpperCase()}_UV`;
+    const varying = `v${slot[0]!.toUpperCase()}${slot.slice(1)}Uv`;
+    return `${varying} = ( ${slot}Transform * vec3( ${define}, 1 ) ).xy;`;
+  },
+);
+
+/** Fragment chunks the extension replaces; a missing one means three.js renamed it. */
 export const DETAIL_HOOK_CHUNKS = [
   'normalmap_pars_fragment',
   'map_fragment',
@@ -34,7 +52,9 @@ export const DETAIL_HOOK_CHUNKS = [
 export interface DetailUniforms {
   utDetailNormalMap: IUniform<Texture>;
   utDetailRoughMap: IUniform<Texture>;
-  /** Detail repeats per unit of UV0. */
+  /** Macro set repeats per unit of UV0 (`macroRepeats`). */
+  utMacroRepeats: IUniform<number>;
+  /** Detail repeats per unit of UV0 (`detailRepeats`). */
   utDetailRepeats: IUniform<number>;
   /** Normal strength at full fade. */
   utDetailStrength: IUniform<number>;
@@ -68,6 +88,9 @@ export function isPackedNormal(texture: Texture | null | undefined): boolean {
 export interface DetailLayerInit {
   detailNormal: Texture;
   detailRough: Texture;
+  /** Macro repeats per unit of UV0. */
+  macroRepeats: number;
+  /** Detail repeats per unit of UV0. */
   repeats: number;
   strength: number;
   roughness: number;
@@ -100,7 +123,7 @@ export interface HookableShader {
 
 const USER_DATA_KEY = 'utDetailLayer';
 /** Bump when the GLSL changes so three.js does not reuse a stale program. */
-const CACHE_KEY = 'ut-detail-4';
+const CACHE_KEY = 'ut-detail-5';
 
 const PARS = /* glsl */ `
 // ut-tiny detail layer (P65)
@@ -194,7 +217,9 @@ const NORMAL_DETAIL = /* glsl */ `
 export const MACRO_NORMAL_SAMPLE =
   'vec3 mapN = texture2D( normalMap, vNormalMapUv ).xyz * 2.0 - 1.0;';
 
-function chunk(name: (typeof DETAIL_HOOK_CHUNKS)[number]): string {
+function chunk(
+  name: (typeof DETAIL_HOOK_CHUNKS)[number] | (typeof MACRO_UV_CHUNKS)[number],
+): string {
   const src = (ShaderChunk as Record<string, string | undefined>)[name];
   if (src === undefined) throw new Error(`three.js has no shader chunk "${name}"`);
   return src;
@@ -202,8 +227,18 @@ function chunk(name: (typeof DETAIL_HOOK_CHUNKS)[number]): string {
 
 function replaceInclude(source: string, name: string, replacement: string): string {
   const token = `#include <${name}>`;
-  if (!source.includes(token)) throw new Error(`fragment shader has no ${token}`);
+  if (!source.includes(token)) throw new Error(`shader has no ${token}`);
   return source.replace(token, replacement);
+}
+
+/** `uv_vertex` with every macro map's UV multiplied by `utMacroRepeats`. */
+function macroUvVertex(): string {
+  let src = chunk('uv_vertex');
+  for (const line of MACRO_UV_LINES) {
+    if (!src.includes(line)) throw new Error(`uv_vertex has no "${line}"`);
+    src = src.replace(line, line.replace(/(\w+_UV), 1 \)/, '$1 * utMacroRepeats, 1 )'));
+  }
+  return src;
 }
 
 /**
@@ -212,6 +247,14 @@ function replaceInclude(source: string, name: string, replacement: string): stri
  * test can run it on `ShaderLib.physical` without a renderer.
  */
 export function applyDetailHooks(shader: HookableShader, uniforms: DetailUniforms): void {
+  let vert = shader.vertexShader;
+  vert = replaceInclude(
+    vert,
+    'uv_pars_vertex',
+    chunk('uv_pars_vertex') + '\nuniform float utMacroRepeats;\n',
+  );
+  vert = replaceInclude(vert, 'uv_vertex', macroUvVertex());
+  shader.vertexShader = vert;
   let frag = shader.fragmentShader;
   frag = replaceInclude(frag, 'normalmap_pars_fragment', chunk('normalmap_pars_fragment') + PARS);
   frag = replaceInclude(frag, 'map_fragment', chunk('map_fragment') + RECOLOR);
@@ -256,6 +299,7 @@ export function attachDetailLayer(
   const uniforms: DetailUniforms = {
     utDetailNormalMap: { value: init.detailNormal },
     utDetailRoughMap: { value: init.detailRough },
+    utMacroRepeats: { value: init.macroRepeats },
     utDetailRepeats: { value: init.repeats },
     utDetailStrength: { value: init.strength },
     utDetailRoughness: { value: init.roughness },

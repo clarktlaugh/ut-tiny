@@ -9,6 +9,8 @@ export {
   MATERIAL_OVERRIDES,
   detailFamily,
   detailRepeats,
+  macroRepeats,
+  uvGameMeters,
   knownFamily,
   needsPhysical,
   rangeMid,

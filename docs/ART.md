@@ -72,20 +72,20 @@ side by side (the `materials` bench has its own cameras: `gallery`, `wall`, `mac
 
 ## 3. Units and conventions
 
-| Convention        | Rule                                                                                                                                                                                                                                                                                      |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Modelling units   | Real meters. A top-loading washer is 0.60 × 0.60 × 0.85 m in Blender.                                                                                                                                                                                                                     |
-| Export scale      | `MapDef.scale` = 40, applied once at export, so 1 m real = 40 m in game. The player is a 1.8 m capsule in game meters, so about 4.5 cm tall against the real furniture (§3).                                                                                                              |
-| Origin            | The room's floor centre: the floor top is y = 0 and the room is centred on x and z, exactly as `src/maps/laundry-room.ts` lays out the brushes (120 × 100 × 96 m in game, walls at x ±60, z ±50, ceiling at 96).                                                                          |
-| Axes              | Blender is Z-up; the game is +Y up, right-handed, with yaw 0 facing −Z. Export through the glTF exporter with `+Y up` on (the default), which rotates the scene; do not rotate objects by hand. A prop's bounds sidecar is written in game space so tests compare it to brushes directly. |
-| Prop placement    | Props are modelled at the origin and placed by the scene assembly from the brush groups in the MapDef JSON, so one prop script serves every map.                                                                                                                                          |
-| UV0               | Texture coordinates by real-world tiling per material: a surface spans `real size / tile size` repeats, so a 0.6 m tile texture on a 3 m wall repeats five times, regardless of the mesh's size in game units.                                                                            |
-| UV1 (`Lightmap`)  | A second UV set named `Lightmap`, non-overlapping, packed per object with a margin for bleed; the bake packs objects into the atlas. Exported as `TEXCOORD_1`, read by three.js as `uv1`.                                                                                                 |
-| Material slots    | Named by `MaterialId` (§4). The GLB carries no textures: the material library resolves slot names to texture sets. `gltf-transform` runs with names kept.                                                                                                                                 |
-| Normals           | Shade smooth with auto-smooth (30°) or weighted normals; apply all modifiers on export (`export_apply`). No n-gons left to the exporter.                                                                                                                                                  |
-| Compression       | GLB with meshopt (`gltf-transform meshopt`), dedup, prune and weld first. Draco is not used (the decoder costs more than it saves at these sizes).                                                                                                                                        |
-| Lighting units    | Fixtures in `MapDef.lights` give kelvin and a game intensity; the bake rig converts kelvin to RGB (the `kelvinToRgb` fit in `src/render/scene/materials.ts`) and lumens to Blender watts. Bake in Standard view transform, linear; the game applies ACES with the manifest `exposure`.    |
-| Colour management | Albedo textures are sRGB; everything else (normal, ORM, detail, lightmaps, probes, environment) is linear.                                                                                                                                                                                |
+| Convention        | Rule                                                                                                                                                                                                                                                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Modelling units   | Real meters. A top-loading washer is 0.60 × 0.60 × 0.85 m in Blender.                                                                                                                                                                                                                                                                                           |
+| Export scale      | `MapDef.scale` = 40, applied once at export, so 1 m real = 40 m in game. The player is a 1.8 m capsule in game meters, so about 4.5 cm tall against the real furniture (§3).                                                                                                                                                                                    |
+| Origin            | The room's floor centre: the floor top is y = 0 and the room is centred on x and z, exactly as `src/maps/laundry-room.ts` lays out the brushes (120 × 100 × 96 m in game, walls at x ±60, z ±50, ceiling at 96).                                                                                                                                                |
+| Axes              | Blender is Z-up; the game is +Y up, right-handed, with yaw 0 facing −Z. Export through the glTF exporter with `+Y up` on (the default), which rotates the scene; do not rotate objects by hand. A prop's bounds sidecar is written in game space so tests compare it to brushes directly.                                                                       |
+| Prop placement    | Props are modelled at the origin and placed by the scene assembly from the brush groups in the MapDef JSON, so one prop script serves every map.                                                                                                                                                                                                                |
+| UV0               | One unit per real meter (P169): the export box-projects in real meters, so a 3 m wall spans 3 units, regardless of the mesh's size in game units. The renderer repeats each material's macro set `scale / tiling` times a unit (five times on that wall for a 0.6 m set). A shell tile grid or a fitted screen declares its own density (`uvTile`, §12 rule 1). |
+| UV1 (`Lightmap`)  | A second UV set named `Lightmap`, non-overlapping, packed per object with a margin for bleed; the bake packs objects into the atlas. Exported as `TEXCOORD_1`, read by three.js as `uv1`.                                                                                                                                                                       |
+| Material slots    | Named by `MaterialId` (§4). The GLB carries no textures: the material library resolves slot names to texture sets. `gltf-transform` runs with names kept.                                                                                                                                                                                                       |
+| Normals           | Shade smooth with auto-smooth (30°) or weighted normals; apply all modifiers on export (`export_apply`). No n-gons left to the exporter.                                                                                                                                                                                                                        |
+| Compression       | GLB with meshopt (`gltf-transform meshopt`), dedup, prune and weld first. Draco is not used (the decoder costs more than it saves at these sizes).                                                                                                                                                                                                              |
+| Lighting units    | Fixtures in `MapDef.lights` give kelvin and a game intensity; the bake rig converts kelvin to RGB (the `kelvinToRgb` fit in `src/render/scene/materials.ts`) and lumens to Blender watts. Bake in Standard view transform, linear; the game applies ACES with the manifest `exposure`.                                                                          |
+| Colour management | Albedo textures are sRGB; everything else (normal, ORM, detail, lightmaps, probes, environment) is linear.                                                                                                                                                                                                                                                      |
 
 ## 4. Material ids
 
@@ -568,7 +568,7 @@ writes the sidecar.
 | `lib/units`     | `SCALE`, Blender ⇄ game axis conversion (`(x, y, z)` real → `(40x, 40z, −40y)` game), `game_bounds`.                                                                                                                                                                        |
 | `lib/brushes`   | `load_mapdef`, `by_material`, `group_bounds`, `placement`, `camera`; `greybox` builds the brushes as Blender meshes for a "before" still or a visual fit check.                                                                                                             |
 | `lib/mesh`      | `box` (optionally rounded), `cylinder`, `rounded_rect`, `plate`/`polygon`, `loft` (closed or open profiles), `tube` (hoses and cords from a curve), `bevel`, `boolean`, `solidify`, `array`, `inset`, `shade_smooth` (sharp edges by angle), `join` (slots kept), `bounds`. |
-| `lib/uv`        | `box_project` (UV0 in real meters per material tile), `lightmap_unwrap` (UV1 `Lightmap`, packed, checked inside 0..1), `ensure` (both, idempotent; `export_prop` calls it).                                                                                                 |
+| `lib/uv`        | `box_project` (UV0 in real meters; a `tiles` map divides a slot by its cell, the shells' tile grids), `lightmap_unwrap` (UV1 `Lightmap`, packed, checked inside 0..1), `ensure` (both, idempotent; `export_prop` calls it without `tiles`).                                 |
 | `lib/materials` | `get`/`assign`/`assign_where` by `MaterialId`; the family is checked against section 4 and gets the grey-box placeholder color for stills. The GLB carries no textures.                                                                                                     |
 | `lib/export`    | `export_prop`: the GLB + sidecar step above.                                                                                                                                                                                                                                |
 | `lib/render`    | `studio` (neutral lights and a floor) and `still` from a `MapDef` camera or the `prop` three-quarter view, 75° vertical FOV like the game.                                                                                                                                  |
@@ -641,7 +641,8 @@ no-art fallback. The bench is the `materials` hub demo (`/demos/materials.html`)
 ```
 MaterialId ─▶ resolveMaterialDef(id, { index, ref, scale }) ─▶ MaterialDef
                  exact id (MATERIAL_OVERRIDES) ▸ family (FAMILY_PHYSICS) ▸ placeholder
-                 texture set: manifest ref ▸ MATERIAL_SETS[id] ▸ index.families[family]; tiling: ref ▸ tileMeters × 40
+                 texture set: manifest ref ▸ MATERIAL_SETS[id] ▸ index.families[family]
+                 tiling: uvTile × 40 ▸ ref ▸ tileMeters × 40; UV0 is per real meter (rule 1)
 MaterialDef + textures ─▶ createPbrMaterial ─▶ MeshStandardMaterial | MeshPhysicalMaterial
                  + attachDetailLayer (onBeforeCompile: detail normal/roughness, range remap)
 ArtMaterialLibrary.get(id)  sync: placeholder look now, KTX2 patched in when loaded
@@ -660,10 +661,28 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
 
 **Rules the pattern keeps**
 
-1. **UV0 is in repeats of the macro set** (section 3). A surface spans `size / tiling` repeats,
-   with `tiling = tileMeters × MapDef.scale` (a 0.6 m tile is 24 m). Geometry builders scale
-   UVs; textures keep `repeat = 1`. The detail layer samples `UV0 × tiling / detailTiling`, so
-   detail tiling is a plain number of game meters per repeat (2.5 m = 6 cm of real surface).
+1. **UV0 is one unit per real meter** (section 3, P169), `MapDef.scale` game meters: what
+   the Blender export writes, so the bundles need no re-bake. The vertex hook multiplies the
+   macro maps' UVs (albedo, normal, ORM; never the lightmap's UV1) by `macroRepeats` =
+   `scale / tiling`, with `tiling = tileMeters × MapDef.scale` (a 0.6 m set is 24 m, 1.67
+   repeats a unit). The detail layer samples `UV0 × detailRepeats` = `UV0 × scale /
+detailTiling`, so both tilings are true game meters of surface (a 4 m detail repeat is
+   10 cm real). Textures keep `repeat = 1`; a bench or geometry builder scales its UVs to
+   `size / uvGameMeters(def)`. A slot whose geometry writes UV0 in macro repeats says so with
+   `uvTile` (real meters a unit, which is also its repeat): the laundry's 12-inch vinyl
+   (0.3048) and the kitchen's 0.5 m tiles, whose shells line the set's grout up with the
+   modelled seams, and `emissive-screen`, whose UV0 `fitScreenUv` spans once per face.
+   `tests/art/uv-density.test.ts` measures every slot of the committed `scene.glb` files
+   (area-weighted median of `sqrt(world area / UV area)`): 40 to 52.6 for a box projection,
+   the declared density for the tile grids and the duvet (2.5 m a unit, `bed.py`
+   `PRINT_TILE`, a print 2.5× the sheet's), and a short list of curves, cords and blobs that
+   keep their own unwrap.
+   **Before P169** the shader read UV0 as macro repeats, so every set repeated once per
+   real meter whatever its `tileMeters` (Wood099 stretched 1.67×, Fabric087 3.3×), and a
+   detail repeat was `detailTiling / tileMeters` game meters. P169 made the export's
+   convention official instead of re-exporting, and restated every `detailTiling` (rows and
+   manifests) as that old on-screen size, so only the macro scale moved: wood grain, fabric
+   checks and carpet pile are now at their scan's real size.
 2. **Ranges, not factors.** The ORM green channel maps into `[roughness.min, roughness.max]`
    and blue into the metalness range, so one photo set serves a dull bracket and a polished
    iron sole with two rows of numbers. Without textures the material sits at the middle of
@@ -729,12 +748,8 @@ ArtMaterialLibrary.load(id) / ready()   await the textures (never rejects)
    tiling and wins over the rows, so re-derive its `materials` refs (the P75 packer's
    `materialsFor`) after changing a row; `materials.test.ts` checks the laundry and bedroom
    manifests against the rows.
-   **UV0 is per real meter.** The Blender export calls `uv.box_project` without a `tiles`
-   map, so every prop's UV0 is one unit per real meter (40 game m), not per macro repeat
-   (section 3): a macro set repeats every real meter whatever its `tileMeters`, and a detail
-   repeat is `detailTiling × 40 / tiling` game meters (wood: `2 × 40 / 24` = 3.3 m, 8 cm
-   real; fabric: `1.2 × 40 / 12` = 4 m). Size a detail feature with that factor until the
-   export or the renderer is fixed (filed from P163).
+   P163 sized these pairs with the pre-P169 factor (`detailTiling × 40 / tiling`); since
+   P169 the rows carry the result directly (pine 3.33 m, 8 cm real; bedding 2 m).
    **A pile scan with near-black gaps** (Carpet012: p5 0.004, p95 0.15 linear luminance)
    reads as blotches whatever the gain, because `recolor` keeps the luminance ratio and the
    clamp only cuts the top. `albedoContrast` in `sources.json` compresses the luminance

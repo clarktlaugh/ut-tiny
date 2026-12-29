@@ -19,7 +19,13 @@ import {
   type Texture,
 } from 'three';
 import { attachDetailLayer, detailLayerOf, isPackedNormal, type DetailLayer } from './detailShader';
-import { detailRepeats, needsPhysical, rangeMid, type MaterialDef } from './materialDef';
+import {
+  detailRepeats,
+  macroRepeats,
+  needsPhysical,
+  rangeMid,
+  type MaterialDef,
+} from './materialDef';
 
 /** Textures for one material; the macro set is all-or-nothing. */
 export interface PbrTextures {
@@ -70,6 +76,7 @@ export function createPbrMaterial(def: MaterialDef, textures: PbrTextures): PbrM
   attachDetailLayer(material, {
     detailNormal: textures.detailNormal,
     detailRough: textures.detailRough,
+    macroRepeats: macroRepeats(def),
     repeats: detailRepeats(def),
     strength: def.detailStrength,
     roughness: def.detailRoughness,
