@@ -81,6 +81,26 @@ export const BULB_SLOT: MaterialId = 'glass-bulb';
  */
 export const GLOBE_GLOW = 4;
 
+/** Prefix of the lit-panel slots (the `emissive` family: LED strips, lamps, screens). */
+export const PANEL_PREFIX = 'emissive-';
+
+/**
+ * Radiance (W/m²/sr, the bake's units) each lit panel shows, as the Cycles
+ * stills draw it for camera rays (`rooms/kitchen_scene.py` `EMISSIVE_RADIANCE`,
+ * P113). The panels light nothing: the bake's lights carry the light, and the
+ * atlas has no light from them. A slot not listed glows at `DEFAULT_PANEL_GLOW`,
+ * the placeholder emission strength of `lib/materials.py` the bedroom's stills
+ * use for the laptop screen and the night-light.
+ */
+export const PANEL_GLOW: Readonly<Record<string, number>> = {
+  'emissive-dome': 2.5,
+  'emissive-led': 8,
+  'emissive-hoodlight': 6,
+  'emissive-fridgelamp': 6,
+  'emissive-clock': 0.5,
+};
+export const DEFAULT_PANEL_GLOW = 2;
+
 /**
  * The sky the window glass shows: the bake's camera-only sky card
  * (`rooms/laundry_scene.py`, `SKY_CARD_RADIANCE` 4 W/m²/sr at 6500 K); the
@@ -467,6 +487,21 @@ export function applyGlobeGlow(
   material.needsUpdate = true;
 }
 
+/**
+ * Make a lit panel (`PANEL_PREFIX` slot) glow (P115): its albedo (the tint is
+ * the colour of the light, the map the diffuser's grain) as emissive at the
+ * slot's `PANEL_GLOW` radiance. The renderer's exposure is the map exposure, so
+ * the lamps clip to white as they do in the stills.
+ */
+export function applyPanelGlow(material: MeshStandardMaterial, slot: MaterialId): void {
+  material.emissive.copy(material.color);
+  material.emissiveMap = material.map;
+  material.emissiveIntensity = Object.hasOwn(PANEL_GLOW, slot)
+    ? PANEL_GLOW[slot]!
+    : DEFAULT_PANEL_GLOW;
+  material.needsUpdate = true;
+}
+
 // ---------------------------------------------------------------------------
 // Scene meshes
 // ---------------------------------------------------------------------------
@@ -515,6 +550,7 @@ export function applyArtScene(root: Object3D, options: ArtSceneOptions): ArtScen
     if (!prepared.has(material)) {
       applyStaticLighting(material, options.lighting, options.chunks);
       if (slot === BULB_SLOT) applyGlobeGlow(material, options.exposure);
+      else if (slot.startsWith(PANEL_PREFIX)) applyPanelGlow(material, slot);
       if (slot === WINDOW_SLOT && options.sky) applySkyPane(material, options.sky);
       prepared.add(material);
     }

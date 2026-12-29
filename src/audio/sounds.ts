@@ -71,6 +71,10 @@ export const SOUND_IDS = [
   'ambTvThroughWall',
   'ambClockTick',
   'ambTrainClatter',
+  // Kitchen ambience (P115)
+  'ambFridgeHum',
+  'ambRangeHoodFan',
+  'ambFaucetDrip',
 ] as const;
 
 export type EffectSoundId = (typeof SOUND_IDS)[number];
@@ -564,6 +568,112 @@ export const SOUNDS: Readonly<Record<EffectSoundId, SoundDef>> = {
     0.3,
     // Heard passing by: the loop follows the engine round the rug (P161).
     { refDistance: 10 },
+  ),
+  // Kitchen ambience (P115).
+  ambFridgeHum: loopDef(
+    {
+      // The fridge's compressor: a 60 Hz motor whose strongest line is the
+      // 120 Hz hum, with a few harmonics, a second 120 Hz line half a hertz
+      // off so the hum slowly beats, and the condenser fan's soft hiss.
+      period: 4,
+      layers: [
+        { wave: 'sine', freq: 120, gain: 0.32 },
+        { wave: 'sine', freq: 120.5, gain: 0.12 },
+        { wave: 'sine', freq: 60, gain: 0.14 },
+        { wave: 'sine', freq: 240, gain: 0.07 },
+        { wave: 'sine', freq: 360, gain: 0.03 },
+        { wave: 'noise', freq: 700, gain: 0.1, amRate: 0.25, amDepth: 0.25 },
+      ],
+    },
+    0.25,
+    { refDistance: 12 },
+  ),
+  ambRangeHoodFan: loopDef(
+    {
+      // The range hood's extractor on low, heard through its filters: a dull
+      // rush of air (one low-passed noise: the mesh filters and the duct take
+      // the hiss off), the blade-pass tone of a four-blade fan at 1350 rpm
+      // (90 Hz), the motor's shaft rate under it and a slight wobble as the air
+      // catches the baffles.
+      period: 4,
+      layers: [
+        { wave: 'noise', freq: 300, gain: 0.6, amRate: 0.5, amDepth: 0.12 },
+        { wave: 'triangle', freq: 90, gain: 0.06 },
+        { wave: 'sine', freq: 22.5, gain: 0.05 },
+      ],
+    },
+    0.2,
+    { refDistance: 14 },
+  ),
+  ambFaucetDrip: loopDef(
+    {
+      // The tap drips into the water standing in the sink: three drops a 4 s
+      // period at uneven spacing (0.4, 1.6 and 2.8 s in), each a 30 ms plink
+      // that rises in pitch as it rings, over the tick of the impact.
+      period: 4,
+      crossfade: 0.01,
+      layers: [
+        {
+          wave: 'sine',
+          freq: 1300,
+          gain: 0.7,
+          amRate: 0.25,
+          amDepth: 1,
+          amSharpness: 2500,
+          amPhase: -0.15,
+          chirp: 0.6,
+        },
+        {
+          wave: 'noise',
+          freq: 0,
+          gain: 0.2,
+          amRate: 0.25,
+          amDepth: 1,
+          amSharpness: 6000,
+          amPhase: -0.15,
+        },
+        {
+          wave: 'sine',
+          freq: 1050,
+          gain: 0.55,
+          amRate: 0.25,
+          amDepth: 1,
+          amSharpness: 2500,
+          amPhase: 0.15,
+          chirp: 0.7,
+        },
+        {
+          wave: 'noise',
+          freq: 0,
+          gain: 0.15,
+          amRate: 0.25,
+          amDepth: 1,
+          amSharpness: 6000,
+          amPhase: 0.15,
+        },
+        {
+          wave: 'sine',
+          freq: 1500,
+          gain: 0.6,
+          amRate: 0.25,
+          amDepth: 1,
+          amSharpness: 2500,
+          amPhase: 0.55,
+          chirp: 0.5,
+        },
+        {
+          wave: 'noise',
+          freq: 0,
+          gain: 0.18,
+          amRate: 0.25,
+          amDepth: 1,
+          amSharpness: 6000,
+          amPhase: 0.55,
+        },
+      ],
+    },
+    0.22,
+    { refDistance: 8 },
   ),
 };
 

@@ -10,7 +10,10 @@
  * the sink pipe tick behind left every 6–15 s. The Kid's Bedroom (P106): the
  * TV through the wall behind right by the door, the clock ahead left on the
  * headboard, the train all round (its source is the track loop's centre, where
- * the listener stands). `?ambience=kids-bedroom` picks the map. A reverb A/B
+ * the listener stands). The Kitchen (P115): the fridge's compressor ahead
+ * right, low; the range hood's fan ahead right, high over the stove; the tap
+ * dripping into the sink ahead left. `?ambience=kids-bedroom` (or `kitchen`)
+ * picks the map. A reverb A/B
  * button plays the same shot dry, then through the map's preset.
  */
 import type { VolumeSettings } from '../../app/settings';
@@ -20,6 +23,7 @@ import { Ambience, AMBIENCE_POSITIONS } from '../../audio/ambience';
 import { AudioSystem } from '../../audio/audioSystem';
 import { REVERB_PRESETS } from '../../audio/buses';
 import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
+import { KITCHEN } from '../../maps/kitchen';
 import { LAUNDRY_ROOM } from '../../maps/laundry-room';
 import { resumeOnGesture } from '../../audio/resume';
 import { announcerSoundId, SOUND_IDS, type SoundId } from '../../audio/sounds';
@@ -53,6 +57,14 @@ const AMBIENCE_MAPS = {
     note:
       'Listener on the rug facing the window: the TV through the wall behind right (by the ' +
       'door), the alarm clock ahead left on the headboard, the toy train round the rug.',
+  },
+  kitchen: {
+    map: KITCHEN,
+    title: 'Ambience (Kitchen)',
+    note:
+      'Listener in the middle of the floor facing the counters: the fridge hum ahead right ' +
+      '(low), the range hood fan ahead right over the stove (high), the tap dripping into ' +
+      'the sink ahead left. Hard tiles: the tiled-room reverb.',
   },
 } as const;
 type AmbienceMapKey = keyof typeof AMBIENCE_MAPS;

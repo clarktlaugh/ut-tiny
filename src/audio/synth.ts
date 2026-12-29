@@ -134,6 +134,13 @@ export interface LoopLayer {
   amSharpness?: number;
   /** LFO phase offset in cycles. Default 0. */
   amPhase?: number;
+  /**
+   * Pitch rise with the LFO pulse, for tonal layers: the frequency is
+   * `freq * (1 + chirp * pulse)`, where the pulse runs 0..1 with the LFO
+   * (P115: a water drop's plink rises as it rings). Default 0. With a full
+   * depth the layer is silent between pulses, so the seam stays clean.
+   */
+  chirp?: number;
 }
 
 export interface LoopRecipe {
@@ -180,25 +187,26 @@ export function renderLoop(
     const sharp = Math.max(0.1, layer.amSharpness ?? 1);
     const amPhase = layer.amPhase ?? 0;
     const freq = layer.wave === 'noise' ? layer.freq : periodicRate(layer.freq, period);
+    const chirp = layer.wave === 'noise' ? 0 : (layer.chirp ?? 0);
     const a = freq > 0 ? 1 - Math.exp((-2 * Math.PI * freq) / sampleRate) : 1;
     const comp = freq > 0 ? Math.min(4, Math.sqrt(sampleRate / (4 * freq))) : 1;
     let lp = 0;
+    let acc = 0;
     for (let i = 0; i < raw.length; i++) {
       const t = i / sampleRate;
+      const pulse = Math.pow(0.5 + 0.5 * Math.sin(2 * Math.PI * (amRate * t + amPhase)), sharp);
       let s: number;
       if (layer.wave === 'noise') {
         lp += a * (noise() - lp);
         s = lp * comp;
+      } else if (chirp !== 0) {
+        s = oscillator(layer.wave, acc - Math.floor(acc));
+        acc += (freq * (1 + chirp * pulse)) / sampleRate;
       } else {
         const ph = freq * t;
         s = oscillator(layer.wave, ph - Math.floor(ph));
       }
-      const lfo =
-        depth > 0
-          ? 1 -
-            depth +
-            depth * Math.pow(0.5 + 0.5 * Math.sin(2 * Math.PI * (amRate * t + amPhase)), sharp)
-          : 1;
+      const lfo = depth > 0 ? 1 - depth + depth * pulse : 1;
       raw[i]! += s * lfo * gain;
     }
   }

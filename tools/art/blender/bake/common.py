@@ -34,6 +34,14 @@ ROOT = Path(__file__).resolve().parents[4]
 EXPOSURE = {
     "laundry": 19.03,
     "bedroom": 32.0,
+    "kitchen": 38.0546,
+}
+
+#: Art directory -> where the environment cubemap is captured, in game meters, when a room
+#: author chose a point other than the room centre (docs/ART.md section 13). The kitchen's
+#: metals are seen from between the sink and the table (P113's decision).
+ENVIRONMENT_CENTER = {
+    "kitchen": (-10.0, 48.0, -20.0),
 }
 
 
@@ -48,6 +56,7 @@ def map_info(key_or_dir: str) -> dict:
         "scene": f".cache/{d}-scene.blend",
         "record": f".cache/{d}-scene.json",
         "exposure": EXPOSURE.get(d),
+        "environment_center": ENVIRONMENT_CENTER.get(d),
     }
 
 #: The quality knobs (docs/ART.md section 14). ``atlas`` is the lightmap edge in texels,
@@ -121,7 +130,23 @@ def open_scene(args, movers_glb: Path | None = None) -> bpy.types.Scene:
     if movers:
         print(f"took {movers['objects']} mover objects out of the bake ({movers['movers']} movers"
               f"{', exported to ' + movers['file'] if movers.get('file') else ''})")
+    hot = clear_pass_index()
+    if hot:
+        print(f"cleared pass_index on {hot} objects (camera-only glows stay out of the bake)")
     return scene
+
+
+def clear_pass_index() -> int:
+    """Zero every object's ``pass_index``. The kitchen's scene keys the scheduled burner
+    coils' camera-only glow on it (``rooms/kitchen_scene.py`` ``coil_glow_nodes``): those
+    coils are on half the time in the game, so the bake (whose environment capture is a
+    camera render) sees them as plain steel (P115)."""
+    n = 0
+    for obj in bpy.data.objects:
+        if getattr(obj, "pass_index", 0):
+            obj.pass_index = 0
+            n += 1
+    return n
 
 
 def drop_detail() -> int:
@@ -325,8 +350,9 @@ def realtime_record(mapdef: dict, realtime: list) -> dict:
 
 #: Material-id prefixes of the brushes that make a room's shell: the laundry's
 #: ``floor-concrete``, ``ceiling-drywall`` and ``wall-<side>``, the bedroom's
-#: ``carpet-floor`` pieces and its four ``wall-paint`` slabs (P106).
-SHELL_PREFIXES = ("floor-", "carpet-floor", "ceiling-", "wall-")
+#: ``carpet-floor`` pieces and its four ``wall-paint`` slabs (P106), the kitchen's
+#: 56 ``tile-floor`` tiles on their ``tile-grout`` bed (P115).
+SHELL_PREFIXES = ("floor-", "carpet-floor", "tile-floor", "tile-grout", "ceiling-", "wall-")
 
 
 def shell_slabs(mapdef: dict) -> list[dict]:

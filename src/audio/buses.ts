@@ -72,6 +72,10 @@ export const REVERB_PRESETS: Readonly<Record<string, ReverbPreset | null>> = {
   // The Kid's Bedroom (P106): a bigger room than the laundry, but carpet, a bed,
   // curtains of books and toys soak it up: a later, shorter, darker, drier tail.
   'medium-room': { decay: 0.55, preDelay: 0.014, damping: 2800, wet: 0.8 },
+  // The Kitchen (P115): a room the laundry's size, but floor tiles, a tiled
+  // backsplash, granite, steel and glass, with little soft to soak it up: the
+  // longest, brightest tail of the three, its first reflection a touch earlier.
+  'tiled-room': { decay: 1.1, preDelay: 0.007, damping: 6500, wet: 1.3 },
 };
 
 /** The preset for a key, or null for none / unknown. */
