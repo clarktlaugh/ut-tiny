@@ -346,6 +346,21 @@
       },
       "bytes": 175068
     },
+    "leather-028": {
+      "source": "ambientcg",
+      "sourceId": "Leather028",
+      "license": "CC0",
+      "url": "https://ambientcg.com/view?id=Leather028",
+      "tileMeters": 0.4,
+      "size": 1024,
+      "families": ["leather"],
+      "files": {
+        "albedo": "leather-028/albedo.ktx2",
+        "normal": "leather-028/normal.ktx2",
+        "orm": "leather-028/orm.ktx2"
+      },
+      "bytes": 561083
+    },
     "glass-clear": {
       "source": "procedural",
       "license": "CC0",
@@ -412,6 +427,7 @@
     "laminate": "wood-floor-064",
     "stone": "granite-002-a",
     "food": "pizza-002",
+    "leather": "leather-028",
     "glass": "glass-clear",
     "water": "water-ripple",
     "emissive": "emissive-panel"
@@ -517,6 +533,10 @@
       "normal": "detail/food-normal.ktx2",
       "rough": "detail/food-rough.ktx2"
     },
+    "leather": {
+      "normal": "detail/leather-normal.ktx2",
+      "rough": "detail/leather-rough.ktx2"
+    },
     "glass": {
       "normal": "detail/glass-normal.ktx2",
       "rough": "detail/glass-rough.ktx2"
@@ -530,5 +550,5 @@
       "rough": "detail/emissive-rough.ktx2"
     }
   },
-  "detailBytes": 2884280
+  "detailBytes": 3015691
 }

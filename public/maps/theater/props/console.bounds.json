@@ -1,0 +1,204 @@
+{
+  "prop": "console",
+  "map": "home-theater",
+  "scale": 40.0,
+  "placement": {
+    "x": 0.0,
+    "y": 0.0,
+    "z": -61.0
+  },
+  "bounds": {
+    "min": {
+      "x": -50.0,
+      "y": 0.0,
+      "z": -69.9
+    },
+    "max": {
+      "x": 50.0,
+      "y": 26.03,
+      "z": -51.82
+    }
+  },
+  "parts": {
+    "benchTop": {
+      "min": {
+        "x": -50.0,
+        "y": 16.8,
+        "z": -69.9
+      },
+      "max": {
+        "x": 50.0,
+        "y": 18.0,
+        "z": -52.0
+      }
+    },
+    "bench": {
+      "min": {
+        "x": -50.0,
+        "y": 0.0,
+        "z": -69.9
+      },
+      "max": {
+        "x": 50.0,
+        "y": 16.8,
+        "z": -52.0
+      }
+    },
+    "benchDoors": {
+      "min": {
+        "x": -48.8,
+        "y": 2.2,
+        "z": -52.3
+      },
+      "max": {
+        "x": 48.8,
+        "y": 16.0,
+        "z": -51.82
+      }
+    },
+    "drawers": {
+      "min": {
+        "x": -24.3,
+        "y": 2.2,
+        "z": -52.6
+      },
+      "max": {
+        "x": 24.3,
+        "y": 16.0,
+        "z": -51.99
+      }
+    },
+    "benchInside": {
+      "min": {
+        "x": -47.5079,
+        "y": 2.0,
+        "z": -66.6
+      },
+      "max": {
+        "x": 46.154,
+        "y": 12.18,
+        "z": -53.2978
+      }
+    },
+    "receiver": {
+      "min": {
+        "x": 26.0,
+        "y": 18.0,
+        "z": -69.9
+      },
+      "max": {
+        "x": 44.0,
+        "y": 26.03,
+        "z": -54.82
+      }
+    },
+    "receiverDisplay": {
+      "min": {
+        "x": 30.0,
+        "y": 21.0,
+        "z": -55.05
+      },
+      "max": {
+        "x": 40.0,
+        "y": 22.5,
+        "z": -54.7
+      }
+    },
+    "cableBox": {
+      "min": {
+        "x": -44.0,
+        "y": 18.0,
+        "z": -69.9
+      },
+      "max": {
+        "x": -26.0,
+        "y": 26.0,
+        "z": -56.94
+      }
+    },
+    "centreSpeaker": {
+      "min": {
+        "x": -12.0,
+        "y": 18.0,
+        "z": -64.0
+      },
+      "max": {
+        "x": 12.0,
+        "y": 25.0,
+        "z": -55.95
+      }
+    },
+    "candle": {
+      "min": {
+        "x": -47.8,
+        "y": 18.0,
+        "z": -60.8
+      },
+      "max": {
+        "x": -46.2,
+        "y": 18.8,
+        "z": -59.2
+      }
+    },
+    "flame": {
+      "min": {
+        "x": -47.27,
+        "y": 18.84,
+        "z": -60.27
+      },
+      "max": {
+        "x": -46.73,
+        "y": 20.49,
+        "z": -59.73
+      }
+    },
+    "discs": {
+      "min": {
+        "x": -25.4,
+        "y": 18.0,
+        "z": -57.8
+      },
+      "max": {
+        "x": -17.8,
+        "y": 18.098,
+        "z": -52.4
+      }
+    }
+  },
+  "materials": [
+    "emissive-cablebox",
+    "emissive-display",
+    "emissive-flame",
+    "emissive-led",
+    "fabric-speaker",
+    "fabric-wick",
+    "glass-candle",
+    "glass-door",
+    "metal-badge",
+    "metal-faceplate",
+    "metal-foot",
+    "metal-knob",
+    "metal-receiver",
+    "metal-tealight",
+    "metal-vent",
+    "plastic-button",
+    "plastic-cablebox",
+    "plastic-console",
+    "plastic-disc",
+    "plastic-disccase",
+    "plastic-irwindow",
+    "plastic-plug",
+    "plastic-powerstrip",
+    "plastic-streamer",
+    "plastic-vent",
+    "plastic-wax",
+    "rubber-cable",
+    "rubber-foot",
+    "wood-centre",
+    "wood-console",
+    "wood-drawergroove"
+  ],
+  "triangles": 10268,
+  "glbBytes": 233692,
+  "generator": "console.py"
+}

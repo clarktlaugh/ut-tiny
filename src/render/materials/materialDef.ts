@@ -505,6 +505,53 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'food-juice': { tint: 0xf2a21a, tintMode: 'recolor', tintGain: 1.5, roughness: [0.05, 0.25] },
   // Cereal box board: the cardboard scan under a warm yellow.
   'cardboard-cereal': { tint: 0xe6b84e },
+
+  // Home Theater (P118). Leather028 is a brown hide (linear mean 0.05, p5 0.036, p95 0.08,
+  // a tight range): `recolor` at gain 5 lands the couch albedo at 0.2 to 0.4 before the tint,
+  // so the pebbled grain survives instead of clipping to the flat colour. The cushions are
+  // the same hide a shade warmer and a little glossier from handling.
+  'leather-couch': { tint: 0x7a4a34, tintMode: 'recolor', tintGain: 5, roughness: [0.35, 0.6] },
+  'leather-cushion': { tint: 0x8c5a3e, tintMode: 'recolor', tintGain: 5, roughness: [0.3, 0.55] },
+  // Speaker grille cloth: black acoustic weave, no sheen, a faint detail so Fabric087's
+  // cells do not read as burlap from the couch; the throw and the floor seating are wool
+  // and canvas on the same weave (mean 0.45, so gain 3 like the shirts).
+  'fabric-grille': {
+    tint: 0x18181a,
+    tintMode: 'recolor',
+    tintGain: 1,
+    roughness: [0.95, 1],
+    sheen: 0,
+    detailStrength: 0.25,
+  },
+  'fabric-speaker': {
+    tint: 0x18181a,
+    tintMode: 'recolor',
+    tintGain: 1,
+    roughness: [0.95, 1],
+    sheen: 0,
+    detailStrength: 0.25,
+  },
+  'fabric-throw': { tint: 0x8c3b3b, tintMode: 'recolor', tintGain: 3, sheen: 0.4, ...BEDDING },
+  'fabric-beanbag': { tint: 0x3a4f78, tintMode: 'recolor', tintGain: 3, roughness: [0.7, 1.0] },
+  'fabric-floorcushion': { tint: 0x7a3a46, tintMode: 'recolor', tintGain: 3, ...BEDDING },
+  // Cabinets: a dark walnut console over Wood099, speaker and subwoofer boxes in
+  // black-stained MDF (rougher, lower grain). Pine's coarse pores belong to the bedroom ids only.
+  'wood-console': { tint: 0x6b4a32, roughness: [0.3, 0.65] },
+  'wood-speaker': { tint: 0x2a211c, roughness: [0.4, 0.75], detailStrength: 0.8 },
+  'wood-subwoofer': { tint: 0x241c18, roughness: [0.4, 0.75], detailStrength: 0.8 },
+  // The receiver's display: a lit panel, the tint is the colour of the light.
+  'emissive-display': { tint: 0xffb347 },
+  // Gear and snacks: black plastic, dark metal, brass sconce, popcorn and soda on
+  // Pizza002's pitted skin (mean 0.29, so `recolor` as the kitchen's food ids).
+  'plastic-remote': { tint: 0x1b1c1f, tintMode: 'recolor', tintGain: 2, roughness: [0.3, 0.6] },
+  'plastic-bezel': { tint: 0x141518, tintMode: 'recolor', tintGain: 2, roughness: [0.25, 0.5] },
+  'plastic-cable': { tint: 0x111214, tintMode: 'recolor', tintGain: 2, roughness: [0.4, 0.7] },
+  'plastic-cablebox': { tint: 0x1d1e22, tintMode: 'recolor', tintGain: 2 },
+  'plastic-chipbag': { tint: 0xd9442e, tintMode: 'recolor', tintGain: 2, roughness: [0.2, 0.5] },
+  'metal-receiver': { tint: 0x2a2c30, tintMode: 'recolor', tintGain: 14, roughness: [0.3, 0.6] },
+  'metal-sconce': { tint: 0xc9a14a, tintMode: 'recolor', tintGain: 14, roughness: [0.25, 0.55] },
+  'food-popcorn': { tint: 0xf1dc9a, tintMode: 'recolor', tintGain: 2.4, roughness: [0.55, 0.9] },
+  'food-soda': { tint: 0x5a2616, tintMode: 'recolor', tintGain: 1.5, roughness: [0.05, 0.25] },
 };
 
 /**
