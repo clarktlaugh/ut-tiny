@@ -15,6 +15,7 @@ import {
 import { MATERIAL_FAMILIES } from '../art/manifest';
 import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
 import { KITCHEN } from '../../maps/kitchen';
+import { HOME_THEATER } from '../../maps/home-theater';
 import { placeholderColor } from '../scene/materials';
 import { ArtMaterialLibrary, materialKey, parseMaterialKey } from './artMaterialLibrary';
 import { applyDecalTexture, createDecalMaterial, isDecalMaterial } from './decalMaterial';
@@ -109,7 +110,7 @@ describe('material definitions', () => {
   it('has a physics row for every family in the contract, and a shared set for all but decal', () => {
     // M6 families (P95) whose CC0 set has not landed yet: each map's textures packet
     // (P101, P109, P118, P126, P134, P142, P150) adds the set and removes the family here.
-    const awaitingSet = new Set(['leather', 'felt', 'mirror']);
+    const awaitingSet = new Set(['felt', 'mirror']);
     for (const family of MATERIAL_FAMILIES) {
       expect(FAMILY_PHYSICS[family], family).toBeDefined();
       if (family === 'decal') {
@@ -410,6 +411,46 @@ describe('Kitchen materials (P109)', () => {
       expect(def.tintGain, id).toBeGreaterThan(1);
       // Mean luminance 0.29 times the gain stays well under 1.
       expect(0.29 * def.tintGain, id).toBeLessThan(0.8);
+    }
+  });
+});
+
+describe('Home Theater materials (P118)', () => {
+  const ids = [...new Set(HOME_THEATER.brushes.map((b) => b.material).filter(Boolean))] as string[];
+
+  it('resolves every id the map names to a shared set and a detail pair', () => {
+    expect(ids.length).toBeGreaterThan(10);
+    for (const id of ids) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).not.toBeNull();
+      expect(INDEX.sets[def.set as string], id).toBeDefined();
+      expect(def.detailSet, id).not.toBeNull();
+      expect(def.tiling, id).toBeGreaterThan(0);
+    }
+  });
+
+  it('draws the couch from the leather scan, recolored under the clamp', () => {
+    for (const id of ['leather-couch', 'leather-cushion']) {
+      const def = resolveMaterialDef(id, { index: INDEX });
+      expect(def.set, id).toBe('leather-028');
+      expect(def.detailSet, id).toBe('detail/leather');
+      expect(def.tintMode, id).toBe('recolor');
+      // Leather028's linear mean is 0.05: the gain lands the albedo under 0.5.
+      expect(0.09 * def.tintGain, id).toBeLessThan(0.6);
+    }
+  });
+
+  it('has a row for every prop id in the theater families', () => {
+    for (const id of [
+      'fabric-grille',
+      'fabric-throw',
+      'wood-console',
+      'emissive-display',
+      'plastic-remote',
+      'metal-receiver',
+      'food-popcorn',
+    ]) {
+      expect(MATERIAL_OVERRIDES[id], id).toBeDefined();
     }
   });
 });
