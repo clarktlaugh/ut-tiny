@@ -119,6 +119,20 @@ const HIDES: Record<string, Record<string, string[]>> = {
     // P163, batch 4: the spoon on the toaster, the cookbook on the stub, the broom on the west run.
     leaners: ['wood-spoon', 'paper-cookbook', 'wood-broom'],
   },
+  theater: {
+    // P120, batch 2: the screen wall. The sub cones pulse from `JumpPadState.active` (the
+    // sidecar's `scheduled` table).
+    screen: ['plastic-bezel', 'emissive-screen', 'plastic-cable'],
+    speakers: ['wood-speaker', 'wood-subwoofer', 'fabric-grille'],
+    console: [
+      'wood-console',
+      'metal-receiver',
+      'emissive-display',
+      'plastic-cablebox',
+      'fabric-speaker',
+      'glass-candle',
+    ],
+  },
 };
 
 /** Brushes a shared material leaves in place (no prop replaces them yet), per map directory. */
