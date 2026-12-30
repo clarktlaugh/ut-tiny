@@ -1115,6 +1115,8 @@ export const HOME_THEATER: MapDef = {
     loops: ['film-soundtrack', 'subwoofer-beat', 'receiver-fan'],
     reverb: 'soft-room',
   },
+  // Realistic art bundle (M6, P123): render-only; collision and nav stay on the brushes.
+  art: { manifest: '/maps/theater/art.json' },
 };
 
 export default HOME_THEATER;

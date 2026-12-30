@@ -53,6 +53,15 @@ SPOTS = {
         ("in the pot", (30.0, 44.0, -52.0)),
         ("hood top", (34.0, 78.0, -65.0)),
     ],
+    # P123: the Home Theater's landmarks (HOME_THEATER_LANDMARKS), a pawn's chest height over each.
+    "theater": [
+        ("carpet centre", (0.0, 6.0, -36.0)),
+        ("popcorn bowl", (-16.0, 24.0, -16.0)),
+        ("trench", (12.0, 22.0, 22.0)),
+        ("back lane", (0.0, 40.0, 32.0)),
+        ("bench", (-22.0, 24.0, -54.0)),
+        ("tower top", (49.0, 62.0, -45.0)),
+    ],
 }
 SPHERE_PX = 160
 ALBEDO = 0.5
