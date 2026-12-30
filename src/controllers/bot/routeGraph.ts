@@ -88,11 +88,20 @@ interface LatticeLink {
   exit: number[] | null;
 }
 
-/** A link endpoint on the lattice with walking distances and parents over its region. */
+/**
+ * A link endpoint on the lattice with walking distances over its region, both
+ * ways: lattice edges can be one-way (the bounded walk from one point may
+ * reach the other but not back), so the walk out of a portal and the walk
+ * into it are separate trees (P172).
+ */
 interface Portal {
   point: number;
+  /** Cost from the portal to each point, and each point's predecessor on that walk. */
   dist: Float64Array;
   parent: Int32Array;
+  /** Cost from each point to the portal, and each point's next step toward it. */
+  toDist: Float64Array;
+  next: Int32Array;
 }
 
 /** A route over lattice points; `linkAt` maps a chain index to the link that reached it. */
@@ -329,19 +338,36 @@ export class RouteGraph implements RoutePlanner {
         exit: land.path.length ? land.path : null,
       });
     }
+    const incoming: Edge[][] = this.edges.map(() => []);
+    for (let i = 0; i < count; i++) {
+      for (const e of this.edges[i]!) incoming[e.to]!.push({ to: i, cost: e.cost, detour: null });
+    }
     for (let a = 0; a < count; a++) {
       for (const l of this.links[a]!) {
         for (const point of [a, l.to]) {
           if (this.portalOf.has(point)) continue;
           this.portalOf.set(point, this.portals.length);
-          this.portals.push(this.walkTable(point));
+          this.portals.push(this.portal(point, incoming));
         }
       }
     }
   }
 
-  /** Walking distances from a lattice point to every point of its region (plain Dijkstra). */
-  private walkTable(point: number): Portal {
+  /** A portal's walking tables out of and into `point`. */
+  private portal(point: number, incoming: readonly Edge[][]): Portal {
+    const out = this.walkTable(point, this.edges);
+    const back = this.walkTable(point, incoming);
+    return { point, dist: out.dist, parent: out.parent, toDist: back.dist, next: back.parent };
+  }
+
+  /**
+   * Plain Dijkstra from a lattice point over `adjacency` (the edges, or the
+   * edges reversed for walks into the point).
+   */
+  private walkTable(
+    point: number,
+    adjacency: readonly (readonly Edge[])[],
+  ): { dist: Float64Array; parent: Int32Array } {
     const count = this.nodeOf.length;
     const dist = new Float64Array(count).fill(Infinity);
     const parent = new Int32Array(count).fill(-1);
@@ -355,7 +381,7 @@ export class RouteGraph implements RoutePlanner {
       if (done[i]) continue;
       done[i] = 1;
       const di = dist[i]!;
-      for (const e of this.edges[i]!) {
+      for (const e of adjacency[i]!) {
         const nd = di + e.cost;
         if (nd < dist[e.to]!) {
           dist[e.to] = nd;
@@ -364,7 +390,7 @@ export class RouteGraph implements RoutePlanner {
         }
       }
     }
-    return { point, dist, parent };
+    return { dist, parent };
   }
 
   /** True when walking the node chain crosses a hazard. */
@@ -699,7 +725,7 @@ export class RouteGraph implements RoutePlanner {
         for (let q = 0; q < P; q++) {
           const portal = this.portals[q]!;
           for (const src of sources) {
-            const d = portal.dist[src.point]!;
+            const d = portal.toDist[src.point]!;
             if (d === Infinity) continue;
             const nd = du + src.cost + d;
             if (nd < dist[q]!) {
@@ -753,8 +779,10 @@ export class RouteGraph implements RoutePlanner {
     seq.reverse();
     const chain: number[] = [];
     const linkAt = new Map<number, number>();
+    // Every step must follow an edge in its own direction: into a portal along
+    // its `next` tree, out of one along its `parent` tree read backwards.
     const first = seq[0]!;
-    chain.push(...this.walkFrom(this.portals[first]!, entry[first]!));
+    chain.push(...this.walkInto(this.portals[first]!, entry[first]!));
     for (let k = 1; k < seq.length; k++) {
       const u = seq[k - 1]!;
       const q = seq[k]!;
@@ -763,25 +791,23 @@ export class RouteGraph implements RoutePlanner {
         chain.push(this.portals[q]!.point);
         linkAt.set(chain.length - 1, link);
       } else {
-        // Walk u → q inside the region: q's table gives the path from u's point to q.
-        chain.push(...this.walkFrom(this.portals[q]!, this.portals[u]!.point).slice(1));
+        // Walk u → q inside the region, along u's walk out (whose cost was used).
+        chain.push(...this.walkOut(this.portals[u]!, this.portals[q]!.point).slice(1));
       }
     }
     const last = seq[seq.length - 1]!;
-    const tail = this.walkFrom(this.portals[last]!, exit[last]!);
-    tail.reverse();
-    chain.push(...tail.slice(1));
+    chain.push(...this.walkOut(this.portals[last]!, exit[last]!).slice(1));
     return { chain, linkAt, cost: dist[GOAL]! };
   }
 
-  /** Lattice points from `from` up to the portal's point, following its parent tree. */
-  private walkFrom(portal: Portal, from: number): number[] {
-    const out: number[] = [];
-    for (let i = from; i >= 0; i = portal.parent[i]!) {
-      out.push(i);
-      if (i === portal.point) break;
-    }
-    return out;
+  /** Lattice points from `from` to the portal's point, along its walk in. */
+  private walkInto(portal: Portal, from: number): number[] {
+    return follow(portal.next, from, portal.point);
+  }
+
+  /** Lattice points from the portal's point to `to`, along its walk out. */
+  private walkOut(portal: Portal, to: number): number[] {
+    return follow(portal.parent, to, portal.point).reverse();
   }
 
   /** Same shape as `NavMesh.findPath`: walking runs string-pulled, link landings marked. */
@@ -844,6 +870,16 @@ export class RouteGraph implements RoutePlanner {
     if (!firstHit(pa, pb, this.hazards, -1, true)) return false;
     return !this.crossesHazard(run.slice(a, b + 1));
   }
+}
+
+/** Points from `from` along `step` until `end` (inclusive). */
+function follow(step: Int32Array, from: number, end: number): number[] {
+  const out: number[] = [];
+  for (let i = from; i >= 0; i = step[i]!) {
+    out.push(i);
+    if (i === end) break;
+  }
+  return out;
 }
 
 function dedupe(run: readonly number[]): number[] {
