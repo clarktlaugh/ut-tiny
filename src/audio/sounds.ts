@@ -75,6 +75,10 @@ export const SOUND_IDS = [
   'ambFridgeHum',
   'ambRangeHoodFan',
   'ambFaucetDrip',
+  // Home Theater ambience (P123)
+  'ambFilmSoundtrack',
+  'ambSubwooferBeat',
+  'ambReceiverFan',
 ] as const;
 
 export type EffectSoundId = (typeof SOUND_IDS)[number];
@@ -674,6 +678,110 @@ export const SOUNDS: Readonly<Record<EffectSoundId, SoundDef>> = {
     },
     0.22,
     { refDistance: 8 },
+  ),
+  // Home Theater ambience (P123).
+  ambFilmSoundtrack: loopDef(
+    {
+      // The film playing through the speakers at a low level, heard from across
+      // a carpeted room: a minor chord of strings that swells and falls (A, E,
+      // A, C), their bowing as a soft band of noise, and dialogue as a murmur
+      // (two syllable rates beating so the phrases never repeat in the 8 s
+      // period, a slower swell for sentences). Everything sits under 1.5 kHz:
+      // the couch and curtains take the top off.
+      period: 8,
+      layers: [
+        { wave: 'sine', freq: 110, gain: 0.2, amRate: 0.125, amDepth: 0.6 },
+        { wave: 'sine', freq: 164.8, gain: 0.12, amRate: 0.125, amDepth: 0.6, amPhase: 0.1 },
+        { wave: 'sine', freq: 220, gain: 0.1, amRate: 0.25, amDepth: 0.5, amPhase: 0.3 },
+        { wave: 'triangle', freq: 261.6, gain: 0.05, amRate: 0.125, amDepth: 0.7, amPhase: 0.5 },
+        { wave: 'noise', freq: 500, gain: 0.25, amRate: 0.125, amDepth: 0.6 },
+        { wave: 'noise', freq: 900, gain: 0.4, amRate: 4.5, amDepth: 0.85, amSharpness: 2 },
+        {
+          wave: 'triangle',
+          freq: 180,
+          gain: 0.1,
+          amRate: 3.25,
+          amDepth: 0.85,
+          amSharpness: 2,
+          amPhase: 0.3,
+        },
+        { wave: 'noise', freq: 700, gain: 0.3, amRate: 0.375, amDepth: 0.8, amPhase: 0.6 },
+      ],
+    },
+    0.24,
+    { refDistance: 30 },
+  ),
+  ambSubwooferBeat: loopDef(
+    {
+      // The film's score drives the subs: a kick on each pad's beat. The pads
+      // fire 0.6 s of every 1.5 s, the right one half a cycle after the left
+      // (`SUB_SCHEDULE`, P117), so the loop is one 1.5 s cycle with a thump at
+      // the start of each window (0 and 0.75 s): an LFO of two cycles a period
+      // whose peaks land 50 ms in. Each kick is a 90 Hz punch, a 45 Hz thump,
+      // the port's chuff and a 35 Hz body that rings 0.15 s in.
+      period: 1.5,
+      crossfade: 0.01,
+      layers: [
+        {
+          wave: 'sine',
+          freq: 45,
+          gain: 0.8,
+          amRate: 4 / 3,
+          amDepth: 1,
+          amSharpness: 30,
+          amPhase: 0.25 - (4 / 3) * 0.05,
+        },
+        {
+          wave: 'sine',
+          freq: 90,
+          gain: 0.3,
+          amRate: 4 / 3,
+          amDepth: 1,
+          amSharpness: 60,
+          amPhase: 0.25 - (4 / 3) * 0.05,
+        },
+        {
+          wave: 'noise',
+          freq: 200,
+          gain: 0.2,
+          amRate: 4 / 3,
+          amDepth: 1,
+          amSharpness: 60,
+          amPhase: 0.25 - (4 / 3) * 0.05,
+        },
+        {
+          wave: 'sine',
+          freq: 35,
+          gain: 0.5,
+          amRate: 4 / 3,
+          amDepth: 1,
+          amSharpness: 10,
+          amPhase: 0.25 - (4 / 3) * 0.15,
+        },
+      ],
+    },
+    0.3,
+    // Bass carries: heard across the room, from the bench to the couch.
+    { refDistance: 40 },
+  ),
+  ambReceiverFan: loopDef(
+    {
+      // The AV receiver's cooling fan behind its vents: a small 40 mm fan's
+      // airflow (a soft band of noise up to 2 kHz), its blade pass (7 blades at
+      // 3000 rpm, 350 Hz, with a harmonic) and the power transformer's 100 Hz
+      // mains hum. Steady.
+      period: 4,
+      layers: [
+        { wave: 'noise', freq: 1800, gain: 0.35, amRate: 0.25, amDepth: 0.1 },
+        { wave: 'sine', freq: 350, gain: 0.06 },
+        { wave: 'sine', freq: 700, gain: 0.02 },
+        { wave: 'sine', freq: 100, gain: 0.12 },
+        { wave: 'sine', freq: 200, gain: 0.04 },
+      ],
+    },
+    0.12,
+    // A quiet box: heard up close, on the bench.
+    { refDistance: 6 },
   ),
 };
 

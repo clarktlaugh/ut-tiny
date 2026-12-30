@@ -76,6 +76,10 @@ export const REVERB_PRESETS: Readonly<Record<string, ReverbPreset | null>> = {
   // backsplash, granite, steel and glass, with little soft to soak it up: the
   // longest, brightest tail of the three, its first reflection a touch earlier.
   'tiled-room': { decay: 1.1, preDelay: 0.007, damping: 6500, wet: 1.3 },
+  // The Home Theater (P123): wall-to-wall carpet, a deep couch, a bean bag,
+  // cushions, blankets and heavy curtains, a room built to kill reflections:
+  // the shortest, darkest, driest tail of the four, its first reflection late.
+  'soft-room': { decay: 0.4, preDelay: 0.016, damping: 2200, wet: 0.6 },
 };
 
 /** The preset for a key, or null for none / unknown. */
