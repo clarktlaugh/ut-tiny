@@ -1,0 +1,251 @@
+{
+  "version": 1,
+  "map": "home-theater",
+  "generator": "tools/art/decals/build.ts",
+  "font": "'DejaVu Sans', 'Inter', 'FreeSans', sans-serif",
+  "note": "Sizes are real meters; placement `at` is game meters (MapDef frame). Material slots are `decal-<name>`, alpha-blended with a polygon offset.",
+  "decals": [
+    {
+      "name": "wear-leather-arm",
+      "material": "decal-wear-leather-arm",
+      "file": "wear-leather-arm.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.18,
+        "h": 0.5
+      },
+      "pixels": {
+        "w": 512,
+        "h": 1024
+      },
+      "roughness": 0.75,
+      "bytes": 104485,
+      "placements": [
+        {
+          "target": "couch:armLeft",
+          "face": "+y",
+          "at": {
+            "x": -40,
+            "y": 24,
+            "z": 9.5
+          }
+        },
+        {
+          "target": "couch:armRight",
+          "face": "+y",
+          "at": {
+            "x": 40,
+            "y": 24,
+            "z": 9
+          },
+          "scale": 0.9
+        }
+      ]
+    },
+    {
+      "name": "wear-leather-edge",
+      "material": "decal-wear-leather-edge",
+      "file": "wear-leather-edge.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.5,
+        "h": 0.13
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 256
+      },
+      "roughness": 0.7,
+      "bytes": 45310,
+      "placements": [
+        {
+          "target": "couch:seatLeft",
+          "face": "-z",
+          "at": {
+            "x": -24.5,
+            "y": 19.2,
+            "z": 2.9
+          }
+        },
+        {
+          "target": "couch:seatRight",
+          "face": "-z",
+          "at": {
+            "x": 24.5,
+            "y": 19.2,
+            "z": 2.9
+          },
+          "scale": 0.92
+        }
+      ]
+    },
+    {
+      "name": "wear-ring-stains",
+      "material": "decal-wear-ring-stains",
+      "file": "wear-ring-stains.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.3,
+        "h": 0.2
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.4,
+      "bytes": 65910,
+      "placements": [
+        {
+          "target": "coffee_table:tableTop",
+          "face": "+y",
+          "at": {
+            "x": 5,
+            "y": 16,
+            "z": -20
+          }
+        },
+        {
+          "target": "coffee_table:tableTop",
+          "face": "+y",
+          "at": {
+            "x": -25,
+            "y": 16,
+            "z": -7.5
+          },
+          "rotate": 200,
+          "scale": 0.7
+        }
+      ]
+    },
+    {
+      "name": "wear-bezel-smudges",
+      "material": "decal-wear-bezel-smudges",
+      "file": "wear-bezel-smudges.ktx2",
+      "kind": "wear",
+      "size": {
+        "w": 0.3,
+        "h": 0.05
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 256
+      },
+      "roughness": 0.3,
+      "bytes": 49641,
+      "placements": [
+        {
+          "target": "screen:panel",
+          "face": "+z",
+          "at": {
+            "x": 32.5,
+            "y": 29.1,
+            "z": -65.45
+          }
+        },
+        {
+          "target": "screen:panel",
+          "face": "+z",
+          "at": {
+            "x": 38,
+            "y": 38,
+            "z": -65.45
+          },
+          "rotate": 90
+        },
+        {
+          "target": "screen:panel",
+          "face": "+z",
+          "at": {
+            "x": -32,
+            "y": 29,
+            "z": -65.45
+          },
+          "rotate": 180,
+          "scale": 0.8
+        }
+      ]
+    },
+    {
+      "name": "label-receiver-face",
+      "material": "decal-label-receiver-face",
+      "file": "label-receiver-face.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.45,
+        "h": 0.19
+      },
+      "pixels": {
+        "w": 2048,
+        "h": 1024
+      },
+      "roughness": 0.35,
+      "bytes": 53326,
+      "placements": [
+        {
+          "target": "console:receiver",
+          "face": "+z",
+          "at": {
+            "x": 35,
+            "y": 22.2,
+            "z": -55
+          }
+        }
+      ]
+    },
+    {
+      "name": "label-receiver-display",
+      "material": "decal-label-receiver-display",
+      "file": "label-receiver-display.ktx2",
+      "kind": "label",
+      "size": {
+        "w": 0.25,
+        "h": 0.0375
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 256
+      },
+      "roughness": 0.1,
+      "bytes": 45949,
+      "placements": [
+        {
+          "target": "console:receiverDisplay",
+          "face": "+z",
+          "at": {
+            "x": 35,
+            "y": 21.75,
+            "z": -54.7
+          }
+        }
+      ]
+    },
+    {
+      "name": "print-remote",
+      "material": "decal-print-remote",
+      "file": "print-remote.ktx2",
+      "kind": "print",
+      "size": {
+        "w": 0.055,
+        "h": 0.245
+      },
+      "pixels": {
+        "w": 1024,
+        "h": 1024
+      },
+      "roughness": 0.5,
+      "bytes": 72733,
+      "placements": [
+        {
+          "target": "couch:remote",
+          "face": "+y",
+          "at": {
+            "x": 12.25,
+            "y": 16.9,
+            "z": 13
+          }
+        }
+      ]
+    }
+  ],
+  "totalBytes": 437354
+}
