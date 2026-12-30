@@ -14,6 +14,7 @@
  * directory (`/maps/<dir>/art.json`).
  */
 import type { MapDef } from '../sim/types';
+import { BATHROOM } from './bathroom';
 import { HOME_THEATER } from './home-theater';
 import { KIDS_BEDROOM } from './kids-bedroom';
 import { KITCHEN } from './kitchen';
@@ -35,6 +36,7 @@ export const MAP_LIST: readonly MapListEntry[] = Object.freeze([
   { key: 'kids-bedroom', name: "Kid's Bedroom", dir: 'bedroom' },
   { key: 'kitchen', name: 'Kitchen', dir: 'kitchen' },
   { key: 'home-theater', name: 'Home Theater', dir: 'theater' },
+  { key: 'bathroom', name: 'Bathroom', dir: 'bathroom' },
 ]);
 
 /** Map key → `MapDef`. */
@@ -43,6 +45,7 @@ export const MAPS: Readonly<Record<string, MapDef>> = Object.freeze({
   'kids-bedroom': KIDS_BEDROOM,
   kitchen: KITCHEN,
   'home-theater': HOME_THEATER,
+  bathroom: BATHROOM,
 });
 
 /** The first map in build order: the fallback for unknown keys. */
