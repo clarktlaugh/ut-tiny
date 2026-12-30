@@ -230,6 +230,21 @@ describe('kitchen route graph (P93 budget)', () => {
     expect(missing).toEqual([]);
   }, 120_000);
 
+  // P172: from the hood top to the floor by the door the portal route used to
+  // step along a one-way lattice edge backwards and throw on `e.detour`
+  // (P115 saw 68 of these in one 120 s `?bots=3&skill=3` run).
+  it('plans the P172 portal route without a missing hop', () => {
+    const nav = new NavMesh(bakeNavMesh(KITCHEN));
+    const graph = new RouteGraph(nav, { hazards: mapHazards(KITCHEN) });
+    const from = v(60, 72, -56);
+    const to = v(-66, 36, -60);
+    for (const allowedLinks of [undefined, skillProfile(3).allowedLinks]) {
+      const path = graph.findPath(from, to, { allowedLinks });
+      expect(path).not.toBeNull();
+      expect(path!.waypoints.length).toBeGreaterThan(1);
+    }
+  }, 60_000);
+
   it('has translocator routes the disc can make: hood → fridge top, counter → door top', async () => {
     const links = KITCHEN.navLinks.filter((l) => l.kind === 'translocate');
     expect(links).toHaveLength(2);

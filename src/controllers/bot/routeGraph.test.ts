@@ -4,10 +4,13 @@
  * fast enough to plan inside a tick.
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { HOME_THEATER } from '../../maps/home-theater';
+import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
+import { KITCHEN } from '../../maps/kitchen';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../../maps/laundry-room';
 import { NavArea, NavMesh, bakeNavMesh, type NavPath } from '../../nav';
 import { span, testRoom, v } from '../../nav/testMaps';
-import type { Vec3 } from '../../sim/types';
+import type { MapDef, Vec3 } from '../../sim/types';
 import { HAZARD_PENALTY, firstHit, mapHazards, padHazards } from './hazards';
 import { HEURISTIC_WEIGHT, RouteGraph, routeGraphFor } from './routeGraph';
 
@@ -264,6 +267,43 @@ describe('route graph with scheduled hazards (P98)', () => {
       expect(firstHit(prev, cur, hazards, -1, true), `leg ${i}`).toBeNull();
     }
   });
+});
+
+describe('one-way lattice edges (P172)', () => {
+  // A bounded walk from one lattice point can reach another without the walk
+  // back reaching it (the Kitchen has ~200 such edges, the home theater ~180).
+  // Portal routes used to read the walk out of a portal as the walk into it,
+  // so a chain step could have no edge and `findPath` threw on `e.detour`.
+  // Spawns, pickups and a seeded scatter of mesh nodes, every pair, every map.
+  for (const map of [KITCHEN, LAUNDRY_ROOM, KIDS_BEDROOM, HOME_THEATER] as MapDef[]) {
+    // Async, yielding after each row: one long synchronous loop starves the
+    // worker's RPC under the full parallel suite.
+    it(`plans between every pair of spots on ${map.name} without throwing`, async () => {
+      const mesh = new NavMesh(bakeNavMesh(map));
+      const g = new RouteGraph(mesh, { hazards: mapHazards(map) });
+      const spots: Vec3[] = [
+        ...map.spawns.map((s) => s.position),
+        ...map.pickups.map((p) => v(p.position.x, p.position.y - 1, p.position.z)),
+      ];
+      let seed = 172;
+      for (let k = 0; k < 16; k++) {
+        seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+        spots.push(mesh.position(seed % mesh.nodeCount));
+      }
+      const thrown: string[] = [];
+      for (const a of spots) {
+        for (const b of spots) {
+          try {
+            g.findPath(a, b);
+          } catch (e) {
+            thrown.push(`${JSON.stringify(a)} → ${JSON.stringify(b)}: ${String(e)}`);
+          }
+        }
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      expect(thrown.slice(0, 5)).toEqual([]);
+    }, 120_000);
+  }
 });
 
 function crossesPad(p: NavPath): boolean {
