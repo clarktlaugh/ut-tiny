@@ -112,6 +112,24 @@ export const DEMOS: readonly DemoEntry[] = [
     ],
   },
   {
+    slug: 'bathroom-layout',
+    title: 'Bathroom layout',
+    map: 'bathroom',
+    milestone: 'M6',
+    status: 'signoff',
+    packet: 'P125',
+    updated: '2026-12-30',
+    whatToCheck:
+      'The grey-box Bathroom: the room read at 4.5 cm tall, every route from the Go-to sheet, the three squeeze-bottle and duck pads, the paper runway and the double jump to the Redeemer, the tub’s minute cycle, the hazards, and bots roaming the layout.',
+    checklist: [
+      'Scale: the room reads as a bathroom seen by someone 4.5 cm tall: the sunken tub with its tray, towel and rubber duck, the toilet with its lid up and the paper unrolled down the wall, the vanity with the basin and running tap, the towel rack and the hamper, bright tile and chrome.',
+      'Routes from the Go-to sheet (G) by touch: the towel into and out of the tub, the duck’s squeak up to the window sill and the caddy stair down, the paper runway to the roll and the double jump onto the tank for the Redeemer, the runway jump onto the seat ring, the lotion and shampoo pumps up to the counter and the rack, the drawers, stool and stacks down, the robe up to the hamper.',
+      'Timing: the tub’s water is up for 36 s of every minute and from 30 s to 40 s the drain is open: the deep end pulls you in and the hole kills ("drained"); the bowl kills ("flushed"); the overflow shoves you off the counter onto the drawer; the wet tile slides; a plain drop from the sill is lethal.',
+      'Bots (B): one to three bots roam, take pickups on every level, ride the pumps and the duck, run the paper and fight; markers by kind show the pads, volumes and links.',
+      'Frame rate on the phone with the Perf overlay; Tuning (T) changes the movement numbers and Copy feedback includes them.',
+    ],
+  },
+  {
     slug: 'bedroom-layout',
     title: "Kid's Bedroom layout",
     map: 'kids-bedroom',
