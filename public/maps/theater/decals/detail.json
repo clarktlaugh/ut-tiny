@@ -1,0 +1,192 @@
+{
+  "map": "home-theater",
+  "generator": "tools/art/blender/detail (rooms/theater_scene.py)",
+  "decals": {
+    "file": "decals.glb",
+    "bytes": 48576,
+    "triangles": 3318,
+    "placed": [
+      {
+        "name": "wear-leather-arm",
+        "material": "decal-wear-leather-arm",
+        "target": "couch:armLeft",
+        "object": "decal:wear-leather-arm:0",
+        "triangles": 528,
+        "center": {
+          "x": -40.0,
+          "y": 24.019,
+          "z": 9.5
+        },
+        "missedRays": 12
+      },
+      {
+        "name": "wear-leather-arm",
+        "material": "decal-wear-leather-arm",
+        "target": "couch:armRight",
+        "object": "decal:wear-leather-arm:1",
+        "triangles": 480,
+        "center": {
+          "x": 40.0,
+          "y": 24.019,
+          "z": 9.0
+        },
+        "missedRays": 11
+      },
+      {
+        "name": "wear-leather-edge",
+        "material": "decal-wear-leather-edge",
+        "target": "couch:seatLeft",
+        "object": "decal:wear-leather-edge:0",
+        "triangles": 384,
+        "center": {
+          "x": -24.5,
+          "y": 19.2,
+          "z": 3.071
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-leather-edge",
+        "material": "decal-wear-leather-edge",
+        "target": "couch:seatRight",
+        "object": "decal:wear-leather-edge:1",
+        "triangles": 336,
+        "center": {
+          "x": 24.5,
+          "y": 19.2,
+          "z": 2.975
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-ring-stains",
+        "material": "decal-wear-ring-stains",
+        "target": "coffee_table:tableTop",
+        "object": "decal:wear-ring-stains:0",
+        "triangles": 432,
+        "center": {
+          "x": 5.0,
+          "y": 16.019,
+          "z": -20.0
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-ring-stains",
+        "material": "decal-wear-ring-stains",
+        "target": "coffee_table:tableTop",
+        "object": "decal:wear-ring-stains:1",
+        "triangles": 208,
+        "center": {
+          "x": -25.0,
+          "y": 16.019,
+          "z": -7.5
+        },
+        "missedRays": 3
+      },
+      {
+        "name": "wear-bezel-smudges",
+        "material": "decal-wear-bezel-smudges",
+        "target": "screen:panel",
+        "object": "decal:wear-bezel-smudges:0",
+        "triangles": 108,
+        "center": {
+          "x": 32.5,
+          "y": 29.1,
+          "z": -65.472
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-bezel-smudges",
+        "material": "decal-wear-bezel-smudges",
+        "target": "screen:panel",
+        "object": "decal:wear-bezel-smudges:1",
+        "triangles": 108,
+        "center": {
+          "x": 38.0,
+          "y": 38.0,
+          "z": -65.52
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "wear-bezel-smudges",
+        "material": "decal-wear-bezel-smudges",
+        "target": "screen:panel",
+        "object": "decal:wear-bezel-smudges:2",
+        "triangles": 56,
+        "center": {
+          "x": -32.0,
+          "y": 29.0,
+          "z": -65.457
+        },
+        "missedRays": 0
+      },
+      {
+        "name": "label-receiver-face",
+        "material": "decal-label-receiver-face",
+        "target": "console:receiver",
+        "object": "decal:label-receiver-face:0",
+        "triangles": 528,
+        "center": {
+          "x": 35.0,
+          "y": 22.2,
+          "z": -55.009
+        },
+        "missedRays": 43
+      },
+      {
+        "name": "label-receiver-display",
+        "material": "decal-label-receiver-display",
+        "target": "console:receiverDisplay",
+        "object": "decal:label-receiver-display:0",
+        "triangles": 60,
+        "center": {
+          "x": 35.0,
+          "y": 21.75,
+          "z": -54.707
+        },
+        "missedRays": 5
+      },
+      {
+        "name": "print-remote",
+        "material": "decal-print-remote",
+        "target": "couch:remote",
+        "object": "decal:print-remote:0",
+        "triangles": 90,
+        "center": {
+          "x": 12.25,
+          "y": 16.813,
+          "z": 13.0
+        },
+        "missedRays": 0
+      }
+    ]
+  },
+  "scatter": {
+    "file": "scatter.glb",
+    "bytes": 31972,
+    "seed": 122,
+    "budget": 400,
+    "instances": 232,
+    "triangles": 15140,
+    "kinds": {
+      "popcorn": {
+        "count": 105,
+        "material": "food-popcorn",
+        "triangles": 120
+      },
+      "kernel": {
+        "count": 27,
+        "material": "food-crumb",
+        "triangles": 20
+      },
+      "crumb": {
+        "count": 100,
+        "material": "food-crumb",
+        "triangles": 20
+      }
+    }
+  }
+}
