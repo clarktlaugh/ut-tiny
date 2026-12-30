@@ -55,3 +55,22 @@ npx vitest run tests/art/kitchen-detail.test.ts
 
 An entry may carry `minHitShare` (default 0.5), the share of its projection rays that must land
 on the target: the scorch rings ask for 0.3, because the cooktop is cut out under each drip pan.
+
+## The Home Theater (P122)
+
+`theater.ts`: rubbed, scuffed leather on the two armrests' tops and the outer seat cushions'
+fronts, ring stains on the coffee table (a water blush and a sticky soda ring), finger smudges on
+the screen's gloss-black border (the chin by the standby LED and the right edge, kept off the
+glass), the AV receiver's faceplate legends (2048 px over its 450 mm) and the indicator legends
+printed on its display window, and the remote's printed top (legend rings round its three
+button pads, which are geometry on top).
+
+```
+npm run art:decals -- theater                              # public/maps/theater/decals/*.ktx2 + index.json
+npm run art:scene -- theater --no-stills                   # places them and detail/theater_scatter.py
+npx vitest run tests/art/theater-detail.test.ts
+```
+
+The scatter (`detail/theater_scatter.py`) keeps floor items 2.5 game m clear of markers, not 4:
+the trenches carry three vials, the rocket launcher, the remote's pads and a vial along 24 m, and
+the trenches are where spilled popcorn goes.

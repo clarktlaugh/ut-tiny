@@ -26,7 +26,14 @@ this script builds the whole room in one Blender scene, in real meters:
   at the map exposure instead of clipping to a card;
 - cameras for the six ``MapDef.cameras``, three documented extra views (``EXTRA_LOOKS``: the
   right trench at pawn height, the left sconce, the dark side by the door) and ``--look
-  EYE:TARGET`` for one more. There is no detail hook yet; P122 adds it.
+  EYE:TARGET`` for one more;
+- the signature detail (P122, ``detail/``): the decals of ``public/maps/theater/decals/index.json``
+  (``tools/art/decals/theater.ts``: rubbed leather on the armrests and the seat fronts, ring
+  stains on the table, finger smudges on the screen's border, the receiver's faceplate and
+  display legends, the remote's printed top) projected onto the assembled parts, and the seeded,
+  instanced scatter of ``detail/theater_scatter.py`` (popcorn, unpopped kernels, crumbs),
+  exported as ``decals.glb``, ``scatter.glb`` and ``detail.json`` next to the index
+  (``--no-detail`` skips it, ``--no-detail-export`` keeps it in the scene only).
 
 Then it saves ``.cache/theater-scene.blend`` for the bake (P123), renders each camera to a linear
 EXR, meters the exposure by the ``auto_stops`` rule on the room cameras (the stops that put the
@@ -57,6 +64,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import bpy  # noqa: E402
 
 from lib import brushes, export, lighting, materials, mesh, prop, render, units  # noqa: E402
+
+import detail  # noqa: E402
+from detail import theater_scatter  # noqa: E402
 
 ROOT = export.ROOT
 MAP_DIR = Path("public/maps/theater")
@@ -174,6 +184,9 @@ def _args() -> argparse.Namespace:
     p.add_argument("--look", default=None, metavar="EYE:TARGET",
                    help="an extra camera `look` from game EYE to TARGET; write --look=-40,6,40:-70,12,30 (a leading minus)")
     p.add_argument("--look-name", default="look", help="name of the --look still (default look)")
+    p.add_argument("--no-detail", action="store_true", help="skip the decals and scatter (P122)")
+    p.add_argument("--no-detail-export", action="store_true",
+                   help="place the detail in the scene but do not rewrite decals.glb / scatter.glb")
     return p.parse_args(argv)
 
 
@@ -421,6 +434,18 @@ def lights(mapdef, props_dir: Path) -> tuple[list[dict], float]:
 # ---------------------------------------------------------------------------
 
 
+def add_detail(args, mapdef) -> dict | None:
+    """P122's decals and scatter into the scene, and (unless told not to) their GLBs."""
+    if args.no_detail:
+        return None
+    made = detail.add(mapdef, map_dir="theater", layout=theater_scatter)
+    if not args.no_detail_export:
+        detail.export(made, map_dir="theater", map_name=mapdef.get("name", "home-theater"),
+                      generator="rooms/theater_scene.py")
+    return {"decals": len(made["decals"]), "seconds": made["seconds"],
+            "scatter": {k: len(v["objects"]) for k, v in made["scatter"].items()}}
+
+
 def readme(stills_dir: Path, record: dict) -> None:
     """A Prettier-shaped index of the stills for the reviewer and the renderer packet."""
     lines = [
@@ -484,6 +509,7 @@ def main() -> None:
     assembly = assemble(args, mapdef)
     light_list, screen_kelvin = lights(mapdef, ROOT / args.props)
     dressed = dress_for_cycles(screen_kelvin)
+    detail_record = add_detail(args, mapdef)
     cams = {c["name"]: render.camera_from_pose(c["pose"], name=f"cam:{c['name']}") for c in mapdef["cameras"]}
     for name, spec in EXTRA_LOOKS.items():
         cams[name] = render.camera_from_pose(look_pose(spec), name=f"cam:{name}")
@@ -499,7 +525,8 @@ def main() -> None:
           f"{assembly['uncovered']} uncovered brushes; saved {blend}")
 
     record = {"generated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "assembly": assembly,
-              "assembleSeconds": round(assembled, 1), "lights": light_list, "dressed": dressed, "stills": {}}
+              "assembleSeconds": round(assembled, 1), "lights": light_list, "dressed": dressed,
+              "detail": detail_record, "stills": {}}
     if args.no_stills:
         (ROOT / RECORD).write_text(json.dumps(record, indent=2) + "\n")
         return
