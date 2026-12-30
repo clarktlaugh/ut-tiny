@@ -291,8 +291,10 @@ describe('chair and backpack against their brushes', () => {
     near(part(side, 'backpack').max.y, pack.max.y, 'backpack top');
     sameBox(part(side, 'backpack'), pack, 'backpack', ['z']);
     expect(part(side, 'backpack').max.x).toBeLessThanOrEqual(pack.max.x + TOLERANCE);
-    // Straps and the grab loop hang off the -x end, no more than 0.5 m out.
-    expect(part(side, 'backpack').min.x).toBeGreaterThanOrEqual(pack.min.x - 0.5);
+    // The handle and the shoulder straps lie out of the -x end onto the open floor (P168),
+    // no more than 8.5 m (21 cm real) out and never under the floor.
+    expect(part(side, 'backpack').min.x).toBeGreaterThanOrEqual(pack.min.x - 8.5);
+    expect(part(side, 'backpack').min.y).toBeGreaterThanOrEqual(-TOLERANCE);
     for (const p of await vertices('chair', ['backpack']))
       expect(p.y, 'nothing on top of the pack').toBeLessThanOrEqual(pack.max.y + TOLERANCE);
   });

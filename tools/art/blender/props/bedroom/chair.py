@@ -6,8 +6,11 @@ five-star base on twin casters inside the base brush (its hub and leg tops at 2 
 a nav drop starts), a gas lift in the column brush, the seat cushion on its shell, the
 backrest facing the desk with its top the 4 m wide back rail, and loop armrests whose
 pads are the armrest brushes. The backpack lies on its back beside the chair, its front
-panel the flat 9 m top; the zip and the front pocket stay flush with it, the straps and
-the grab loop hang off the end nobody walks on.
+panel the flat 9 m top; the front pocket and its zip stay flush with it. P168 made it read
+as cloth: the main zip is a dark tape and coil round the side wall under the top, the top
+handle a webbing loop standing out of the end nobody walks on, and the two padded shoulder
+straps flop out of that end onto the floor as loops in the bag's fabric, with webbing tails
+and adjuster buckles (render-only: collision stays on the 9 m brush).
 
 Walkable tops sit on their brushes within 0.2 m game, bevels on their edges at 4 mm real
 or under (docs/ART.md section 11). Modelled in game numbers through ``_place.Frame``; the
@@ -155,22 +158,131 @@ def backpack(F, col):
     materials.assign(pocket, "fabric-pocket")
     zip_pts = [(c.x + q.x, c.y + q.y, c.z + F.len(0.04)) for q in outline[::2]]
     zip_pts.append(zip_pts[0])
-    zipper = mesh.tube("zip", zip_pts, F.len(0.07), col, sides=4, resolution=1, smooth=False)
+    zipper = _box_uv(mesh.tube("zip", zip_pts, F.len(0.07), col, sides=4, resolution=1, smooth=False))
     pull = F.box("pull", (px1 - 0.2, p["top"], (pz0 + pz1) / 2 - 0.25), (px1 + 1.3, p["top"] + 0.12, (pz0 + pz1) / 2 + 0.25), col)
-    zipper = mesh.join([zipper, pull], "zip")
+    zipper = mesh.join([zipper, pull, main_zip(F, col, cx, cz, hx, hz)], "zip")
     materials.assign(zipper, "metal-zipper")
-    # Straps and the grab loop off the bag's top end (game -X), down to the floor.
-    straps = []
-    for zc in (-1.6, 3.6):
-        pts = [(p["x0"] + 1.0, 8.6, zc), (p["x0"] - 0.05, 7.5, zc), (p["x0"] - 0.15, 3.5, zc + 0.6), (p["x0"] + 0.2, 0.3, zc + 1.4),
-               (p["x0"] + 3.0, 0.15, zc + 1.8)]
-        s = F.tube("strap", pts, 0.25, col, sides=4)
-        straps.append(s)
-    loop = F.tube("loop", [(p["x0"] + 0.4, 8.0, 0.2), (p["x0"] - 0.15, 8.3, 0.6), (p["x0"] - 0.15, 8.3, 1.4), (p["x0"] + 0.4, 8.0, 1.8)],
-                  0.15, col, sides=6)
-    straps = mesh.join([*straps, loop], "straps")
+    tape = zip_tape(F, col, cx, cz, hx, hz)
+    straps = mesh.join([*shoulder_straps(F, col), grab_handle(F, col), tape], "straps")
     materials.assign(straps, "fabric-strap")
-    return mesh.join([body, pocket, zipper, straps], "backpack")
+    mesh.shade_smooth(straps, 40)
+    pads = mesh.join(strap_pads(F, col), "strapPads")
+    materials.assign(pads, "fabric-backpack")
+    mesh.shade_smooth(pads, 40)
+    return mesh.join([body, pocket, zipper, straps, pads], "backpack")
+
+
+def _box_uv(obj):
+    """Drop a curve's own UV0 so the joined part is box-projected as a whole (P168).
+
+    ``mesh.join`` merges bmeshes: one part with a UV layer gives the joined mesh that layer
+    and every other face zero UVs, which ``uv.ensure`` keeps. The backpack's body, pocket and
+    straps then drew one texel of their set: the flat tint P107 saw.
+    """
+    for layer in list(obj.data.uv_layers):
+        obj.data.uv_layers.remove(layer)
+    return obj
+
+
+#: The main compartment's zip runs round the side wall this far under the top panel (game m).
+ZIP_Y = 7.7
+#: Strap webbing (game m): 1 m wide is 2.5 cm real; the padded part of a shoulder strap is 2 m.
+WEB = {"w": 1.0, "t": 0.12}
+PAD = {"w": 2.0, "t": 0.45}
+
+
+def _flat(w, t):
+    """A flat strap's cross-section (``sweep`` profile): ``w`` across, ``t`` thick, eased corners."""
+    hw, ht, e = w / 2, t / 2, min(w, t) * 0.35
+    return [(-hw, -ht + e), (-hw + e, -ht), (hw - e, -ht), (hw, -ht + e), (hw, ht - e), (hw - e, ht), (-hw + e, ht),
+            (-hw, ht - e)]
+
+
+def _scaled(F, profile):
+    return [(F.len(s), F.len(t)) for s, t in profile]
+
+
+def _wall(F, cx, cz, hx, hz, y, out):
+    """The bag's side wall outline at height ``y``, pushed ``out`` game meters (Blender points)."""
+    outline = mesh.rounded_rect(F.len(hx + out), F.len(hz + out), F.len(2.2 + out), segments=6)
+    base = F.p(cx, y, cz)
+    return [Vector((base.x + q.x, base.y + q.y, base.z)) for q in outline]
+
+
+def zip_tape(F, col, cx, cz, hx, hz):
+    """The main zip's tape: a dark band round the side wall, the seam between top and body."""
+    path = _wall(F, cx, cz, hx, hz, ZIP_Y, 0.02)
+    return mesh.sweep("zipTape", path, _scaled(F, [(0.0, -0.32), (0.06, -0.32), (0.06, 0.32), (0.0, 0.32)]), col,
+                      closed=True)
+
+
+def main_zip(F, col, cx, cz, hx, hz):
+    """The coil along the tape and two pulls parked at the handle end."""
+    path = _wall(F, cx, cz, hx, hz, ZIP_Y, 0.08)
+    coil = mesh.sweep("mainZip", path, _scaled(F, [(0.0, -0.09), (0.07, -0.09), (0.07, 0.09), (0.0, 0.09)]), col,
+                      closed=True)
+    pulls = []
+    for zc in (cz - 2.8, cz + 2.8):
+        slider = F.box("slider", (PACK["x0"] - 0.22, ZIP_Y - 0.2, zc - 0.3), (PACK["x0"] + 0.05, ZIP_Y + 0.2, zc + 0.3), col)
+        tab = F.box("tab", (PACK["x0"] - 0.18, ZIP_Y - 1.4, zc - 0.18), (PACK["x0"] - 0.08, ZIP_Y - 0.2, zc + 0.18), col)
+        pulls += [slider, tab]
+    return mesh.join([coil, *pulls], "mainZip")
+
+
+def _floor_loop(x_in, x_out, zc, half, y):
+    """A strap's centre line: out from under the bag at ``zc - half``, round, and back at ``zc + half``."""
+    pts = [(x_in, y + 0.6, zc - half), (PACK["x0"] + 0.6, y + 0.2, zc - half), (PACK["x0"] - 0.6, y, zc - half * 0.95)]
+    n = 7
+    for i in range(n + 1):
+        a = -math.pi / 2 - math.pi * i / n
+        pts.append((x_out + half + half * math.cos(a) * 1.15, y, zc + half * math.sin(a)))
+    pts += [(PACK["x0"] - 0.6, y, zc + half * 0.95), (PACK["x0"] + 0.6, y + 0.2, zc + half), (x_in, y + 0.6, zc + half)]
+    return pts
+
+
+def shoulder_straps(F, col):
+    """Webbing tails and adjuster buckles: the thin ends of the two shoulder straps on the floor.
+
+    One tail lies in the gap between the padded loops, the other runs on past its loop's end.
+    """
+    x0 = PACK["x0"]
+    zb, xb = STRAPS[1]
+    tails = (
+        ((x0 - 1.0, 0.0), (x0 - 2.5, 0.9), (x0 - 4.5, 1.0), (x0 - 5.6, 0.7), (x0 - 3.0, 0.95)),
+        ((xb + 0.8, zb), (xb - 0.8, zb + 0.1), (xb - 2.6, zb + 0.6), (xb - 3.6, zb + 0.4), (xb - 1.9, zb + 0.15)),
+    )
+    parts = []
+    for *path, (bx, bz) in tails:
+        pts = [F.p(x, WEB["t"] / 2 + 0.01, z) for x, z in path]
+        parts.append(mesh.sweep("tail", pts, _scaled(F, _flat(WEB["w"], WEB["t"])), col))
+        parts.append(F.box("buckle", (bx - 0.45, 0.0, bz - 0.65), (bx + 0.45, 0.32, bz + 0.65), col, radius=0.0008,
+                           segments=1))
+    return parts
+
+
+#: Padded shoulder straps: (centre z, how far out the loop's end reaches in x), game m.
+STRAPS = ((-2.0, 23.0), (4.0, 24.2))
+
+
+def strap_pads(F, col):
+    """The padded shoulder straps: two loops flopped out of the handle end onto the floor."""
+    parts = []
+    for zc, x_out in STRAPS:
+        pts = _floor_loop(PACK["x0"] + 3.0, x_out, zc, 1.3, PAD["t"] / 2 + 0.01)
+        parts.append(mesh.sweep("pad", [F.p(*q) for q in pts], _scaled(F, _flat(PAD["w"], PAD["t"])), col))
+    return parts
+
+
+def grab_handle(F, col):
+    """The top handle: a webbing loop standing out of the handle end, stitched under the zip."""
+    zc = (PACK["z0"] + PACK["z1"]) / 2
+    pts = [(PACK["x0"] + 0.3, 6.9, zc - 1.6), (PACK["x0"] - 0.5, 7.0, zc - 1.5), (PACK["x0"] - 1.3, 7.15, zc - 0.9),
+           (PACK["x0"] - 1.55, 7.2, zc), (PACK["x0"] - 1.3, 7.15, zc + 0.9), (PACK["x0"] - 0.5, 7.0, zc + 1.5),
+           (PACK["x0"] + 0.3, 6.9, zc + 1.6)]
+    # Width up (game y), thickness across the loop: a ribbon standing on its edge.
+    prof = [(t, s) for s, t in _flat(0.9, 0.2)]
+    return mesh.sweep("handle", [F.p(*q) for q in pts], _scaled(F, prof), col, up=(0.0, 0.0, 1.0))
+
 
 
 def build(col, group, origin):

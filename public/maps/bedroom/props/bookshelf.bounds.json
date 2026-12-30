@@ -166,17 +166,17 @@
     }
   },
   "materials": [
+    "chrome-trophy",
     "laminate-back",
     "laminate-edge",
     "laminate-shelf",
     "metal-plate",
-    "metal-trophy",
     "paper-book",
     "paper-pages",
     "plastic-block",
-    "wood-trophybase"
+    "plastic-trophybase"
   ],
   "triangles": 4608,
-  "glbBytes": 113896,
+  "glbBytes": 120808,
   "generator": "bookshelf.py"
 }

@@ -93,6 +93,14 @@
         "tiling": 6.67
       }
     },
+    "chrome-trophy": {
+      "set": "metal-055-a",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/chrome",
+        "tiling": 6.67
+      }
+    },
     "emissive-nightlight": {
       "set": "emissive-panel",
       "tiling": 20,
@@ -210,7 +218,7 @@
       "tiling": 12,
       "detail": {
         "set": "detail/fabric",
-        "tiling": 4
+        "tiling": 0.6
       }
     },
     "foam-block": {
@@ -406,14 +414,6 @@
       }
     },
     "metal-spring": {
-      "set": "metal-027",
-      "tiling": 20,
-      "detail": {
-        "set": "detail/metal",
-        "tiling": 4
-      }
-    },
-    "metal-trophy": {
       "set": "metal-027",
       "tiling": 20,
       "detail": {
@@ -653,6 +653,14 @@
         "tiling": 6.67
       }
     },
+    "plastic-trophybase": {
+      "set": "plastic-010",
+      "tiling": 12,
+      "detail": {
+        "set": "detail/plastic",
+        "tiling": 6.67
+      }
+    },
     "plastic-window": {
       "set": "plastic-010",
       "tiling": 12,
@@ -813,14 +821,6 @@
         "tiling": 3.33
       }
     },
-    "wood-trophybase": {
-      "set": "wood-099",
-      "tiling": 24,
-      "detail": {
-        "set": "detail/pine",
-        "tiling": 3.33
-      }
-    },
     "wood-wheel": {
       "set": "wood-099",
       "tiling": 24,
@@ -832,8 +832,8 @@
   },
   "hideBrushes": true,
   "budget": {
-    "bytes": 7728344,
-    "triangles": 123456,
+    "bytes": 7761956,
+    "triangles": 124016,
     "drawCalls": 147
   },
   "notes": {

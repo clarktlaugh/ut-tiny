@@ -467,7 +467,38 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'fabric-pillow': { tint: 0xf1ece0, tintMode: 'recolor', tintGain: 3, sheen: 0.4, ...BEDDING },
   'fabric-mattress': { tint: 0xe6e2d6, tintMode: 'recolor', tintGain: 3, ...BEDDING },
   'fabric-seat': { tint: 0x4a5e8c, tintMode: 'recolor', tintGain: 3 },
-  'fabric-backpack': { tint: 0xc23b2e, tintMode: 'recolor', tintGain: 3, roughness: [0.6, 0.9] },
+  // The backpack is a red polyester weave, not a plastic ottoman (P168): gain 3 clipped every
+  // Fabric087 texel (mean 0.45) to the flat tint and sheen 0.6 wrapped its rounded edges like
+  // a clearcoat. Gain 1.6 keeps the weave and the check's shading (mean 0.72 before the tint, under the
+  // clip), roughness 0.9 and a soft sheen 0.3 at roughness 0.8 leave only a cloth rim. The
+  // front pocket is a darker red panel in the same weave (navy went grey-brown under the
+  // 2700 K drum, the tan flap again) and the webbing (straps, handle, zip tape and the
+  // train's strap) a charcoal nylon.
+  'fabric-backpack': {
+    tint: 0xc8402f,
+    tintMode: 'recolor',
+    tintGain: 1.6,
+    roughness: [0.85, 0.95],
+    sheen: 0.3,
+    sheenRoughness: 0.8,
+  },
+  'fabric-pocket': {
+    tint: 0x8a2a22,
+    tintMode: 'recolor',
+    tintGain: 1.6,
+    roughness: [0.85, 0.95],
+    sheen: 0.3,
+    sheenRoughness: 0.8,
+  },
+  'fabric-strap': {
+    tint: 0x34363b,
+    tintMode: 'recolor',
+    tintGain: 1.4,
+    roughness: [0.75, 0.9],
+    sheen: 0.25,
+    sheenRoughness: 0.7,
+    detailTiling: 0.6,
+  },
   // The black non-woven dust cover under the bed (P164): near-black, fully rough, no sheen and
   // a faint detail, so Fabric087's check and weave vanish at 5 m (it read as brown burlap).
   'fabric-dustcover': {
@@ -520,7 +551,20 @@ export const MATERIAL_OVERRIDES: Readonly<Record<MaterialId, Partial<MaterialPhy
   'wood-wheel': PINE,
   'wood-chassis': PINE,
   'wood-pencil': PINE,
-  'wood-trophybase': PINE,
+  // The trophy (P168): under `metal` its cup was the dark Metal027 scan at metalness 1 with
+  // no recolor, black at every distance. The cup and handles are `chrome-trophy` on the chrome
+  // set (Metal055A, the gas lift's) under a cool silver, roughness 0.15 to 0.3 so the window
+  // and the room show in it; the plinth is black moulded plastic and the plate brass on the
+  // Metal027 scan at the sconce's gain.
+  'chrome-trophy': { tint: 0xe4e6ea, roughness: [0.15, 0.3], metalness: [0.95, 1] },
+  'plastic-trophybase': { tint: 0x17181b, tintMode: 'recolor', tintGain: 2, roughness: [0.3, 0.5] },
+  'metal-plate': {
+    tint: 0xc9a14a,
+    tintMode: 'recolor',
+    tintGain: 14,
+    roughness: [0.2, 0.4],
+    metalness: [0.95, 1],
+  },
 
   // Kitchen (P109). Granite002A is a grey speckle (mean linear luminance 0.47, p5 0.13,
   // p95 0.79) and takes a plain multiply tint: a warm counter, a paler windowsill.

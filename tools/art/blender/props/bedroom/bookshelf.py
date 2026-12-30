@@ -11,7 +11,10 @@ one 10 m (25 cm) tall to within 0.15 m and 6 m deep, so their tops are the walka
 tops at 34 m; the 3 m gap at x 44..47 is the missing-book window. Level 3 carries the flat
 picture book, level 1 the big plastic toy block (studs 3.5 mm proud), and a picture book
 lies on the floor in front. The trophy is a cup on a stem and a plinth
-inside the ``metal-trophy`` cylinder, its rim at the brush top.
+inside the ``metal-trophy`` cylinder, its rim at the brush top. Its slots are not the
+brush's: the cup and handles are ``chrome-trophy`` (polished silver that mirrors the room,
+P168; under ``metal`` the dark Metal027 scan at metalness 1 read black), the plinth black
+plastic and the plate brass.
 """
 
 import math
@@ -152,7 +155,7 @@ def trophy(F, col, b):
     h = y1 - y0
     plinth = F.box("trophy_plinth", (cx - r * 0.7, y0, cz - r * 0.7), (cx + r * 0.7, y0 + h * 0.18, cz + r * 0.7), col,
                    radius=0.002, segments=2)
-    materials.assign(plinth, "wood-trophybase")
+    materials.assign(plinth, "plastic-trophybase")
     plate = F.box("trophy_plate", (cx - r * 0.45, y0 + h * 0.04, cz + r * 0.7 - 0.02),
                   (cx + r * 0.45, y0 + h * 0.14, cz + r * 0.7 + 0.04), col)
     materials.assign(plate, "metal-plate")
@@ -167,14 +170,18 @@ def trophy(F, col, b):
         loops.append([F.p(cx + rr * math.cos(2 * math.pi * i / seg), y0 + ph * h, cz + rr * math.sin(2 * math.pi * i / seg))
                       for i in range(seg)])
     cup = mesh.loft("trophy_cup", loops, col)
-    materials.assign(cup, "metal-trophy")
+    materials.assign(cup, "chrome-trophy")
     mesh.shade_smooth(cup, 40)
     handles = []
     for side in (-1, 1):
         pts = [F.p(cx + side * r * 0.55, y0 + h * 0.86, cz), F.p(cx + side * r * 0.93, y0 + h * 0.84, cz),
                F.p(cx + side * r * 0.95, y0 + h * 0.70, cz), F.p(cx + side * r * 0.50, y0 + h * 0.64, cz)]
         t = mesh.tube(f"trophy_h{side}", [tuple(p) for p in pts], F.len(0.12), col, sides=8)
-        materials.assign(t, "metal-trophy")
+        # The curve's own UV0 would leave the cup, plinth and plate at zero UVs after the
+        # join (one texel of their sets); without it the trophy is box-projected whole (P168).
+        for layer in list(t.data.uv_layers):
+            t.data.uv_layers.remove(layer)
+        materials.assign(t, "chrome-trophy")
         handles.append(t)
     obj = mesh.join([cup, *handles, plinth, plate], "trophy")
     mesh.shade_smooth(obj, 40)
