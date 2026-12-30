@@ -35,6 +35,8 @@ EXPOSURE = {
     "laundry": 19.03,
     "bedroom": 32.0,
     "kitchen": 38.0546,
+    # P121: the middle-grey metering (+6.00 stops) opened down 1.5 stops for the dim room.
+    "theater": 22.6274,
 }
 
 #: Art directory -> where the environment cubemap is captured, in game meters, when a room

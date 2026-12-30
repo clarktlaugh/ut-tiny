@@ -12,8 +12,10 @@
  * headboard, the train all round (its source is the track loop's centre, where
  * the listener stands). The Kitchen (P115): the fridge's compressor ahead
  * right, low; the range hood's fan ahead right, high over the stove; the tap
- * dripping into the sink ahead left. `?ambience=kids-bedroom` (or `kitchen`)
- * picks the map. A reverb A/B
+ * dripping into the sink ahead left. The Home Theater (P123): the film through
+ * the centre speaker ahead, the subwoofers' kick ahead on the jump pads' beat,
+ * the receiver's fan ahead right. `?ambience=kids-bedroom` (or `kitchen`,
+ * `home-theater`) picks the map. A reverb A/B
  * button plays the same shot dry, then through the map's preset.
  */
 import type { VolumeSettings } from '../../app/settings';
@@ -22,6 +24,7 @@ import { NO_ENTITY } from '../../sim/types';
 import { Ambience, AMBIENCE_POSITIONS } from '../../audio/ambience';
 import { AudioSystem } from '../../audio/audioSystem';
 import { REVERB_PRESETS } from '../../audio/buses';
+import { HOME_THEATER } from '../../maps/home-theater';
 import { KIDS_BEDROOM } from '../../maps/kids-bedroom';
 import { KITCHEN } from '../../maps/kitchen';
 import { LAUNDRY_ROOM } from '../../maps/laundry-room';
@@ -65,6 +68,14 @@ const AMBIENCE_MAPS = {
       'Listener in the middle of the floor facing the counters: the fridge hum ahead right ' +
       '(low), the range hood fan ahead right over the stove (high), the tap dripping into ' +
       'the sink ahead left. Hard tiles: the tiled-room reverb.',
+  },
+  'home-theater': {
+    map: HOME_THEATER,
+    title: 'Ambience (Home Theater)',
+    note:
+      'Listener at the front of the couch facing the screen: the film through the centre ' +
+      "speaker ahead, the subwoofers kicking on the jump pads' beat (every 0.75 s), the " +
+      "receiver's fan ahead right. Carpet and couch: the soft-room reverb.",
   },
 } as const;
 type AmbienceMapKey = keyof typeof AMBIENCE_MAPS;

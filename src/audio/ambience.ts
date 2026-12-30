@@ -18,6 +18,7 @@
  * ambience.update();
  * ```
  */
+import { HOME_THEATER_LANDMARKS } from '../maps/home-theater';
 import { KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
 import { KITCHEN_LANDMARKS } from '../maps/kitchen';
 import { LAUNDRY_LANDMARKS } from '../maps/laundry-room';
@@ -72,11 +73,16 @@ export const AMBIENCE_SOUNDS: Readonly<Record<string, AmbienceSoundDef>> = {
   'fridge-hum': { sound: 'ambFridgeHum', mode: 'loop' },
   'range-hood-fan': { sound: 'ambRangeHoodFan', mode: 'loop' },
   'faucet-drip': { sound: 'ambFaucetDrip', mode: 'loop' },
+  // Home Theater (P123).
+  'film-soundtrack': { sound: 'ambFilmSoundtrack', mode: 'loop' },
+  'subwoofer-beat': { sound: 'ambSubwooferBeat', mode: 'loop' },
+  'receiver-fan': { sound: 'ambReceiverFan', mode: 'loop' },
 };
 
 const L = LAUNDRY_LANDMARKS;
 const B = KIDS_BEDROOM_LANDMARKS;
 const K = KITCHEN_LANDMARKS;
+const H = HOME_THEATER_LANDMARKS;
 const at = (p: Vec3 | undefined, y: number): Vec3 | undefined =>
   p ? { x: p.x, y, z: p.z } : undefined;
 
@@ -112,6 +118,21 @@ export const AMBIENCE_POSITIONS: Readonly<Record<string, Readonly<Record<string,
     // The faucet drips into the water standing in the basin: its surface is
     // 6 m over the sink's floor.
     'faucet-drip': at(K.basin, (K.basin?.y ?? 28) + 6),
+  }),
+  'home-theater': definedOnly({
+    // The film plays through the centre speaker on the bench under the
+    // screen (x −12..12, z −64..−56, top 25): its grille, a few meters up.
+    'film-soundtrack': H.bench && { x: H.bench.x, y: H.bench.y + 4, z: -60 },
+    // Bass does not localize, and the two subs trade beats from the corners:
+    // one source between them, halfway up the cubes (18 m tall), over their pads.
+    'subwoofer-beat': H.subLeft &&
+      H.subRight && {
+        x: (H.subLeft.x + H.subRight.x) / 2,
+        y: H.subLeft.y / 2,
+        z: (H.subLeft.z + H.subRight.z) / 2,
+      },
+    // The receiver's fan sits under its vents, inside the case.
+    'receiver-fan': at(H.vents, (H.vents?.y ?? 26) - 4),
   }),
 };
 

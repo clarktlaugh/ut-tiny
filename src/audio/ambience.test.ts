@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createWorld } from '../sim/world';
 import { worldOptions } from '../sim/world/testing';
 import { TICK_RATE } from '../sim/types';
+import { HOME_THEATER, HOME_THEATER_LANDMARKS } from '../maps/home-theater';
 import { KIDS_BEDROOM, KIDS_BEDROOM_LANDMARKS } from '../maps/kids-bedroom';
 import { KITCHEN, KITCHEN_LANDMARKS } from '../maps/kitchen';
 import { LAUNDRY_LANDMARKS, LAUNDRY_ROOM } from '../maps/laundry-room';
@@ -388,6 +389,152 @@ describe('Kitchen (P115)', () => {
   });
 });
 
+describe('Home Theater (P123)', () => {
+  const P = AMBIENCE_POSITIONS['home-theater']!;
+  const H = HOME_THEATER_LANDMARKS;
+  const rate = 8000;
+  /** RMS over [from, to) seconds. */
+  const rms = (s: Float32Array, from: number, to: number) => {
+    let e = 0;
+    const a = Math.round(from * rate);
+    const b = Math.round(to * rate);
+    for (let i = a; i < b; i++) e += s[i]! * s[i]!;
+    return Math.sqrt(e / (b - a));
+  };
+  /** Energy share above `cutoff` (a one-pole high-passed copy against the whole). */
+  const highShare = (s: Float32Array, cutoff: number) => {
+    const a = Math.exp((-2 * Math.PI * cutoff) / rate);
+    let lp = 0;
+    let hi = 0;
+    let all = 0;
+    for (const x of s) {
+      lp = a * lp + (1 - a) * x;
+      hi += (x - lp) ** 2;
+      all += x * x;
+    }
+    return hi / all;
+  };
+
+  it('plays the film, the subs and the receiver fan as loops, each placed', () => {
+    const layers = ambienceLayers(HOME_THEATER.ambience, HOME_THEATER.name);
+    expect(layers.map((l) => l.key)).toEqual(['film-soundtrack', 'subwoofer-beat', 'receiver-fan']);
+    expect(layers.map((l) => l.def.sound)).toEqual([
+      'ambFilmSoundtrack',
+      'ambSubwooferBeat',
+      'ambReceiverFan',
+    ]);
+    expect(layers.every((l) => l.def.mode === 'loop')).toBe(true);
+    for (const l of layers) {
+      expect(l.position, l.key).toEqual(P[l.key]);
+      expect(l.def.mover, l.key).toBeUndefined();
+    }
+  });
+
+  it('puts the film at the centre speaker, the beat between the subs, the fan in the receiver', () => {
+    const film = P['film-soundtrack']!;
+    // The centre speaker: x −12..12, z −64..−56, on the bench (18) up to 25.
+    expect(Math.abs(film.x)).toBeLessThan(12);
+    expect(film.z).toBeGreaterThan(-64);
+    expect(film.z).toBeLessThan(-56);
+    expect(film.y).toBeGreaterThan(H.bench!.y);
+    expect(film.y).toBeLessThan(25);
+    const beat = P['subwoofer-beat']!;
+    // Midway between the two pads, halfway up the 18 m cubes, at their depth.
+    expect(beat.x).toBeCloseTo((H.subLeft!.x + H.subRight!.x) / 2);
+    expect(beat.z).toBeCloseTo(H.subLeft!.z);
+    expect(beat.y).toBeCloseTo(9);
+    const fan = P['receiver-fan']!;
+    // The receiver: x 26..44, z −70..−55, top 26; the fan under its vents.
+    expect(fan.x).toBeGreaterThan(26);
+    expect(fan.x).toBeLessThan(44);
+    expect(fan.z).toBeGreaterThan(-70);
+    expect(fan.z).toBeLessThan(-55);
+    expect(fan.y).toBeGreaterThan(18);
+    expect(fan.y).toBeLessThan(26);
+    for (const p of Object.values(P)) {
+      expect(p.y).toBeGreaterThan(0);
+      expect(p.y).toBeLessThan(100);
+      expect(Math.abs(p.x)).toBeLessThanOrEqual(90);
+      expect(Math.abs(p.z)).toBeLessThanOrEqual(70);
+    }
+  });
+
+  it('starts three positioned loops on the music bus under the soft-room reverb', () => {
+    const audio = new FakeAudio();
+    audio.running = true;
+    const amb = new Ambience(audio, HOME_THEATER);
+    amb.start();
+    expect(audio.reverbs).toEqual(['soft-room']);
+    expect(audio.loops.map((l) => l.cue.sound)).toEqual([
+      'ambFilmSoundtrack',
+      'ambSubwooferBeat',
+      'ambReceiverFan',
+    ]);
+    for (const l of audio.loops) {
+      expect(l.cue.bus).toBe('music');
+      expect(l.cue.position).toBeDefined();
+    }
+    expect(audio.shots).toHaveLength(0);
+    amb.stop();
+    expect(audio.live).toBe(0);
+  });
+
+  it('soft-room is a real preset: shorter, darker, drier and later than medium-room', () => {
+    const soft = reverbPreset('soft-room')!;
+    const m = reverbPreset('medium-room')!;
+    expect(soft).not.toBeNull();
+    expect(soft.decay).toBeLessThan(m.decay);
+    expect(soft.damping).toBeLessThan(m.damping);
+    expect(soft.wet).toBeLessThan(m.wet);
+    expect(soft.preDelay).toBeGreaterThanOrEqual(m.preDelay);
+  });
+
+  it("the subs kick on the pads' schedule: inside each 0.6 s window, silent between", () => {
+    const s = renderSound(SOUNDS.ambSubwooferBeat, rate, 11);
+    expect(s.length).toBe(1.5 * rate);
+    // The pads' cycle (P117): 1.5 s, active 0.6 s, the right pad half a cycle on.
+    const sub = HOME_THEATER.jumpPads.filter((p) => p.schedule);
+    expect(sub.map((p) => p.schedule!.period)).toEqual([1.5, 1.5]);
+    expect(sub.map((p) => p.schedule!.active)).toEqual([0.6, 0.6]);
+    expect(sub.map((p) => p.schedule!.phase ?? 0)).toEqual([0, 0.75]);
+    // Active: [0, 0.6) for the left pad and [0.75, 1.35) for the right.
+    const kicks = [rms(s, 0, 0.3), rms(s, 0.75, 1.05)];
+    const gaps = [rms(s, 0.45, 0.7), rms(s, 1.2, 1.45)];
+    for (const k of kicks) for (const g of gaps) expect(k).toBeGreaterThan(20 * g);
+    // The two kicks match.
+    expect(kicks[0]! / kicks[1]!).toBeGreaterThan(0.8);
+    expect(kicks[0]! / kicks[1]!).toBeLessThan(1.25);
+  });
+
+  it('the beat is all bass; the film is muffled; the fan has the most air', () => {
+    const beat = renderSound(SOUNDS.ambSubwooferBeat, rate, 11);
+    const film = renderSound(SOUNDS.ambFilmSoundtrack, rate, 11);
+    const fan = renderSound(SOUNDS.ambReceiverFan, rate, 11);
+    expect(highShare(beat, 200)).toBeLessThan(0.1);
+    expect(highShare(film, 2000)).toBeLessThan(0.15);
+    expect(highShare(fan, 500)).toBeGreaterThan(highShare(film, 500));
+    expect(highShare(fan, 500)).toBeGreaterThan(highShare(beat, 500) * 5);
+  });
+
+  it('the fan is steady: no 0.5 s window strays from the mean level by a third', () => {
+    const s = renderSound(SOUNDS.ambReceiverFan, rate, 11);
+    const all = rms(s, 0, 4);
+    for (let t = 0; t + 0.5 <= 4; t += 0.5) {
+      const w = rms(s, t, t + 0.5);
+      expect(w / all, `at ${t} s`).toBeGreaterThan(0.67);
+      expect(w / all, `at ${t} s`).toBeLessThan(1.33);
+    }
+  });
+
+  it('the film rises and falls: its loudest second is well over its quietest', () => {
+    const s = renderSound(SOUNDS.ambFilmSoundtrack, rate, 11);
+    const secs = Array.from({ length: 8 }, (_, i) => rms(s, i, i + 1));
+    expect(Math.max(...secs) / Math.min(...secs)).toBeGreaterThan(1.5);
+    // Never drops out: the score keeps going under the dialogue.
+    expect(Math.min(...secs)).toBeGreaterThan(0.05);
+  });
+});
+
 describe('Ambience', () => {
   it('sets the reverb at once and starts the loops on the music bus once the context runs', () => {
     const audio = new FakeAudio();
@@ -549,6 +696,9 @@ describe('seamless loops', () => {
     'ambFridgeHum',
     'ambRangeHoodFan',
     'ambFaucetDrip',
+    'ambFilmSoundtrack',
+    'ambSubwooferBeat',
+    'ambReceiverFan',
   ] as const) {
     it(`${id}: the last sample runs into the first like any other step`, () => {
       for (const rate of [8000, 44100, 48000]) {
@@ -593,6 +743,9 @@ describe('seamless loops', () => {
       'ambFridgeHum',
       'ambRangeHoodFan',
       'ambFaucetDrip',
+      'ambFilmSoundtrack',
+      'ambSubwooferBeat',
+      'ambReceiverFan',
     ] as const) {
       expect(SOUNDS[id].volume, id).toBeLessThanOrEqual(0.4);
       expect(SOUNDS[id].volume, id).toBeLessThan(SOUNDS.assaultFire.volume);

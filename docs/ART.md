@@ -1955,3 +1955,129 @@ must go). A 1v3 match on the map (`kitchen-layout?bots=3&skill=3`, production bu
 had no console errors. The same match with `?art=0` logged `findPath` errors from the bot route
 graph (`routeGraph.ts`: an edge in a chain with no matching entry, `reading 'detour'`). They come and
 go between runs, so they don't depend on the art; filed as P172 (#320).
+
+### The Home Theater (P123)
+
+`HOME_THEATER.art = { manifest: '/maps/theater/art.json' }`: `theater-layout` and every client demo
+on the map load the bundle behind the loading bar (`?art=0` keeps the grey box). The theater has no
+movers and no scheduled render nodes: the subwoofer pads fire on their schedule in the game, and the
+subs' cones stay still in the bundle. The `emissive-*` slots (the screen, the receiver display, the
+tealight flame) light up through P115's `applyPanelGlow` and P166's screen path, unchanged.
+Collision, the nav bake, routes, links and the bot tests are unchanged.
+
+#### The production bake
+
+`bash tools/art/build/build-map.sh theater --stills` on a 4-core container (Blender 4.5.18,
+2026-12-30), at the full production preset (2048² atlas, **512 spp × 2**), detached (`setsid
+nohup`). The first run stopped at the bake with "no exposure for theater": the stills record keeps
+none, and P121 left the `EXPOSURE` row to this packet. With `EXPOSURE["theater"] = 22.6274`
+(`bake/common.py`, P121's metered +6.00 stops opened down 1.5) the chain re-ran `--from bake`. The
+`textures`, `props` and `details` steps reproduced the committed files byte for byte. `room` rebuilt
+`shell.glb` with 36 bytes of float noise and `--stills` re-rendered the nine reference stills at the
+same luminance percentiles (±0.002), so the committed shell and stills were kept, as for the laundry
+room and the kitchen. No `build-theater.sh` is needed: `carpet-floor` was already a shell prefix and
+the room centre is the capture point P121 chose. `contact_sheet.py` `SPOTS["theater"]` puts the six
+spheres at the carpet centre, the popcorn bowl, the right trench, the back lane, the bench and a
+tower top (`docs/art/theater/bake/contact-sheet.jpg`).
+
+| Step        | Result                                                                                                                           | Time    |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| assembly    | 98 meshes, 54 687 faces (12 471 hidden), 5 495 islands; no movers                                                                | 1 s     |
+| lightmaps   | 2048² atlas, 152.4 texels/m (6.56 mm) on the big surfaces, coverage 0.67, 512 spp × 2; shell check 0 of 186 seen from 1 620 eyes | 77 min  |
+| probes      | 8 × 6 × 7 grid, 309 of 336 valid, 256 spp; the screen's direct term left to the renderer                                         | 4.0 min |
+| environment | six 256² faces at 384 spp at the room centre to a 1024 × 512 RGBA16F equirect                                                    | 47 s    |
+| pack        | `scene.glb` 1.33 MB, atlas 1.46 MB (12 mips), `env.ktx2` 2.00 MB, `probes.bin` 36 KB, `decals/` 0.53 MB                          | 23 s    |
+| total       | `art.json` `budget.bytes` 5 361 913                                                                                              | 83 min  |
+
+The split follows P121's rule (section 13): the screen is the real-time light (the first
+`castShadow` MapDef light), so pass A bakes the sconces, the receiver display and the tealight whole
+(median irradiance 0.00043: a dark room) and pass B the screen's bounce alone (median 0.0030). The
+atlas is the smallest of the four maps (median irradiance 0.008, max 2.27 at the sconce globes), and
+its RGBM range (2.22) is set by the sconces. The contact sheet shows no grain or dark triangles. The
+trench sphere is near black, as P121's `trench` still is: bounce light only.
+
+#### Budgets
+
+| Budget                 | Limit   | Home Theater                                                              |
+| ---------------------- | ------- | ------------------------------------------------------------------------- |
+| Bundle on disk         | ≤ 40 MB | 5.36 MB without `props/` and `room/` (`budget.bytes` 5 361 913)           |
+| Static draw calls      | ≤ 300   | 95 in the files: `scene.glb` 80 (one per material), decals and scatter 15 |
+| Static triangles, low  | ≤ 400 k | 73 166: `scene.glb` 54 708, decals and instanced scatter 18 458           |
+| Static triangles, high | ≤ 1 M   | the same: one level of detail                                             |
+
+`tests/art/budget.test.ts` and `tests/art/bundle.test.ts` pass on the committed bundle.
+
+#### The whole frame
+
+Production build (`npm run preview`), headless Chromium with SwiftShader,
+`/demos/theater-layout.html?card=0&quality=<q>&touch=0&perf=1` with art on, the pawn sent to each
+camera's Go-to place (`window.__tour.goTo('camera:<name>')`), 3 s to settle, then the maximum over
+ten frames (2026-12-30). The layout demo does not reset `renderer.info` once per frame (only the art
+tours do), so the count wraps the page's WebGL `drawArrays`/`drawElements` (and the instanced forms)
+and resets on each animation frame: every pass, shadow maps and post quads included. Low is the
+emulated Pixel 7 in landscape, high a 1280 × 720 desktop viewport. No console errors on either run.
+
+| Camera   | low (Pixel 7 landscape, 1294 × 540): calls / triangles | high (1280 × 720): calls / triangles |
+| -------- | ------------------------------------------------------ | ------------------------------------ |
+| overview | 71 / 58 k                                              | 174 / 120 k                          |
+| screen   | 133 / 73 k                                             | 202 / 124 k                          |
+| couch    | 98 / 64 k                                              | 195 / 122 k                          |
+| table    | 122 / 73 k                                             | 194 / 123 k                          |
+| sub      | 91 / 59 k                                              | 164 / 101 k                          |
+| bezel    | 97 / 66 k                                              | 171 / 117 k                          |
+
+All six are within §12 (300 calls, 400 k triangles on low) on both presets: the worst is `screen` at
+202 calls on high. Textures 97–102 (low) and 112 (high). The bundle loads in 26 s on the emulated
+phone and 72 s on the desktop viewport under SwiftShader. The median frame is 0.38–0.57 s on low and
+1.12–1.33 s on high (a CPU rasterizer, so only the ratios mean anything). On high the screen's
+point light renders a six-face cube shadow map each frame. A spot facing the room (P185) would need
+one face.
+
+#### Screenshots beside the stills
+
+`docs/art/theater/p123/<camera>.jpg`: the P121 Cycles still on the left and the game on the right,
+at the six `MapDef` camera poses (`node scripts/screenshot.ts --map home-theater --art --width 960
+--height 540`). The layout, the dim exposure and the sconce pools match. The stills use the flat
+placeholder colour per family, and the game shows the CC0 sets (the blue carpet, the plaid floor
+cushions, the wood grain of the table and bench). Two gaps, filed as packets:
+
+- **The wall round the screen glows** (P185, #343). The screen's real-time light is a
+  `PointLight` 9 m in front of the glass, so it lights the wall above the panel and the panel's
+  border, which a panel never does. P121 predicted this. The fix is a forward spot in the renderer.
+  The MapDef light has to stay a `point` because the Cycles rig and `theater-room.test.ts` read it,
+  so it is outside this packet's paths.
+- **The screen shows a computer desktop** (P186, #344). `emissive-screen` gets P166's
+  `screen-desktop` picture on every map. The theater needs a film frame of its own.
+
+#### Ambience
+
+`HOME_THEATER.ambience` plays three seamless loops on the music bus (`sounds.ts`, `ambience.ts`), each
+placed from `HOME_THEATER_LANDMARKS`:
+
+| Key               | Sound               | Period | Where                                                                  | Recipe                                                                                                                                                                                   |
+| ----------------- | ------------------- | ------ | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `film-soundtrack` | `ambFilmSoundtrack` | 8 s    | the centre speaker's grille on the bench under the screen (0, 22, −60) | a minor chord of strings (A, E, A, C) swelling over the period, their bowing as a 500 Hz band of noise, dialogue as a 900 Hz murmur at two beating syllable rates under a sentence swell |
+| `subwoofer-beat`  | `ambSubwooferBeat`  | 1.5 s  | between the two sub pads, halfway up the cubes (0, 9, −61)             | a kick at the start of each pad's active window (0 and 0.75 s): a 90 Hz punch, a 45 Hz thump, the port's chuff and a 35 Hz body ringing 0.15 s in                                        |
+| `receiver-fan`    | `ambReceiverFan`    | 4 s    | inside the receiver under its vents (35, 22, −64)                      | a 40 mm fan's airflow (noise to 1.8 kHz), its 350 Hz blade pass and a harmonic, the transformer's 100 Hz hum; steady                                                                     |
+
+The subs' loop follows the pads' schedule (`SUB_SCHEDULE`, P117: 0.6 s of every 1.5 s, the right
+pad half a cycle on) in its shape: one 1.5 s cycle whose LFO, at two cycles a period, peaks 50 ms
+into each window. The test reads the period, the active time and the phases from the map's pads.
+The ambience starts its loops when the audio context runs, not on a tick, so the kick is not locked
+to the pad's phase in a match: it keeps the pads' tempo. Locking it needs a start offset on
+`LoopCue` and the sim time in the ambience plugin (`audioSystem.ts`, `client/plugins.ts`). That is a
+small change if the art tour (P124) finds the drift matters. Bass does not localize, so one source
+between the two subs stands for both.
+
+The reverb is the new `soft-room` preset (`buses.ts`): decay 0.4 s, pre-delay 16 ms, damping 2.2
+kHz, wet 0.6. The room has wall-to-wall carpet, a deep couch, a bean bag, cushions and blankets, and
+it is built to kill reflections: the shortest, darkest and driest tail of the four presets, with its
+first reflection the latest. The sound board (`/demos/audio.html?ambience=home-theater`) has the
+theater in its map switch, and the three loops are among the catalog buttons.
+
+#### Smoke
+
+The preview smoke derives its manifests from the registry, so `/maps/theater/art.json` and its
+files are checked by type, and `theater-layout` runs as an art page (150 s, the loading bar must
+go). A 1v3 match on the map (`theater-layout?bots=3&skill=3`, production build, art on, 120 s) had
+no console errors.
